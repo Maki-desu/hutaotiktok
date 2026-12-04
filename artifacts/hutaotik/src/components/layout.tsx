@@ -1,4 +1,4 @@
-import { ReactNode, useState, useCallback, useEffect, useRef, type MouseEvent } from "react";
+import { memo, ReactNode, useState, useCallback, useEffect, useRef, type MouseEvent } from "react";
 import {
   useGetPublicSettings,
   getGetPublicSettingsQueryKey,
@@ -37,6 +37,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiUrl } from "@/lib/api-url";
 import { loadBrandingImages, onBrandingChanged } from "@/lib/app-branding";
+import { CompanionMascot } from "@/components/companion-mascot";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
 
@@ -60,7 +61,7 @@ const GHOST_CONFIGS = [
   { anim: "ghost-orbit-3", dur: 16, delay: -9, size: 10, opacity: 0.38, bob: 3.1 },
 ];
 
-function GhostOrbit({ logoSrc }: { logoSrc: string }) {
+const GhostOrbit = memo(function GhostOrbit({ logoSrc }: { logoSrc: string }) {
   const [ghostSrc, setGhostSrc] = useState("/ghost.png");
   const onError = useCallback(() => setGhostSrc(GHOST_FALLBACK_SVG), []);
 
@@ -103,11 +104,74 @@ function GhostOrbit({ logoSrc }: { logoSrc: string }) {
       <img
         src={logoSrc}
         alt="logo"
+        decoding="async"
         className="relative z-10 w-9 h-9 rounded-lg object-cover border border-white/20 shadow transition-transform duration-300 ease-[var(--spring-bounce)] group-hover:scale-110 group-active:scale-95"
       />
     </div>
   );
-}
+});
+
+const LobbyHintPill = memo(function LobbyHintPill({
+  location,
+  onNavigate,
+}: {
+  location: string;
+  onNavigate: (path: string) => void;
+}) {
+  const [showLobbyHint, setShowLobbyHint] = useState(false);
+  const initialHintDoneRef = useRef(false);
+
+  // Isolated from Layout so toggling this hint never re-renders the active page
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const showCycle = () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        timer = setTimeout(showCycle, 10_000);
+        return;
+      }
+      setShowLobbyHint(true);
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        setShowLobbyHint(false);
+        timer = setTimeout(showCycle, 10_000);
+      }, 3_000);
+    };
+
+    const initialDelay = !initialHintDoneRef.current ? 2_550 : 120;
+    initialHintDoneRef.current = true;
+    timer = setTimeout(showCycle, initialDelay);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [location]);
+
+  return (
+    <button
+      type="button"
+      data-testid="lobby-hint-pill"
+      onClick={() => onNavigate("/")}
+      aria-hidden={!showLobbyHint}
+      tabIndex={showLobbyHint ? 0 : -1}
+      className={`absolute left-0 top-full mt-2 z-20 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[0.65rem] font-semibold text-white/95 shadow-[0_6px_16px_rgba(0,0,0,0.62)] backdrop-blur-md transition-[opacity,transform] duration-300 ease-[var(--spring-bounce)] cursor-pointer ${
+        showLobbyHint
+          ? "opacity-100 translate-y-0 scale-100"
+          : "opacity-0 -translate-y-1.5 scale-90 pointer-events-none"
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute -top-1 left-3.5 h-2 w-2 rotate-45 border-l border-t border-white/25 bg-black/80"
+      />
+      <HomeIcon className="h-3 w-3 shrink-0 text-primary" />
+      <span>Tap logo for Lobby</span>
+    </button>
+  );
+});
 
 function CoffeeSupportDialogContent({ onCopy }: { onCopy: () => Promise<void> }) {
   return (
@@ -182,8 +246,6 @@ export function Layout({ children }: { children: ReactNode }) {
         ? (window.location.hash.replace("#", "") || "/").split("?")[0]
         : "/",
   );
-  const [showLobbyHint, setShowLobbyHint] = useState(false);
-  const initialHintDoneRef = useRef(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -195,33 +257,12 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("hashchange", syncHash);
   }, []);
 
-  // Top-left Lobby hint: shows for 3 seconds, disappears for 10 seconds, then reappears in a clean cycle
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let cancelled = false;
-
-    const showCycle = () => {
-      if (cancelled) return;
-      setShowLobbyHint(true);
-      timer = setTimeout(() => {
-        if (cancelled) return;
-        setShowLobbyHint(false);
-        timer = setTimeout(showCycle, 10_000);
-      }, 3_000);
-    };
-
-    const initialDelay = !initialHintDoneRef.current ? 2_550 : 120;
-    initialHintDoneRef.current = true;
-    timer = setTimeout(showCycle, initialDelay);
-
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [location]);
-
   const { data: publicSettings } = useGetPublicSettings({
-    query: { queryKey: getGetPublicSettingsQueryKey(), refetchInterval: 30_000 },
+    query: {
+      queryKey: getGetPublicSettingsQueryKey(),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    },
   });
 
   const [brandingImages, setBrandingImages] = useState<{ logo: string | null; banner: string | null }>({
@@ -263,10 +304,10 @@ export function Layout({ children }: { children: ReactNode }) {
     if (!w) window.location.href = profileRedirectUrl;
   };
 
-  const navigateTo = (path: string) => {
+  const navigateTo = useCallback((path: string) => {
     window.location.hash = path;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
-  };
+  }, []);
 
   const handleCopyGcashNumber = async () => {
     const numberToCopy = "+639518420452";
@@ -333,6 +374,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <img
           src={bannerSrc}
           alt=""
+          decoding="async"
           className="liquid-glass-wallpaper"
         />
         <span className="liquid-glass-orb liquid-glass-orb--primary" />
@@ -343,7 +385,7 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* ── Hero / Banner ──────────────────────────────── */}
       <div className="relative w-full min-h-[13.75rem]" style={{ overflow: "visible" }}>
         <div className="hero-banner-frame absolute inset-0 overflow-hidden">
-          <img src={bannerSrc} alt="banner" className="w-full h-full object-cover object-center" />
+          <img src={bannerSrc} alt="banner" decoding="async" className="w-full h-full object-cover object-center" />
           <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
           <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />
         </div>
@@ -366,25 +408,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
             </button>
 
-            <button
-              type="button"
-              data-testid="lobby-hint-pill"
-              onClick={() => navigateTo("/")}
-              aria-hidden={!showLobbyHint}
-              tabIndex={showLobbyHint ? 0 : -1}
-              className={`absolute left-0 top-full mt-2 z-20 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[0.65rem] font-semibold text-white/95 shadow-[0_6px_16px_rgba(0,0,0,0.62)] backdrop-blur-md transition-all duration-300 ease-[var(--spring-bounce)] cursor-pointer ${
-                showLobbyHint
-                  ? "opacity-100 translate-y-0 scale-100"
-                  : "opacity-0 -translate-y-1.5 scale-90 pointer-events-none"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 left-3.5 h-2 w-2 rotate-45 border-l border-t border-white/25 bg-black/80"
-              />
-              <HomeIcon className="h-3 w-3 shrink-0 text-primary" />
-              <span>Tap logo for Lobby</span>
-            </button>
+            <LobbyHintPill location={location} onNavigate={navigateTo} />
           </div>
 
           <nav className="nav-pill-group flex items-center justify-end">
@@ -491,6 +515,8 @@ export function Layout({ children }: { children: ReactNode }) {
             </DropdownMenu>
           </nav>
         </header>
+
+        <CompanionMascot />
       </div>
 
       {/* Admin TikTok profile card */}
@@ -532,7 +558,7 @@ export function Layout({ children }: { children: ReactNode }) {
             className="coffee-fab animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-primary/40 bg-card/95 px-4 py-3 text-sm font-semibold text-foreground shadow-lg shadow-primary/15 backdrop-blur-md hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", animationDelay: "220ms" }}
           >
-            <Coffee className="h-4 w-4 shrink-0 text-primary animate-float-gentle" />
+            <Coffee className="h-4 w-4 shrink-0 text-primary" />
             <span className="truncate">Buy me a coffee</span>
           </button>
         </DialogTrigger>

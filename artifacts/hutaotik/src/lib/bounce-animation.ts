@@ -60,10 +60,19 @@ export function installGlobalTapBounce(): void {
   const cleanupTimers = new WeakMap<HTMLElement, number>();
   let downX = 0;
   let downY = 0;
+  let reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  try {
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    mq?.addEventListener?.("change", (ev) => {
+      reducedMotion = ev.matches;
+    });
+  } catch {
+    /* ignore restricted matchMedia */
+  }
 
   const triggerBounce = (el: HTMLElement) => {
     if (document.documentElement?.dataset?.bounceAnimation === "off") return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    if (reducedMotion) return;
     if (el.matches(":disabled, [aria-disabled='true'], [role='slider'], [data-no-bounce]")) return;
 
     const prevTimer = cleanupTimers.get(el);
@@ -71,22 +80,26 @@ export function installGlobalTapBounce(): void {
       window.clearTimeout(prevTimer);
     }
 
-    el.classList.remove(TAP_BOUNCE_CLASS);
-    // Force reflow so rapid consecutive taps replay the spring cleanly
-    void el.offsetWidth;
-    el.classList.add(TAP_BOUNCE_CLASS);
-
-    const clear = () => {
-      el.classList.remove(TAP_BOUNCE_CLASS);
-      const activeTimer = cleanupTimers.get(el);
-      if (activeTimer !== undefined) {
-        window.clearTimeout(activeTimer);
-        cleanupTimers.delete(el);
-      }
+    const startAnimation = () => {
+      el.classList.add(TAP_BOUNCE_CLASS);
+      const clear = () => {
+        el.classList.remove(TAP_BOUNCE_CLASS);
+        const activeTimer = cleanupTimers.get(el);
+        if (activeTimer !== undefined) {
+          window.clearTimeout(activeTimer);
+          cleanupTimers.delete(el);
+        }
+      };
+      el.addEventListener("animationend", clear, { once: true });
+      cleanupTimers.set(el, window.setTimeout(clear, 300));
     };
 
-    el.addEventListener("animationend", clear, { once: true });
-    cleanupTimers.set(el, window.setTimeout(clear, 300));
+    if (el.classList.contains(TAP_BOUNCE_CLASS)) {
+      el.classList.remove(TAP_BOUNCE_CLASS);
+      requestAnimationFrame(startAnimation);
+    } else {
+      startAnimation();
+    }
   };
 
   document.addEventListener(

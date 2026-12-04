@@ -113,6 +113,24 @@ export function loadFontStyle(): FontStyleId {
   }
 }
 
+const EXTRA_GOOGLE_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&family=Poppins:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@500;600;700;800&display=swap";
+const EXTRA_FONTS_LINK_ID = "hutaotik-extra-google-fonts";
+
+export function ensureExtraFontFamiliesLoaded(): void {
+  if (typeof document === "undefined" || !document.head || typeof document.createElement !== "function") {
+    return;
+  }
+  if (typeof document.getElementById === "function" && document.getElementById(EXTRA_FONTS_LINK_ID)) {
+    return;
+  }
+  const link = document.createElement("link");
+  link.id = EXTRA_FONTS_LINK_ID;
+  link.rel = "stylesheet";
+  link.href = EXTRA_GOOGLE_FONTS_HREF;
+  document.head.appendChild(link);
+}
+
 export function applyFontStyle(id: FontStyleId): FontStylePreset {
   const preset = getFontStylePreset(id);
   if (typeof document !== "undefined" && document.documentElement) {
@@ -121,6 +139,9 @@ export function applyFontStyle(id: FontStyleId): FontStylePreset {
     root.style.setProperty("--app-font-sans", preset.sans);
     root.style.setProperty("--app-font-serif", preset.display);
     root.style.setProperty("--app-font-mono", preset.mono);
+    if (preset.id !== DEFAULT_FONT_STYLE) {
+      ensureExtraFontFamiliesLoaded();
+    }
   }
   return preset;
 }

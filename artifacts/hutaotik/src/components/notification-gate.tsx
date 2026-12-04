@@ -54,9 +54,14 @@ export function NotificationGate({ children }: { children: ReactNode }) {
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", handleVisibility);
 
-    // Poll every 1.2s while locked (and every 4s while unlocked on Android) so returning from Android Settings unlocks immediately
-    const pollMs = isLocked ? 1_200 : isNative ? 4_000 : 0;
-    const interval = pollMs > 0 ? window.setInterval(sync, pollMs) : null;
+    // Only poll while locked so returning from Android Settings unlocks immediately; when unlocked rely on focus/visibility/appStateChange
+    const pollMs = isLocked ? 1_500 : 0;
+    const interval =
+      pollMs > 0
+        ? window.setInterval(() => {
+            if (document.visibilityState === "visible") sync();
+          }, pollMs)
+        : null;
 
     const handles: Array<{ remove?: () => Promise<void> }> = [];
     if (typeof window !== "undefined" && (window as any).Capacitor?.Plugins?.App) {

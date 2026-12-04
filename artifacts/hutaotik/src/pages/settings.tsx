@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Smile,
   Sparkles,
   Trash2,
   Type,
@@ -29,12 +30,20 @@ import {
   type CacheStorageInfo,
 } from "@/lib/cache-storage";
 import {
+  ensureExtraFontFamiliesLoaded,
   FONT_STYLE_PRESETS,
   getFontStylePreset,
   loadFontStyle,
   saveFontStyle,
   type FontStyleId,
 } from "@/lib/font-style";
+import {
+  COMPANION_CHARACTER_OPTIONS,
+  getCompanionCharacterMeta,
+  loadCompanionCharacter,
+  saveCompanionCharacter,
+  type CompanionCharacterId,
+} from "@/lib/companion-character";
 import {
   clampDisplayScale,
   clampTopBarOffset,
@@ -243,6 +252,9 @@ export default function Settings() {
   const [fontStyle, setFontStyle] = useState<FontStyleId>(() =>
     loadFontStyle(),
   );
+  const [companionCharacter, setCompanionCharacter] = useState<CompanionCharacterId>(() =>
+    loadCompanionCharacter(),
+  );
   const [bounceEnabled, setBounceEnabled] = useState<boolean>(() =>
     loadBounceAnimationEnabled(),
   );
@@ -288,6 +300,7 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
+    ensureExtraFontFamiliesLoaded();
     void refreshCacheInfo();
   }, [refreshCacheInfo]);
 
@@ -572,9 +585,14 @@ export default function Settings() {
     visualEffects.performanceMode,
   );
   const activeStyleMeta = getUiStyleMeta(uiStyle);
+  const activeCompanionMeta = getCompanionCharacterMeta(companionCharacter);
   const activeDropdownMeta = getDropdownAnimationMeta(dropdownAnimation);
   const activeTransitionMeta = getScreenTransitionMeta(screenTransition);
   const activeThemeName = selectedPresetObj ? selectedPresetObj.name : "Custom";
+  const updateCompanionCharacter = (nextId: CompanionCharacterId) => {
+    saveCompanionCharacter(nextId);
+    setCompanionCharacter(nextId);
+  };
   const perfSummaryLabel =
     visualEffects.performanceMode === "auto"
       ? `Auto (${effectivePerf === "lite" ? "Lite" : "High"})`
@@ -666,6 +684,78 @@ export default function Settings() {
                 {uiStyleError}
               </p>
             )}
+          </div>
+        </details>
+
+        {/* 1b. Companion Character */}
+        <details
+          data-testid="settings-companion-section"
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "15ms" }}
+        >
+          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
+              <Smile className="h-4 w-4 shrink-0 text-primary" />
+              Character Companion
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {activeCompanionMeta.name}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
+              />
+            </span>
+          </summary>
+          <div className="pb-4 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {COMPANION_CHARACTER_OPTIONS.map((option) => {
+                const selected = companionCharacter === option.id;
+                const previewSrc = selected ? option.gifPath : option.staticPath;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    data-testid={`companion-option-${option.id}`}
+                    aria-pressed={selected}
+                    onClick={() => updateCompanionCharacter(option.id)}
+                    className={`group flex flex-col items-center justify-between gap-2 rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
+                      selected
+                        ? "border-primary bg-primary/12"
+                        : "border-border bg-background/70 hover:border-primary/45"
+                    }`}
+                  >
+                    <div className="flex h-14 w-14 items-end justify-center overflow-hidden rounded-lg bg-background/60 border border-border/60">
+                      {previewSrc ? (
+                        <img
+                          src={previewSrc}
+                          alt={option.name}
+                          width={56}
+                          height={56}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="companion-pixel-art h-12 w-12 object-contain object-bottom"
+                        />
+                      ) : (
+                        <span className="m-auto text-[11px] font-semibold text-muted-foreground">
+                          None
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex w-full items-center justify-center gap-1">
+                      <span className="truncate text-xs font-semibold text-foreground">
+                        {option.name}
+                      </span>
+                      {selected && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </details>
 

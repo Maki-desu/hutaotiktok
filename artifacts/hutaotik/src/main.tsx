@@ -20,6 +20,36 @@ import {
   loadVisualEffects,
 } from "@/lib/visual-effects";
 
+// Prevent benign Chromium "ResizeObserver loop completed with undelivered notifications."
+// errors triggered when Radix poppers/sliders measure inside animated or hidden-tab layouts.
+if (typeof window !== "undefined" && typeof window.ResizeObserver === "function") {
+  const NativeResizeObserver = window.ResizeObserver;
+  class SafeResizeObserver extends NativeResizeObserver {
+    private rafId: number | null = null;
+
+    constructor(callback: ResizeObserverCallback) {
+      super((entries, observer) => {
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+        }
+        this.rafId = window.requestAnimationFrame(() => {
+          this.rafId = null;
+          callback(entries, observer);
+        });
+      });
+    }
+
+    override disconnect(): void {
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      super.disconnect();
+    }
+  }
+  window.ResizeObserver = SafeResizeObserver;
+}
+
 applyBounceAnimation(loadBounceAnimationEnabled());
 applyVisualEffects(loadVisualEffects());
 installGlobalTapBounce();

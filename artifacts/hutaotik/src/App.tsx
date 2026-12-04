@@ -1,4 +1,4 @@
-import React, { Component, ReactNode, useState, useEffect, useRef } from "react";
+import React, { Component, lazy, ReactNode, Suspense, useState, useEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/toaster";
@@ -24,22 +24,40 @@ import { Layout } from "@/components/layout";
 import { NotificationGate } from "@/components/notification-gate";
 import { SplashIntro } from "@/components/splash-intro";
 import Home from "@/pages/home";
-import History from "@/pages/history";
-import Updates from "@/pages/updates";
-import Suggestions from "@/pages/suggestions";
-import Settings from "@/pages/settings";
-import TaotoolsPage from "@/pages/taotools";
-import Admin from "@/pages/admin";
-import Showcase from "@/pages/showcase";
-import Analyze from "@/pages/analyze";
-import Notifications from "@/pages/notifications";
-import NotFound from "@/pages/not-found";
 import { setExtraHeaders } from "@workspace/api-client-react";
-import AdminPublisher from "@/pages/admin-publisher";
-import PublishPreview from "@/pages/publish-preview";
 import { AppUpdateChecker } from "@/components/app-update-checker";
 
-const queryClient = new QueryClient();
+const History = lazy(() => import("@/pages/history"));
+const Updates = lazy(() => import("@/pages/updates"));
+const Suggestions = lazy(() => import("@/pages/suggestions"));
+const Settings = lazy(() => import("@/pages/settings"));
+const TaotoolsPage = lazy(() => import("@/pages/taotools"));
+const Admin = lazy(() => import("@/pages/admin"));
+const Showcase = lazy(() => import("@/pages/showcase"));
+const Analyze = lazy(() => import("@/pages/analyze"));
+const Notifications = lazy(() => import("@/pages/notifications"));
+const NotFound = lazy(() => import("@/pages/not-found"));
+const AdminPublisher = lazy(() => import("@/pages/admin-publisher"));
+const PublishPreview = lazy(() => import("@/pages/publish-preview"));
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[30vh] items-center justify-center py-12" aria-busy="true">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+    </div>
+  );
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
 
 // Initialize admin token from localStorage so protected API calls work on page reload
 try {
@@ -215,7 +233,9 @@ export function Router() {
           aria-hidden={cleanRoute !== "/taotools"}
           className={cleanRoute === "/taotools" ? activeTransitionClass : "hidden"}
         >
-          <TaotoolsPage />
+          <Suspense fallback={<RouteFallback />}>
+            <TaotoolsPage />
+          </Suspense>
         </div>
       )}
       {effectiveVisited.has("/updates") && (
@@ -226,7 +246,9 @@ export function Router() {
           aria-hidden={cleanRoute !== "/updates"}
           className={cleanRoute === "/updates" ? activeTransitionClass : "hidden"}
         >
-          <Updates />
+          <Suspense fallback={<RouteFallback />}>
+            <Updates />
+          </Suspense>
         </div>
       )}
       {!isPersistentUserRoute(cleanRoute) && (
@@ -235,7 +257,9 @@ export function Router() {
           key={cleanRoute}
           className={activeTransitionClass}
         >
-          {transientScreen}
+          <Suspense fallback={<RouteFallback />}>
+            {transientScreen}
+          </Suspense>
         </div>
       )}
     </>
@@ -278,9 +302,13 @@ function App() {
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             {publishPreview ? (
-              <PublishPreview />
+              <Suspense fallback={<RouteFallback />}>
+                <PublishPreview />
+              </Suspense>
             ) : adminApp ? (
-              <AdminPublisher />
+              <Suspense fallback={<RouteFallback />}>
+                <AdminPublisher />
+              </Suspense>
             ) : (
               <>
                 <SplashIntro />

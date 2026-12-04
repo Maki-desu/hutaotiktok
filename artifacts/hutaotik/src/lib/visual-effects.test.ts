@@ -125,9 +125,14 @@ describe("visual effects, UI styles & animation registries", () => {
     expect(css).toContain('[data-effective-performance="lite"]');
     expect(css).toContain(".tap-sheen-active");
 
-    // Liquid Glass orbs must stay cheap: no per-orb filter:blur() GPU shader.
+    // Liquid Glass orbs must stay cheap: no per-orb filter:blur() GPU shader or idle drift invalidating backdrop-filter.
     const orbBlock = css.match(/\.liquid-glass-orb\s*\{[^}]*\}/);
     expect(orbBlock?.[0] ?? "").not.toMatch(/filter:\s*blur/);
+    expect(css).not.toMatch(/liquid-orb-drift-/);
+
+    // High-Quality mode must avoid scroll-blocking background-attachment:fixed and full-screen luminosity blend readbacks.
+    expect(css).not.toMatch(/background-attachment:\s*fixed/);
+    expect(css).not.toMatch(/mix-blend-mode:\s*luminosity/);
 
     // Dropdown keyframes must not use filter (it disables backdrop-filter on Chromium).
     const smoothIn = css.match(/@keyframes dropdown-smooth-in\s*\{[\s\S]*?\n\}/);

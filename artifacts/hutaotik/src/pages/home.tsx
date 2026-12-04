@@ -464,8 +464,19 @@ export default function Home() {
 
     checkSharedPending();
 
-    const interval = setInterval(checkSharedPending, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") checkSharedPending();
+    };
+
+    const hasNativeShareBridge =
+      typeof window !== "undefined" && Boolean((window as any).AndroidStorageBridge?.getPendingSharedText);
+    const interval = hasNativeShareBridge
+      ? setInterval(() => {
+          if (document.visibilityState === "visible") checkSharedPending();
+        }, 2500)
+      : null;
     window.addEventListener("focus", checkSharedPending);
+    document.addEventListener("visibilitychange", handleVisibility);
 
     const listenerHandles: Array<{ remove?: () => Promise<void> }> = [];
     if (typeof window !== "undefined" && (window as any).Capacitor?.Plugins?.App) {
@@ -486,8 +497,9 @@ export default function Home() {
     }
 
     return () => {
-      clearInterval(interval);
+      if (interval !== null) clearInterval(interval);
       window.removeEventListener("focus", checkSharedPending);
+      document.removeEventListener("visibilitychange", handleVisibility);
       listenerHandles.forEach((handle) => {
         void handle.remove?.();
       });
