@@ -1,0 +1,6 @@
+packages:
+  - artifacts/*
+  - lib/*
+
+linkWorkspacePackages: true
+preferWorkspacePackages: true
