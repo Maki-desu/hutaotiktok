@@ -1,0 +1,196 @@
+name: Build & Release Android APKs
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to create or update (leave empty to use v<versionName> from build.gradle)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Attach built APKs to the GitHub Release"
+        type: boolean
+        required: false
+        default: true
+      api_url:
+        description: "Optional HTTPS API URL override (defaults to repo var VITE_API_URL)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apks:
+    name: Build HutaoTik & HutaoTik Admin APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install workspace dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile --ignore-scripts
+          else
+            pnpm install --ignore-scripts
+          fi
+
+      - name: Resolve build configuration
+        id: config
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_API_URL: ${{ inputs.api_url }}
+          VAR_API_URL: ${{ vars.VITE_API_URL }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          HAS_GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
+        run: |
+          VERSION_NAME=$(node -e '
+            const fs = require("fs");
+            const g = fs.readFileSync("artifacts/hutaotik/android/app/build.gradle", "utf8");
+            const m = g.match(/configuredVersionName\s*=\s*project\.findProperty\(.appVersionName.\)\s*\?:\s*"([^"]+)"/);
+            process.stdout.write(m ? m[1] : "1.0.0");
+          ')
+
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v${VERSION_NAME}"
+          fi
+
+          API_URL="${INPUT_API_URL:-${VAR_API_URL:-https://hutaotiktok-mja6.onrender.com}}"
+
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_KS_PASS" = "true" ] && [ "$HAS_KEY_ALIAS" = "true" ] && [ "$HAS_KEY_PASS" = "true" ]; then
+            BUILD_TYPE="release"
+            GRADLE_TASK="assembleRelease"
+          else
+            BUILD_TYPE="debug"
+            GRADLE_TASK="assembleDebug"
+          fi
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "api_url=${API_URL}" >> "$GITHUB_OUTPUT"
+          echo "build_type=${BUILD_TYPE}" >> "$GITHUB_OUTPUT"
+          echo "gradle_task=${GRADLE_TASK}" >> "$GITHUB_OUTPUT"
+          echo "push_enabled=${HAS_GOOGLE_SERVICES}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p "${RUNNER_TEMP}/apks"
+
+      - name: Prepare Android signing keystore (if configured)
+        if: steps.config.outputs.build_type == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/hutaotik-release.jks"
+
+      - name: Prepare Firebase google-services.json (if configured)
+        if: steps.config.outputs.push_enabled == 'true'
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > artifacts/hutaotik/android/app/google-services.json
+
+      - name: Build HutaoTik (User) web bundle & sync Android
+        working-directory: artifacts/hutaotik
+        env:
+          VITE_API_URL: ${{ steps.config.outputs.api_url }}
+          VITE_APP_MODE: user
+          VITE_FIREBASE_PUSH_ENABLED: ${{ steps.config.outputs.push_enabled }}
+        run: |
+          node build-android.mjs
+          pnpm exec cap sync android
+
+      - name: Compile HutaoTik (User) APK
+        working-directory: artifacts/hutaotik/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.config.outputs.build_type == 'release' && format('{0}/hutaotik-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.app --no-daemon
+          cp "app/build/outputs/apk/${{ steps.config.outputs.build_type }}/Hutaotik-${{ steps.config.outputs.build_type }}.apk" \
+            "${RUNNER_TEMP}/apks/Hutaotik-${{ steps.config.outputs.build_type }}.apk"
+
+      - name: Build HutaoTik Admin web bundle & sync Android
+        working-directory: artifacts/hutaotik
+        env:
+          VITE_API_URL: ${{ steps.config.outputs.api_url }}
+          VITE_APP_MODE: admin
+          ADMIN_APP_KEY: ${{ secrets.ADMIN_APP_KEY }}
+        run: |
+          rm -f android/app/google-services.json
+          node build-android-admin.mjs
+
+      - name: Compile HutaoTik Admin APK
+        working-directory: artifacts/hutaotik/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.config.outputs.build_type == 'release' && format('{0}/hutaotik-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew clean "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.admin --no-daemon
+          cp "app/build/outputs/apk/${{ steps.config.outputs.build_type }}/Hutaotik-Admin-${{ steps.config.outputs.build_type }}.apk" \
+            "${RUNNER_TEMP}/apks/Hutaotik-Admin-${{ steps.config.outputs.build_type }}.apk"
+
+      - name: Clean up temporary secrets
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/hutaotik-release.jks" artifacts/hutaotik/android/app/google-services.json artifacts/hutaotik/.admin-app-key.local
+
+      - name: Upload APK workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hutaotik-apks-${{ steps.config.outputs.release_tag }}-${{ steps.config.outputs.build_type }}
+          path: ${{ runner.temp }}/apks/*.apk
+          retention-days: 30
+
+      - name: Publish APKs to GitHub Release
+        if: github.event_name == 'push' || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.config.outputs.release_tag }}
+          BUILD_TYPE: ${{ steps.config.outputs.build_type }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${RUNNER_TEMP}/apks/"*.apk --clobber
+          else
+            gh release create "$TAG" "${RUNNER_TEMP}/apks/"*.apk \
+              --title "HutaoTik ${TAG}" \
+              --generate-notes
+          fi
