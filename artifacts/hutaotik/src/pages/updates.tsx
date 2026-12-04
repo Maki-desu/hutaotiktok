@@ -3,23 +3,28 @@ import {
   AlertCircle,
   ArrowUpCircle,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   Loader2,
   RefreshCw,
+  Send,
   Sparkles,
 } from "lucide-react";
 import { SiDiscord } from "react-icons/si";
 import {
+  canRequestNewUpdate,
   clearUpdateNotifications,
   fetchLatestRelease,
   fetchReleaseHistory,
   getInstalledAppVersion,
   getNativeInstalledAppInfo,
+  getReleaseExpirationStatus,
   isDirectApkInstallUrl,
   isReleaseInstalledOnDevice,
   openReleaseDownloadInBrowser,
   registerAppUpdateProgressListener,
+  requestNewUpdate,
   startAppUpdateInstall,
   toDownloadProgressState,
   type AppUpdateProgressEvent,
@@ -41,20 +46,38 @@ function formatReleaseDate(raw: string): string {
   }).format(parsed);
 }
 
-export default function Updates() {
+export interface UpdatesInitialState {
+  latest?: AvailableRelease | null;
+  history?: AvailableRelease[];
+  checking?: boolean;
+  checkError?: string | null;
+  installError?: string | null;
+  downloadFailed?: boolean;
+  nowMs?: number;
+}
+
+export default function Updates({ initialState }: { initialState?: UpdatesInitialState } = {}) {
   const installed = getInstalledAppVersion();
-  const [latest, setLatest] = useState<AvailableRelease | null>(null);
-  const [history, setHistory] = useState<AvailableRelease[]>([]);
-  const [checking, setChecking] = useState(true);
-  const [checkError, setCheckError] = useState<string | null>(null);
+  const [latest, setLatest] = useState<AvailableRelease | null>(initialState?.latest ?? null);
+  const [history, setHistory] = useState<AvailableRelease[]>(initialState?.history ?? []);
+  const [checking, setChecking] = useState<boolean>(initialState?.checking ?? true);
+  const [checkError, setCheckError] = useState<string | null>(initialState?.checkError ?? null);
   const [downloading, setDownloading] = useState(false);
   const [downloadingReleaseName, setDownloadingReleaseName] = useState<string>("");
-  const [installError, setInstallError] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<string | null>(initialState?.installError ?? null);
+  const [downloadFailed, setDownloadFailed] = useState<boolean>(initialState?.downloadFailed ?? false);
   const [progressEvent, setProgressEvent] = useState<AppUpdateProgressEvent | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => initialState?.nowMs ?? Date.now());
+  const [requestingUpdate, setRequestingUpdate] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
 
   const runCheck = useCallback(async () => {
     setChecking(true);
     setCheckError(null);
+    setDownloadFailed(false);
+    setRequestSent(false);
+    setRequestError(null);
     try {
       const [latestRelease, releaseHistory] = await Promise.all([
         fetchLatestRelease(),
@@ -62,6 +85,7 @@ export default function Updates() {
       ]);
       setLatest(latestRelease);
       setHistory(releaseHistory);
+      setNowMs(Date.now());
       if (!latestRelease || isReleaseInstalledOnDevice(latestRelease)) {
         clearUpdateNotifications();
       }
@@ -75,14 +99,28 @@ export default function Updates() {
   }, []);
 
   useEffect(() => {
-    void runCheck();
-  }, [runCheck]);
+    if (initialState === undefined) {
+      void runCheck();
+    }
+  }, [initialState, runCheck]);
+
+  useEffect(() => {
+    if (initialState !== undefined) return;
+    const onRouteActive = () => {
+      if (!downloading && !checking) {
+        void runCheck();
+      }
+    };
+    window.addEventListener("hutaotik:updates-route-active", onRouteActive);
+    return () => window.removeEventListener("hutaotik:updates-route-active", onRouteActive);
+  }, [initialState, downloading, checking, runCheck]);
 
   useEffect(() => {
     return registerAppUpdateProgressListener((event) => {
       setProgressEvent(event);
       if (event.status === "failed") {
         setDownloading(false);
+        setDownloadFailed(true);
         setInstallError(
           event.message || "Update download failed. Try again or open the link in your browser.",
         );
@@ -99,12 +137,33 @@ export default function Updates() {
 
   const hasUpdate = latest !== null && !isReleaseInstalledOnDevice(latest);
   const isDirectApk = latest ? isDirectApkInstallUrl(latest.downloadUrl) : false;
+  const isDownloadUnavailable =
+    latest !== null && (latest.downloadAvailable === false || !latest.downloadUrl?.trim());
+  const showRequestNewUpdate =
+    latest !== null &&
+    canRequestNewUpdate({
+      hasUpdate,
+      downloadAvailable: !isDownloadUnavailable,
+      downloadFailed,
+    });
+  const showOneDayNotice = latest?.showOneDayNotice === true;
+  const expiration =
+    latest && showOneDayNotice ? getReleaseExpirationStatus(latest.createdAt, nowMs) : null;
+
+  useEffect(() => {
+    if (!hasUpdate || !latest || !showOneDayNotice) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [hasUpdate, latest, showOneDayNotice]);
 
   const handleInstallRelease = (target: AvailableRelease) => {
     setInstallError(null);
     try {
       const outcome = startAppUpdateInstall(target);
       if (outcome === "started") {
+        setDownloadFailed(false);
         setDownloading(true);
         setDownloadingReleaseName(target.versionName);
         setProgressEvent({ status: "downloading", percent: 2, message: "Starting APK download…" });
@@ -115,9 +174,11 @@ export default function Updates() {
         return;
       }
       if (outcome === "failed") {
+        setDownloadFailed(true);
         setInstallError("Could not start the APK download. Try opening the link in your browser.");
       }
     } catch (cause) {
+      setDownloadFailed(true);
       setInstallError(
         cause instanceof Error
           ? cause.message
@@ -127,8 +188,32 @@ export default function Updates() {
   };
 
   const handleInstallLatest = () => {
-    if (!latest) return;
+    if (!latest || showRequestNewUpdate) return;
     handleInstallRelease(latest);
+  };
+
+  const handleRequestNewUpdate = async () => {
+    if (!latest || !showRequestNewUpdate || requestingUpdate) return;
+    setRequestingUpdate(true);
+    setRequestError(null);
+    const reason = downloadFailed
+      ? "download_failed"
+      : isDownloadUnavailable
+        ? "download_unavailable"
+        : expiration?.isExpired
+          ? "expired"
+          : "manual";
+    const result = await requestNewUpdate({
+      release: latest,
+      reason,
+      errorMessage: installError,
+    });
+    setRequestingUpdate(false);
+    if (result.ok) {
+      setRequestSent(true);
+    } else {
+      setRequestError(result.error || "Could not submit update request.");
+    }
   };
 
   return (
@@ -147,8 +232,7 @@ export default function Updates() {
             <div className="min-w-0">
               <h1 className="font-syne text-xl font-bold leading-tight">App Updates</h1>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Installed: <span className="font-mono font-semibold text-foreground">v{installed.versionName}</span>{" "}
-                <span className="font-mono">(Build {installed.versionCode})</span>
+                Installed: <span className="font-mono font-semibold text-foreground">v{installed.versionName}</span>
               </p>
             </div>
           </div>
@@ -183,9 +267,6 @@ export default function Updates() {
                 <span className="font-syne text-base font-bold text-foreground">
                   HutaoTik v{latest.versionName} Available!
                 </span>
-                <Badge className="bg-primary text-primary-foreground text-[10px] font-bold">
-                  Build {latest.versionCode}
-                </Badge>
                 {latest.isMandatory && (
                   <Badge variant="destructive" className="text-[10px]">
                     Required
@@ -206,6 +287,20 @@ export default function Updates() {
               {latest.changelog}
             </p>
 
+            {expiration && (
+              <div
+                data-testid="update-expiration-notice"
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+                  expiration.isExpired
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                    : "border-cyan-400/35 bg-cyan-500/10 text-cyan-200"
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span>{expiration.noticeText}</span>
+              </div>
+            )}
+
             {downloading && progressEvent && (
               <DownloadProgressCard
                 title={`Downloading HutaoTik v${latest.versionName}…`}
@@ -217,22 +312,25 @@ export default function Updates() {
             {installError && (
               <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                 <p>{installError}</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openReleaseDownloadInBrowser(latest.downloadUrl)}
-                  className="h-8 w-full gap-1.5 text-xs"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Open link in browser
-                </Button>
+                {Boolean(latest.downloadUrl?.trim()) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openReleaseDownloadInBrowser(latest.downloadUrl)}
+                    className="h-8 w-full gap-1.5 text-xs"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open link in browser
+                  </Button>
+                )}
               </div>
             )}
 
             <Button
               type="button"
-              disabled={downloading}
+              data-testid="download-update-btn"
+              disabled={downloading || showRequestNewUpdate}
               onClick={handleInstallLatest}
               className="w-full max-w-full overflow-hidden h-11 gap-2 rounded-xl font-bold"
             >
@@ -253,6 +351,41 @@ export default function Updates() {
                 </>
               )}
             </Button>
+
+            {showRequestNewUpdate && (
+              <div className="space-y-2">
+                <Button
+                  type="button"
+                  data-testid="request-new-update-btn"
+                  variant="secondary"
+                  disabled={requestingUpdate || requestSent}
+                  onClick={() => void handleRequestNewUpdate()}
+                  className="w-full h-11 gap-2 rounded-xl font-bold"
+                >
+                  {requestingUpdate ? (
+                    <>
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      <span>Sending request…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4 shrink-0" />
+                      <span>click to request a newupdate</span>
+                    </>
+                  )}
+                </Button>
+                {requestSent && (
+                  <p data-testid="request-new-update-sent" className="text-xs font-medium text-emerald-400">
+                    Update request sent to Hutaotik Admin.
+                  </p>
+                )}
+                {requestError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {requestError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -300,9 +433,6 @@ export default function Updates() {
                       <span className="font-mono text-sm font-bold text-foreground">
                         v{item.versionName}
                       </span>
-                      <Badge variant="outline" className="font-mono text-[10px]">
-                        Build {item.versionCode}
-                      </Badge>
                       {(item.versionCode === installed.versionCode ||
                         (item.sha256 !== null &&
                           item.sha256.toLowerCase() === getNativeInstalledAppInfo()?.apkSha256)) && (

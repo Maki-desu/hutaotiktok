@@ -19,6 +19,7 @@ import { applyThemeCustomization, loadThemeCustomization } from "@/lib/theme-cus
 import { applyDisplayScale, applyTopBarOffset, loadDisplayScale, loadTopBarOffset } from "@/lib/display-scale";
 import { applyFontStyle, loadFontStyle } from "@/lib/font-style";
 import { loadUiStyle, saveUiStyle } from "@/lib/ui-style";
+import { applyVisualEffects, loadVisualEffects } from "@/lib/visual-effects";
 import { Layout } from "@/components/layout";
 import { NotificationGate } from "@/components/notification-gate";
 import { SplashIntro } from "@/components/splash-intro";
@@ -86,8 +87,24 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
   }
 }
 
-function Router() {
+export const PERSISTENT_USER_ROUTES = ["/", "/taotools", "/updates"] as const;
+type PersistentUserRoute = (typeof PERSISTENT_USER_ROUTES)[number];
+
+function isPersistentUserRoute(route: string): route is PersistentUserRoute {
+  return (PERSISTENT_USER_ROUTES as readonly string[]).includes(route);
+}
+
+function normalizeCleanRoute(rawHash: string): string {
+  const cleaned = (rawHash.replace("#", "") || "/").split("?")[0];
+  return cleaned === "" ? "/" : cleaned;
+}
+
+export function Router() {
   const [route, setRoute] = useState(() => window.location.hash.replace("#", "") || "/");
+  const [visitedPersistent, setVisitedPersistent] = useState<Set<PersistentUserRoute>>(() => {
+    const initial = normalizeCleanRoute(window.location.hash);
+    return isPersistentUserRoute(initial) ? new Set([initial]) : new Set();
+  });
   const [bounceEnabled, setBounceEnabled] = useState(() => loadBounceAnimationEnabled());
   const [savedTransition, setSavedTransition] = useState(() => loadScreenTransition());
   const transitionWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -95,7 +112,19 @@ function Router() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace("#", "") || "/";
+      const nextClean = normalizeCleanRoute(hash);
       setRoute(hash);
+      if (isPersistentUserRoute(nextClean)) {
+        setVisitedPersistent((prev) => {
+          if (prev.has(nextClean)) return prev;
+          const next = new Set(prev);
+          next.add(nextClean);
+          return next;
+        });
+        if (nextClean === "/updates") {
+          window.dispatchEvent(new Event("hutaotik:updates-route-active"));
+        }
+      }
     };
 
     window.addEventListener("hashchange", handleHashChange);
@@ -120,60 +149,96 @@ function Router() {
     };
   }, []);
 
-  const cleanRoute = route.split("?")[0];
+  const cleanRoute = normalizeCleanRoute(route);
+  const effectiveVisited =
+    isPersistentUserRoute(cleanRoute) && !visitedPersistent.has(cleanRoute)
+      ? new Set([...visitedPersistent, cleanRoute])
+      : visitedPersistent;
 
-  let screen: ReactNode;
-  switch (cleanRoute) {
-    case "/":
-    case "":
-      screen = <Home />;
-      break;
-    case "/taotools":
-      screen = <TaotoolsPage />;
-      break;
-    case "/history":
-      screen = <History />;
-      break;
-    case "/updates":
-      screen = <Updates />;
-      break;
-    case "/suggestions":
-      screen = <Suggestions />;
-      break;
-    case "/settings":
-      screen = <Settings />;
-      break;
-    case "/showcase":
-      screen = <Showcase />;
-      break;
-    case "/notifications":
-      screen = <Notifications />;
-      break;
-    case "/admin":
-      screen = <Admin />;
-      break;
-    case "/publish-preview":
-      screen = <PublishPreview />;
-      break;
-    case "/analyze":
-      screen = <Analyze />;
-      break;
-    default:
-      screen = <NotFound />;
+  let transientScreen: ReactNode = null;
+  if (!isPersistentUserRoute(cleanRoute)) {
+    switch (cleanRoute) {
+      case "/history":
+        transientScreen = <History />;
+        break;
+      case "/suggestions":
+        transientScreen = <Suggestions />;
+        break;
+      case "/settings":
+        transientScreen = <Settings />;
+        break;
+      case "/showcase":
+        transientScreen = <Showcase />;
+        break;
+      case "/notifications":
+        transientScreen = <Notifications />;
+        break;
+      case "/admin":
+        transientScreen = <Admin />;
+        break;
+      case "/publish-preview":
+        transientScreen = <PublishPreview />;
+        break;
+      case "/analyze":
+        transientScreen = <Analyze />;
+        break;
+      default:
+        transientScreen = <NotFound />;
+    }
   }
 
   const transition =
     !bounceEnabled && (savedTransition === "bounce" || savedTransition === "elastic")
       ? "fade"
       : savedTransition;
+  const activeTransitionClass =
+    transition === "none" ? undefined : `screen-transition screen-transition--${transition}`;
+
   return (
-    <div
-      ref={transitionWrapperRef}
-      key={cleanRoute}
-      className={transition === "none" ? undefined : `screen-transition screen-transition--${transition}`}
-    >
-      {screen}
-    </div>
+    <>
+      {effectiveVisited.has("/") && (
+        <div
+          ref={cleanRoute === "/" ? transitionWrapperRef : undefined}
+          data-testid="persistent-screen-home"
+          hidden={cleanRoute !== "/"}
+          aria-hidden={cleanRoute !== "/"}
+          className={cleanRoute === "/" ? activeTransitionClass : "hidden"}
+        >
+          <Home />
+        </div>
+      )}
+      {effectiveVisited.has("/taotools") && (
+        <div
+          ref={cleanRoute === "/taotools" ? transitionWrapperRef : undefined}
+          data-testid="persistent-screen-taotools"
+          hidden={cleanRoute !== "/taotools"}
+          aria-hidden={cleanRoute !== "/taotools"}
+          className={cleanRoute === "/taotools" ? activeTransitionClass : "hidden"}
+        >
+          <TaotoolsPage />
+        </div>
+      )}
+      {effectiveVisited.has("/updates") && (
+        <div
+          ref={cleanRoute === "/updates" ? transitionWrapperRef : undefined}
+          data-testid="persistent-screen-updates"
+          hidden={cleanRoute !== "/updates"}
+          aria-hidden={cleanRoute !== "/updates"}
+          className={cleanRoute === "/updates" ? activeTransitionClass : "hidden"}
+        >
+          <Updates />
+        </div>
+      )}
+      {!isPersistentUserRoute(cleanRoute) && (
+        <div
+          ref={transitionWrapperRef}
+          key={cleanRoute}
+          className={activeTransitionClass}
+        >
+          {transientScreen}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -191,6 +256,7 @@ function App() {
       applyTopBarOffset(loadTopBarOffset());
       applyFontStyle(loadFontStyle());
       applyBounceAnimation(loadBounceAnimationEnabled());
+      applyVisualEffects(loadVisualEffects());
       saveDropdownAnimation(loadDropdownAnimation());
       saveDropdownSpeed(loadDropdownSpeed());
     } catch (error) {

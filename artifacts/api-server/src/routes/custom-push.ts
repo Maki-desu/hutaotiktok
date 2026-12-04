@@ -7,7 +7,10 @@ import {
 } from "@workspace/db";
 import { requireAdmin } from "../middlewares/admin";
 import { logger } from "../lib/logger";
-import { notifyCustomPushDevices } from "../lib/push-notifications";
+import {
+  notifyCustomPushDevices,
+  subscribeUserPushEvents,
+} from "../lib/push-notifications";
 
 const router: IRouter = Router();
 
@@ -75,13 +78,49 @@ router.get("/push-notifications/latest", async (_req, res): Promise<void> => {
       .orderBy(desc(customPushNotificationsTable.id))
       .limit(1);
 
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       notification: latest ? serializeCustomPush(latest) : null,
+      serverTime: new Date().toISOString(),
     });
   } catch (err) {
     logger.error({ err }, "Failed to fetch latest custom push notification.");
     res.status(500).json({ error: "Could not load push notifications." });
   }
+});
+
+/* ── Real-time SSE push stream for background Android push listener ── */
+router.get("/push-notifications/stream", (req, res): void => {
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const sendEvent = (data: unknown) => {
+    res.write(`event: push_event\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  sendEvent({ type: "connected", timestamp: new Date().toISOString() });
+
+  const unsubscribe = subscribeUserPushEvents((event) => {
+    sendEvent(event);
+  });
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch {
+      /* socket closing */
+    }
+  }, 25_000);
+  heartbeat.unref?.();
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
 });
 
 /* ── Admin endpoints (Hutaotik-Admin.apk) ─────────────────────────────── */

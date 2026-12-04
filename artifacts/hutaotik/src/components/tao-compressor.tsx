@@ -6,17 +6,23 @@ import {
   Archive,
   Upload,
   Download,
+  Check,
   CheckCircle2,
+  ChevronDown,
   FolderCheck,
   RefreshCw,
   Share2,
-  Sliders,
-  Zap,
   Loader2,
-  Video,
   FileVideo,
   ArrowRight,
+  X,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { saveBlobToDevice, getStoredFolderName } from "@/lib/download-folder";
 import { type DownloadProgressState } from "@/lib/download-progress";
 import {
@@ -499,101 +505,123 @@ export function TaoCompressorSection({
     ? Math.max(0, Math.round(((originalSize - compressedSize) / originalSize) * 100))
     : 0;
 
-  return (
-    <div className="bg-card rounded-2xl border border-border overflow-hidden shadow-sm p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-            <Archive className="w-5 h-5 animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-base font-syne font-bold flex items-center gap-1.5">
-              <span>Taocompress</span>
-              <Badge className="bg-primary text-primary-foreground text-[9px] font-bold px-1.5 py-0">
-                H.264 MP4
-              </Badge>
-            </h2>
-            <p className="text-[11px] text-muted-foreground">
-              Compress videos into Messenger, WhatsApp &amp; Gallery-compatible H.264 MP4.
-            </p>
-          </div>
-        </div>
-      </div>
+  const PRESET_LABELS: Record<"balanced" | "small" | "high", string> = {
+    balanced: "Balanced (~50% smaller)",
+    small: "Smallest File (~70% smaller)",
+    high: "High Quality (~30% smaller)",
+  };
 
+  return (
+    <div className="bg-card rounded-2xl border border-border overflow-hidden shadow-sm p-4 space-y-3.5">
       <canvas ref={canvasRef} className="hidden" />
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleVideoUpload}
+        accept="video/*"
+        className="sr-only"
+        disabled={isCompressing || isExporting}
+      />
 
       {/* Upload Box */}
       {!videoSrc ? (
-        <div
+        <button
+          type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10 rounded-2xl p-8 text-center flex flex-col items-center justify-center space-y-3 cursor-pointer transition-all active:scale-[0.99]"
+          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl bg-primary/20 flex items-center justify-center text-primary shadow-md shadow-primary/10">
-            <Upload className="w-7 h-7" />
+          <div className="w-11 h-11 rounded-2xl bg-primary/15 flex items-center justify-center text-primary">
+            <Upload className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-sm font-bold text-foreground">Upload Video to Compress</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Tap here to select any MP4, WebM, or MOV video file
+          <div className="space-y-0.5">
+            <p className="text-sm font-bold text-foreground">Tap to select a video</p>
+            <p className="text-xs text-muted-foreground">
+              MP4, MOV, or WebM · Outputs H.264 MP4
             </p>
           </div>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleVideoUpload}
-            accept="video/*"
-            className="hidden"
-          />
-        </div>
+        </button>
       ) : (
-        <div className="space-y-4">
-          {/* File Size Comparison Banner */}
-          <div className="bg-secondary/60 border border-border rounded-xl p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <FileVideo className="w-5 h-5 text-primary shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">
-                  {selectedFile?.name || "Original Video File"}
-                </p>
-                <p className="text-[11px] text-muted-foreground font-mono">{formatBytes(originalSize)}</p>
+        <div className="space-y-3.5">
+          {/* Compact Source Card + Preview */}
+          <div className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                  <FileVideo className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-foreground truncate">
+                    {selectedFile?.name || "Original Video File"}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      {formatBytes(originalSize)}
+                    </span>
+                    {hasCompressed && compressedSize > 0 && (
+                      <>
+                        <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
+                        <Badge
+                          variant="outline"
+                          className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] px-1.5 py-0"
+                        >
+                          {formatBytes(compressedSize)} (-{savedPercent}%)
+                        </Badge>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isCompressing || isExporting}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                >
+                  Change
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={isCompressing || isExporting}
+                  onClick={() => {
+                    if (videoSrc) URL.revokeObjectURL(videoSrc);
+                    clearCompressedOutput();
+                    setSelectedFile(null);
+                    setVideoSrc(null);
+                    setOriginalSize(0);
+                    setCompressProgress(0);
+                  }}
+                  aria-label="Clear selected video"
+                  className="h-7 w-7 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </Button>
               </div>
             </div>
 
-            {hasCompressed && compressedSize > 0 && (
-              <div className="flex items-center gap-2 shrink-0">
-                <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                <div className="text-right">
-                  <p className="text-xs font-extrabold text-emerald-400 font-mono">{formatBytes(compressedSize)}</p>
-                  <p className="text-[10px] text-emerald-500 font-bold">Saved {savedPercent}%</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Video Preview Player */}
-          <div className="space-y-1">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider px-1 flex items-center gap-1">
-              <Video className="w-3 h-3" />
-              <span>Video Preview</span>
-            </span>
-            <div className="relative aspect-video rounded-xl overflow-hidden bg-black border border-border flex items-center justify-center">
+            <div className="relative max-h-44 rounded-lg overflow-hidden bg-black/50 border border-border/60 flex items-center justify-center">
               <video
                 ref={videoRef}
                 src={compressedUrl || videoSrc}
                 controls={!isCompressing}
                 muted
                 playsInline
-                className={`w-full h-full object-contain ${isCompressing ? "invisible" : ""}`}
+                className={`max-h-44 w-full object-contain ${isCompressing ? "invisible" : ""}`}
               />
               {isCompressing && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 space-y-3 bg-black/80 backdrop-blur-sm rounded-xl">
-                  <Loader2 className="w-8 h-8 text-primary animate-spin" />
-                  <div className="w-full space-y-1.5 text-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-4 space-y-2.5 bg-black/80 backdrop-blur-sm">
+                  <Loader2 className="w-6 h-6 text-primary animate-spin" />
+                  <div className="w-full space-y-1 text-center">
                     <p className="text-xs font-bold text-primary flex items-center justify-between gap-2 font-mono">
                       <span className="truncate">{compressStatus}</span>
                       <span className="shrink-0">{compressProgress}%</span>
                     </p>
-                    <div className="w-full bg-secondary/80 h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-secondary/80 h-1.5 rounded-full overflow-hidden">
                       <div
                         className="bg-primary h-full rounded-full transition-all duration-300"
                         style={{ width: `${compressProgress}%` }}
@@ -605,121 +633,119 @@ export function TaoCompressorSection({
             </div>
           </div>
 
-          {/* Explicit COMPRESS VIDEO Button */}
+          {/* Clean Dropdowns for Preset & Resolution + Compact Quality Slider */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Preset
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCompressing || isExporting}
+                    className="w-full h-9 justify-between rounded-xl border-primary/35 bg-primary/5 px-3 text-xs font-semibold cursor-pointer"
+                  >
+                    <span className="truncate">{PRESET_LABELS[preset]}</span>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                >
+                  {(["balanced", "small", "high"] as const).map((p) => (
+                    <DropdownMenuItem
+                      key={p}
+                      onSelect={() => applyPreset(p)}
+                      className="flex items-center justify-between text-xs font-semibold cursor-pointer"
+                    >
+                      <span>{PRESET_LABELS[p]}</span>
+                      {preset === p && <Check className="h-4 w-4 text-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="space-y-1">
+              <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Max resolution
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCompressing || isExporting}
+                    className="w-full h-9 justify-between rounded-xl border-border bg-background/60 px-3 text-xs font-semibold cursor-pointer"
+                  >
+                    <span>{targetScale === "100%" ? "Original (100%)" : targetScale}</span>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[var(--radix-dropdown-menu-trigger-width)]"
+                >
+                  {(["100%", "720p", "480p", "360p"] as const).map((scale) => (
+                    <DropdownMenuItem
+                      key={scale}
+                      onSelect={() => {
+                        markSettingsDirty();
+                        setTargetScale(scale);
+                      }}
+                      className="flex items-center justify-between text-xs font-semibold cursor-pointer"
+                    >
+                      <span>{scale === "100%" ? "Original (100%)" : scale}</span>
+                      {targetScale === scale && <Check className="h-4 w-4 text-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-background/50 px-3 py-2.5 space-y-1.5">
+            <div className="flex justify-between text-xs font-semibold">
+              <span>Compression Level (CRF)</span>
+              <span className="text-primary font-mono">{crfQuality}</span>
+            </div>
+            <Slider
+              value={[crfQuality]}
+              disabled={isCompressing || isExporting}
+              onValueChange={(v) => {
+                markSettingsDirty();
+                setCrfQuality(v[0]);
+              }}
+              min={18}
+              max={32}
+              step={1}
+            />
+          </div>
+
+          {/* Compress Action Button */}
           {!hasCompressed && (
             <Button
               type="button"
               onClick={compressVideo}
               disabled={isCompressing}
-              className="w-full h-12 text-sm font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-11 text-sm font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 flex items-center justify-center gap-2 cursor-pointer"
             >
               {isCompressing ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Compressing… {compressProgress}%</span>
                 </>
               ) : (
                 <>
-                  <Archive className="w-5 h-5 text-primary-foreground animate-pulse" />
-                  <span>Compress Video Now</span>
+                  <Archive className="w-4 h-4" />
+                  <span>Compress Video</span>
                 </>
               )}
             </Button>
           )}
-
-          {/* Presets */}
-          <div className="space-y-2 pt-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-primary" />
-              <span>Compression Presets</span>
-            </p>
-            <div className="flex gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => applyPreset("balanced")}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                  preset === "balanced"
-                    ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                    : "border-border text-muted-foreground hover:border-primary/50"
-                }`}
-              >
-                ⚖️ Balanced (~50% Reduction)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("small")}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                  preset === "small"
-                    ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                    : "border-border text-muted-foreground hover:border-primary/50"
-                }`}
-              >
-                🚀 Smallest File Size (~70% Reduction)
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPreset("high")}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                  preset === "high"
-                    ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                    : "border-border text-muted-foreground hover:border-primary/50"
-                }`}
-              >
-                💎 High Quality (~30% Reduction)
-              </button>
-            </div>
-          </div>
-
-          {/* Fine Tuning Controls */}
-          <div className="bg-secondary/40 border border-border rounded-xl p-3 space-y-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-              <Sliders className="w-3.5 h-3.5 text-primary" />
-              <span>Compression Tuning Controls</span>
-            </p>
-
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-semibold">
-                <span>Compression Level (CRF)</span>
-                <span className="text-primary font-mono">{crfQuality}</span>
-              </div>
-              <Slider
-                value={[crfQuality]}
-                onValueChange={(v) => {
-                  markSettingsDirty();
-                  setCrfQuality(v[0]);
-                }}
-                min={18}
-                max={32}
-                step={1}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-semibold">
-                <span>Scale Output Resolution</span>
-                <span className="text-primary font-mono">{targetScale}</span>
-              </div>
-              <div className="flex gap-2 flex-wrap">
-                {(["100%", "720p", "480p", "360p"] as const).map((scale) => (
-                  <button
-                    key={scale}
-                    type="button"
-                    onClick={() => {
-                      markSettingsDirty();
-                      setTargetScale(scale);
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                      targetScale === scale
-                        ? "bg-primary border-primary text-primary-foreground"
-                        : "border-border text-muted-foreground hover:border-primary/50"
-                    }`}
-                  >
-                    {scale}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
 
           {/* Saving Export Progress */}
           {isExporting && (
@@ -732,72 +758,67 @@ export function TaoCompressorSection({
 
           {/* Export Success Visual */}
           {downloadSuccessInfo && !isExporting && (
-            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 flex items-start gap-3 animate-success-pop">
-              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-2.5 flex items-start gap-2.5 animate-success-pop">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold text-emerald-400">Export Complete!</p>
-                <p className="text-[11px] text-foreground truncate mt-0.5">{downloadSuccessInfo.filename}</p>
+                <p className="text-xs font-bold text-emerald-400 truncate">
+                  Saved {downloadSuccessInfo.filename}
+                </p>
                 <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                   <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                  Saved in Gallery / Movies: <strong>{downloadSuccessInfo.folder}</strong>
+                  <span>{downloadSuccessInfo.folder}</span>
                 </p>
               </div>
             </div>
           )}
 
-          {/* Actions */}
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (videoSrc) URL.revokeObjectURL(videoSrc);
-                clearCompressedOutput();
-                setSelectedFile(null);
-                setVideoSrc(null);
-                setOriginalSize(0);
-                setCompressProgress(0);
-              }}
-              className="h-11 px-3.5 text-xs font-bold border-border gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>Change</span>
-            </Button>
-
-            {hasCompressed && nativeCompressedId && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleShareCompressed}
-                disabled={isCompressing || isExporting}
-                className="h-11 px-3.5 text-xs font-bold border-primary/40 text-primary hover:bg-primary/10 gap-1.5 cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Share</span>
-              </Button>
-            )}
-
-            {hasCompressed && (
+          {/* Save / Share Actions */}
+          {hasCompressed && (
+            <div className="grid grid-cols-2 gap-2">
               <Button
                 type="button"
                 onClick={handleDownloadCompressed}
                 disabled={isCompressing || isExporting}
-                className="flex-1 min-w-[140px] max-w-full overflow-hidden h-11 px-4 text-xs font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/25 gap-2 cursor-pointer"
+                className="h-10 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
               >
                 {isExporting ? (
                   <>
                     <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                    <span className="min-w-0 truncate">Saving… {exportProgress.percent}%</span>
+                    <span className="truncate">Saving… {exportProgress.percent}%</span>
                   </>
                 ) : (
                   <>
                     <Download className="w-4 h-4 shrink-0" />
-                    <span className="min-w-0 truncate">Save MP4</span>
+                    <span className="truncate">Save MP4</span>
                   </>
                 )}
               </Button>
-            )}
-          </div>
+
+              {nativeCompressedId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleShareCompressed}
+                  disabled={isCompressing || isExporting}
+                  className="h-10 rounded-xl font-bold text-xs gap-1.5 border-primary/35 text-primary hover:bg-primary/10 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>Share</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => markSettingsDirty()}
+                  disabled={isCompressing || isExporting}
+                  className="h-10 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 shrink-0" />
+                  <span>Re-compress</span>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

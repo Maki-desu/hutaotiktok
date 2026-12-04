@@ -85,11 +85,45 @@ import { useToast } from "@/hooks/use-toast";
 
 const tiktokInfoCache = createTimedCache<Awaited<ReturnType<typeof fetchTiktokVideo>>>(300_000, 60);
 
+type DownloaderPlatform =
+  | "tiktok"
+  | "facebook"
+  | "youtube"
+  | "twitter"
+  | "pinterest"
+  | "instagram";
+
+const EMPTY_PLATFORM_URLS: Record<DownloaderPlatform, string> = {
+  tiktok: "",
+  facebook: "",
+  youtube: "",
+  twitter: "",
+  pinterest: "",
+  instagram: "",
+};
+
 export default function Home() {
-  const [url, setUrl] = useState("");
-  const [submittedUrl, setSubmittedUrl] = useState("");
-  const [fetchNonce, setFetchNonce] = useState(0);
-  const [platform, setPlatform] = useState<"tiktok" | "facebook" | "youtube" | "twitter" | "pinterest" | "instagram">("tiktok");
+  const [urlsByPlatform, setUrlsByPlatform] = useState<Record<DownloaderPlatform, string>>(EMPTY_PLATFORM_URLS);
+  const [submittedByPlatform, setSubmittedByPlatform] = useState<Record<DownloaderPlatform, string>>(EMPTY_PLATFORM_URLS);
+  const [noncesByPlatform, setNoncesByPlatform] = useState<{ pinterest: number; instagram: number }>({
+    pinterest: 0,
+    instagram: 0,
+  });
+  const [platform, setPlatform] = useState<DownloaderPlatform>("tiktok");
+  const url = urlsByPlatform[platform];
+  const submittedUrl = submittedByPlatform[platform];
+
+  const setUrlForPlatform = (targetPlatform: DownloaderPlatform, nextUrl: string) => {
+    setUrlsByPlatform((prev) =>
+      prev[targetPlatform] === nextUrl ? prev : { ...prev, [targetPlatform]: nextUrl },
+    );
+  };
+  const setUrl = (nextUrl: string) => setUrlForPlatform(platform, nextUrl);
+  const setSubmittedUrlForPlatform = (targetPlatform: DownloaderPlatform, nextUrl: string) => {
+    setSubmittedByPlatform((prev) =>
+      prev[targetPlatform] === nextUrl ? prev : { ...prev, [targetPlatform]: nextUrl },
+    );
+  };
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<"hd" | "normal" | "low" | "audio">("hd");
@@ -197,68 +231,71 @@ export default function Home() {
     }
   };
 
-  const selectPlatform = (nextPlatform: typeof platform) => {
-    fetchMutation.reset();
+  const selectPlatform = (nextPlatform: DownloaderPlatform) => {
     setPlatform(nextPlatform);
     setError(null);
-    setSubmittedUrl("");
   };
 
   const handleResetLink = () => {
-    fetchMutation.reset();
-    setUrl("");
-    setSubmittedUrl("");
+    setUrlForPlatform(platform, "");
+    setSubmittedUrlForPlatform(platform, "");
     setError(null);
-    setDownloadSuccessInfo(null);
-    setDownloadProgress({ percent: 0 });
+    if (platform === "tiktok" && !isDownloadingInApp && !isZipping) {
+      fetchMutation.reset();
+      setDownloadSuccessInfo(null);
+      setDownloadProgress({ percent: 0 });
+    }
     urlInputRef.current?.focus();
   };
 
   const handleFetch = (inputUrl: string) => {
     const trimmed = extractFirstHttpUrl(inputUrl);
     if (!trimmed) return;
-    setUrl(trimmed);
 
     if (isTwitterUrl(trimmed)) {
-      fetchMutation.reset();
       setPlatform("twitter");
+      setUrlForPlatform("twitter", trimmed);
       setError(null);
-      setSubmittedUrl(trimmed);
+      setSubmittedUrlForPlatform("twitter", trimmed);
       return;
     }
 
     if (isPinterestUrl(trimmed)) {
-      fetchMutation.reset();
       setPlatform("pinterest");
+      setUrlForPlatform("pinterest", trimmed);
       setError(null);
-      setSubmittedUrl(trimmed);
-      setFetchNonce((n) => n + 1);
+      if (submittedByPlatform.pinterest === trimmed) {
+        setNoncesByPlatform((prev) => ({ ...prev, pinterest: prev.pinterest + 1 }));
+      }
+      setSubmittedUrlForPlatform("pinterest", trimmed);
       return;
     }
 
     if (isInstagramUrl(trimmed)) {
-      fetchMutation.reset();
       setPlatform("instagram");
+      setUrlForPlatform("instagram", trimmed);
       setError(null);
-      setSubmittedUrl(trimmed);
-      setFetchNonce((n) => n + 1);
+      if (submittedByPlatform.instagram === trimmed) {
+        setNoncesByPlatform((prev) => ({ ...prev, instagram: prev.instagram + 1 }));
+      }
+      setSubmittedUrlForPlatform("instagram", trimmed);
       return;
     }
 
     const isFacebookUrl = /(facebook\.com|fb\.watch)/i.test(trimmed);
     if (isYouTubeUrl(trimmed)) {
-      fetchMutation.reset();
       setPlatform("youtube");
+      setUrlForPlatform("youtube", trimmed);
       setError(null);
-      setSubmittedUrl(trimmed);
+      setSubmittedUrlForPlatform("youtube", trimmed);
       return;
     }
 
     if (isFacebookUrl) {
-      fetchMutation.reset();
       setPlatform("facebook");
+      setUrlForPlatform("facebook", trimmed);
       setError(null);
-      setSubmittedUrl(trimmed);
+      setSubmittedUrlForPlatform("facebook", trimmed);
       return;
     }
 
@@ -284,7 +321,8 @@ export default function Home() {
     }
 
     setPlatform("tiktok");
-    setSubmittedUrl(trimmed);
+    setUrlForPlatform("tiktok", trimmed);
+    setSubmittedUrlForPlatform("tiktok", trimmed);
     lastFetchTime.current = now;
     setError(null);
     setDownloadSuccessInfo(null);
@@ -308,7 +346,7 @@ export default function Home() {
       const pending = consumePendingBackgroundFetch();
       if (!pending) return;
 
-      setUrl(pending.url);
+      setUrlForPlatform(pending.platform, pending.url);
       setError(null);
       setDownloadSuccessInfo(null);
       setPlatform(pending.platform);
@@ -320,21 +358,25 @@ export default function Home() {
             pending.data as unknown as Awaited<ReturnType<typeof fetchTiktokVideo>>,
           );
         }
-        setSubmittedUrl(pending.url);
+        setSubmittedUrlForPlatform("tiktok", pending.url);
         fetchMutation.mutate({ data: { url: pending.url } });
       } else if (pending.platform === "youtube") {
         seedYouTubeInfoCache(pending.url, pending.data);
-        setSubmittedUrl(pending.url);
+        setSubmittedUrlForPlatform("youtube", pending.url);
       } else if (pending.platform === "facebook") {
         seedFacebookInfoCache(pending.url, pending.data);
-        setSubmittedUrl(pending.url);
+        setSubmittedUrlForPlatform("facebook", pending.url);
       } else if (pending.platform === "twitter") {
         seedTwitterInfoCache(pending.url, pending.data);
-        setSubmittedUrl(pending.url);
+        setSubmittedUrlForPlatform("twitter", pending.url);
       } else if (pending.platform === "instagram" || pending.platform === "pinterest") {
-        seedSocialInfoCache(pending.platform, pending.url, pending.data);
-        setSubmittedUrl(pending.url);
-        setFetchNonce((n) => n + 1);
+        const socialPlatform = pending.platform;
+        seedSocialInfoCache(socialPlatform, pending.url, pending.data);
+        setSubmittedUrlForPlatform(socialPlatform, pending.url);
+        setNoncesByPlatform((prev) => ({
+          ...prev,
+          [socialPlatform]: prev[socialPlatform] + 1,
+        }));
       }
     };
 
@@ -394,7 +436,6 @@ export default function Home() {
       const previous = lastSharedUrl.current;
       if (previous?.url === normalizedUrl && Date.now() - previous.at < 5000) return true;
       lastSharedUrl.current = { url: normalizedUrl, at: Date.now() };
-      setUrl(normalizedUrl);
       handleFetchRef.current(normalizedUrl);
       return true;
     };
@@ -519,7 +560,6 @@ export default function Home() {
     const target = clipboardLink.url;
     dismissedClipboardUrlsRef.current.add(target);
     setClipboardLink(null);
-    setUrl(target);
     handleFetch(target);
   };
 
@@ -657,7 +697,7 @@ export default function Home() {
         authorUsername: video.authorUsername,
         thumbnail: video.thumbnail || null,
         quality,
-        sourceUrl: submittedUrl || url,
+        sourceUrl: submittedByPlatform.tiktok || urlsByPlatform.tiktok,
         downloadUrl,
         platform: "tiktok",
       });
@@ -783,7 +823,7 @@ export default function Home() {
         authorUsername: video.authorUsername,
         thumbnail: video.photos[0] || video.thumbnail || null,
         quality: "Photos ZIP",
-        sourceUrl: submittedUrl || url,
+        sourceUrl: submittedByPlatform.tiktok || urlsByPlatform.tiktok,
         downloadUrl: null,
         platform: "tiktok",
       });
@@ -845,63 +885,120 @@ export default function Home() {
               type="button"
               variant="outline"
               aria-label={`Selected platform: ${platform}. Choose another downloader`}
-              className="w-full h-10 justify-between rounded-xl border-primary/40 bg-primary/5 px-3 text-xs font-bold hover:bg-primary/10"
+              className="group w-full h-11 justify-between rounded-xl border-primary/40 bg-primary/5 px-3.5 text-xs font-bold hover:bg-primary/10 cursor-pointer"
             >
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-2.5">
                 {platform === "facebook" ? (
-                  <SiFacebook className="h-4 w-4 text-blue-500" />
+                  <SiFacebook className="h-4 w-4 text-blue-500 transition-transform duration-200 group-hover:scale-110" />
                 ) : platform === "youtube" ? (
-                  <SiYoutube className="h-4 w-4 text-red-500" />
+                  <SiYoutube className="h-4 w-4 text-red-500 transition-transform duration-200 group-hover:scale-110" />
                 ) : platform === "twitter" ? (
-                  <SiX className="h-4 w-4" />
+                  <SiX className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
                 ) : platform === "pinterest" ? (
-                  <SiPinterest className="h-4 w-4 text-red-600" />
+                  <SiPinterest className="h-4 w-4 text-red-600 transition-transform duration-200 group-hover:scale-110" />
                 ) : platform === "instagram" ? (
-                  <SiInstagram className="h-4 w-4 text-pink-600" />
+                  <SiInstagram className="h-4 w-4 text-pink-600 transition-transform duration-200 group-hover:scale-110" />
                 ) : (
-                  <SiTiktok className="h-4 w-4 text-primary" />
+                  <SiTiktok className="h-4 w-4 text-primary transition-transform duration-200 group-hover:scale-110" />
                 )}
-                {platform === "facebook"
-                  ? "Facebook"
-                  : platform === "youtube"
-                    ? "YouTube"
-                    : platform === "twitter"
-                      ? "X / Twitter"
-                      : platform === "pinterest"
-                        ? "Pinterest"
-                        : platform === "instagram"
-                          ? "Instagram"
-                      : "TikTok"}
+                <span>
+                  {platform === "facebook"
+                    ? "Facebook"
+                    : platform === "youtube"
+                      ? "YouTube"
+                      : platform === "twitter"
+                        ? "X / Twitter"
+                        : platform === "pinterest"
+                          ? "Pinterest"
+                          : platform === "instagram"
+                            ? "Instagram"
+                            : "TikTok"}
+                </span>
               </span>
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)]">
-            <DropdownMenuLabel>Choose downloader</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => selectPlatform("tiktok")} aria-selected={platform === "tiktok"}>
-              <SiTiktok className="h-4 w-4 text-primary" />
-              TikTok
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => selectPlatform("facebook")} aria-selected={platform === "facebook"}>
-              <SiFacebook className="h-4 w-4 text-blue-500" />
-              Facebook
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => selectPlatform("youtube")} aria-selected={platform === "youtube"}>
-              <SiYoutube className="h-4 w-4 text-red-500" />
-              YouTube
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => selectPlatform("twitter")} aria-selected={platform === "twitter"}>
-              <SiX className="h-4 w-4" />
-              X / Twitter
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => selectPlatform("pinterest")} aria-selected={platform === "pinterest"}>
-              <SiPinterest className="h-4 w-4 text-red-600" />
-              Pinterest
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => selectPlatform("instagram")} aria-selected={platform === "instagram"}>
-              <SiInstagram className="h-4 w-4 text-pink-600" />
-              Instagram
-            </DropdownMenuItem>
+          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] space-y-0.5">
+            <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+              Choose downloader
+            </DropdownMenuLabel>
+            {(
+              [
+                {
+                  id: "tiktok" as const,
+                  label: "TikTok",
+                  subtitle: "HD no-watermark video, photos & MP3",
+                  icon: <SiTiktok className="h-4 w-4 text-primary" />,
+                  badgeBg: "bg-primary/15 border-primary/35",
+                },
+                {
+                  id: "facebook" as const,
+                  label: "Facebook",
+                  subtitle: "Reels, Watch & public video posts",
+                  icon: <SiFacebook className="h-4 w-4 text-blue-500" />,
+                  badgeBg: "bg-blue-500/15 border-blue-500/35",
+                },
+                {
+                  id: "youtube" as const,
+                  label: "YouTube",
+                  subtitle: "Videos, Shorts & audio streams",
+                  icon: <SiYoutube className="h-4 w-4 text-red-500" />,
+                  badgeBg: "bg-red-500/15 border-red-500/35",
+                },
+                {
+                  id: "twitter" as const,
+                  label: "X / Twitter",
+                  subtitle: "Post videos, GIFs & clips",
+                  icon: <SiX className="h-4 w-4 text-foreground" />,
+                  badgeBg: "bg-foreground/10 border-border",
+                },
+                {
+                  id: "pinterest" as const,
+                  label: "Pinterest",
+                  subtitle: "Video pins & idea boards",
+                  icon: <SiPinterest className="h-4 w-4 text-red-600" />,
+                  badgeBg: "bg-red-600/15 border-red-600/35",
+                },
+                {
+                  id: "instagram" as const,
+                  label: "Instagram",
+                  subtitle: "Reels, clips & public posts",
+                  icon: <SiInstagram className="h-4 w-4 text-pink-500" />,
+                  badgeBg: "bg-pink-500/15 border-pink-500/35",
+                },
+              ]
+            ).map((item) => {
+              const isSelected = platform === item.id;
+              return (
+                <DropdownMenuItem
+                  key={item.id}
+                  onSelect={() => selectPlatform(item.id)}
+                  aria-selected={isSelected}
+                  className={`flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 ${
+                    isSelected ? "bg-primary/14 font-semibold" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${item.badgeBg}`}
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-bold leading-tight text-foreground">
+                        {item.label}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
+                        {item.subtitle}
+                      </span>
+                    </span>
+                  </span>
+                  {isSelected && (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-primary animate-pill-pop" />
+                  )}
+                </DropdownMenuItem>
+              );
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -954,7 +1051,9 @@ export default function Home() {
                 if (pasted) {
                   e.preventDefault();
                   const cleaned = extractFirstHttpUrl(pasted);
-                  setUrl(cleaned || pasted.trim());
+                  if (!cleaned) {
+                    setUrl(pasted.trim());
+                  }
                   setTimeout(() => handleFetch(pasted), 0);
                 }
               }}
@@ -1012,7 +1111,7 @@ export default function Home() {
             variant="outline"
             size="sm"
             onClick={handleResetLink}
-            disabled={!url && !submittedUrl && !error && !video}
+            disabled={!url && !submittedUrl && !error && !(platform === "tiktok" && video)}
             className="h-8 rounded-lg border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -1064,112 +1163,157 @@ export default function Home() {
         </Button>
       </div>
 
-      {/* ── Feature section renderer ─────────────────────────── */}
-      {platform === "facebook" ? (
-        /(facebook\.com|fb\.watch)/i.test(submittedUrl) ? (
+      {/* ── Feature section renderer (mounted sections stay alive across platform switches) ── */}
+      {/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
+        <div
+          data-testid="keepalive-section-facebook"
+          hidden={platform !== "facebook"}
+          aria-hidden={platform !== "facebook"}
+          className={platform === "facebook" ? undefined : "hidden"}
+        >
           <FacebookSection
-            url={submittedUrl}
+            url={submittedByPlatform.facebook}
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />
-        ) : (
-          <div key="fb-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
-            <div className="w-9 h-9 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
-              <SiFacebook className="w-4 h-4 text-blue-500" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground leading-tight">Copy Facebook Link</p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Paste a public Facebook video or Reel link, including fb.watch links, to see download options.
-              </p>
-            </div>
+        </div>
+      )}
+      {platform === "facebook" && !/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
+        <div key="fb-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
+            <SiFacebook className="w-4 h-4 text-blue-500" />
           </div>
-        )
-      ) : platform === "youtube" ? (
-        /(youtube\.com|youtu\.be)/i.test(submittedUrl) ? (
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Copy Facebook Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste a public Facebook video or Reel link, including fb.watch links, to see download options.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/(youtube\.com|youtu\.be)/i.test(submittedByPlatform.youtube) && (
+        <div
+          data-testid="keepalive-section-youtube"
+          hidden={platform !== "youtube"}
+          aria-hidden={platform !== "youtube"}
+          className={platform === "youtube" ? undefined : "hidden"}
+        >
           <YoutubeSection
-            url={submittedUrl}
+            url={submittedByPlatform.youtube}
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />
-        ) : (
-          <div key="yt-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
-            <div className="w-9 h-9 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
-              <SiYoutube className="w-4 h-4 text-red-500" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground leading-tight">Paste a YouTube Link</p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Download YouTube videos in available quality options or save audio as MP3.
-              </p>
-            </div>
+        </div>
+      )}
+      {platform === "youtube" && !/(youtube\.com|youtu\.be)/i.test(submittedByPlatform.youtube) && (
+        <div key="yt-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
+            <SiYoutube className="w-4 h-4 text-red-500" />
           </div>
-        )
-      ) : platform === "twitter" ? (
-        isTwitterUrl(submittedUrl) ? (
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a YouTube Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Download YouTube videos in available quality options or save audio as MP3.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isTwitterUrl(submittedByPlatform.twitter) && (
+        <div
+          data-testid="keepalive-section-twitter"
+          hidden={platform !== "twitter"}
+          aria-hidden={platform !== "twitter"}
+          className={platform === "twitter" ? undefined : "hidden"}
+        >
           <TwitterSection
-            url={submittedUrl}
+            url={submittedByPlatform.twitter}
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />
-        ) : (
-          <div key="tw-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
-            <div className="w-9 h-9 rounded-xl bg-foreground/10 flex items-center justify-center shrink-0">
-              <SiX className="w-4 h-4 text-foreground" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground leading-tight">Paste an X / Twitter Video Link</p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Paste a public post link containing a video to see available download quality options.
-              </p>
-            </div>
+        </div>
+      )}
+      {platform === "twitter" && !isTwitterUrl(submittedByPlatform.twitter) && (
+        <div key="tw-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-foreground/10 flex items-center justify-center shrink-0">
+            <SiX className="w-4 h-4 text-foreground" />
           </div>
-        )
-      ) : platform === "pinterest" ? (
-        isPinterestUrl(submittedUrl) ? (
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste an X / Twitter Video Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste a public post link containing a video to see available download quality options.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isPinterestUrl(submittedByPlatform.pinterest) && (
+        <div
+          data-testid="keepalive-section-pinterest"
+          hidden={platform !== "pinterest"}
+          aria-hidden={platform !== "pinterest"}
+          className={platform === "pinterest" ? undefined : "hidden"}
+        >
           <SocialVideoSection
-            key={`pinterest:${submittedUrl}:${fetchNonce}`}
+            key={`pinterest:${submittedByPlatform.pinterest}:${noncesByPlatform.pinterest}`}
             platform="pinterest"
-            url={submittedUrl}
+            url={submittedByPlatform.pinterest}
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />
-        ) : (
-          <div key="pin-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
-            <div className="w-9 h-9 rounded-xl bg-red-600/10 flex items-center justify-center shrink-0">
-              <SiPinterest className="w-4 h-4 text-red-600" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground leading-tight">Paste a Pinterest Video Link</p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Paste a public Pinterest Pin or pin.it link to download its highest available video quality.
-              </p>
-            </div>
+        </div>
+      )}
+      {platform === "pinterest" && !isPinterestUrl(submittedByPlatform.pinterest) && (
+        <div key="pin-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-red-600/10 flex items-center justify-center shrink-0">
+            <SiPinterest className="w-4 h-4 text-red-600" />
           </div>
-        )
-      ) : platform === "instagram" ? (
-        isInstagramUrl(submittedUrl) ? (
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a Pinterest Video Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste a public Pinterest Pin or pin.it link to download its highest available video quality.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isInstagramUrl(submittedByPlatform.instagram) && (
+        <div
+          data-testid="keepalive-section-instagram"
+          hidden={platform !== "instagram"}
+          aria-hidden={platform !== "instagram"}
+          className={platform === "instagram" ? undefined : "hidden"}
+        >
           <SocialVideoSection
-            key={`instagram:${submittedUrl}:${fetchNonce}`}
+            key={`instagram:${submittedByPlatform.instagram}:${noncesByPlatform.instagram}`}
             platform="instagram"
-            url={submittedUrl}
+            url={submittedByPlatform.instagram}
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />
-        ) : (
-          <div key="ig-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
-            <div className="w-9 h-9 rounded-xl bg-pink-600/10 flex items-center justify-center shrink-0">
-              <SiInstagram className="w-4 h-4 text-pink-600" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground leading-tight">Paste an Instagram Video Link</p>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                Paste a public Instagram Reel or video post to download its highest available quality.
-              </p>
-            </div>
+        </div>
+      )}
+      {platform === "instagram" && !isInstagramUrl(submittedByPlatform.instagram) && (
+        <div key="ig-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-pink-600/10 flex items-center justify-center shrink-0">
+            <SiInstagram className="w-4 h-4 text-pink-600" />
           </div>
-        )
-      ) : (
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste an Instagram Video Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste a public Instagram Reel or video post to download its highest available quality.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div
+        data-testid="keepalive-section-tiktok"
+        hidden={platform !== "tiktok"}
+        aria-hidden={platform !== "tiktok"}
+        className={platform === "tiktok" ? "space-y-4" : "hidden"}
+      >
         <>
           {/* How-to hint */}
           {!video && !isLoading && (
@@ -1412,7 +1556,7 @@ export default function Home() {
             </div>
           )}
         </>
-      )}
+      </div>
 
       {/* ── Announcements ────────────────────────────── */}
       {activeAnnouncements.length > 0 && (

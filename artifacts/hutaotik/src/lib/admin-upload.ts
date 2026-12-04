@@ -2,6 +2,7 @@ export interface PickedNativeApk {
   pickId: string;
   name: string;
   size: number;
+  versionName?: string;
 }
 
 export interface NativeUploadProgress {
@@ -85,6 +86,7 @@ export function pickApkFileNative(): Promise<PickedNativeApk | null> {
           pickId?: string;
           name?: string;
           size?: number;
+          versionName?: string;
           cancelled?: boolean;
           error?: string;
         };
@@ -100,6 +102,10 @@ export function pickApkFileNative(): Promise<PickedNativeApk | null> {
           pickId: parsed.pickId,
           name: parsed.name || "hutaotik.apk",
           size: typeof parsed.size === "number" && parsed.size > 0 ? parsed.size : 0,
+          versionName:
+            typeof parsed.versionName === "string" && parsed.versionName.trim()
+              ? parsed.versionName.trim()
+              : undefined,
         });
       } catch {
         reject(new Error("Could not read selected APK information."));

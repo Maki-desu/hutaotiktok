@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { startMonitor } from "./lib/monitor";
 import { recacheThumbnails } from "./lib/recache-thumbnails";
+import { ensureAppUpdatesSchema } from "./routes/app-updates";
 
 const rawPort = process.env["PORT"];
 
@@ -24,6 +25,7 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  void ensureAppUpdatesSchema();
   startMonitor();
   // Re-download any existing thumbnails that still point to expiring CDN URLs
   void recacheThumbnails();

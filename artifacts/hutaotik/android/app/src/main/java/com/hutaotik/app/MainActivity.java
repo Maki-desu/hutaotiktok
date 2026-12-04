@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.provider.MediaStore;
 import android.widget.Toast;
@@ -159,8 +160,21 @@ public class MainActivity extends BridgeActivity {
         } catch (JSONException ignored) {
         }
     }
+    private static final class ConvertedMediaEntry {
+        final File file;
+        final String mimeType;
+        final String extension;
+
+        ConvertedMediaEntry(File file, String mimeType, String extension) {
+            this.file = file;
+            this.mimeType = mimeType;
+            this.extension = extension;
+        }
+    }
+
     private final Map<String, File> pendingBlobFiles = new ConcurrentHashMap<>();
     private final Map<String, File> compressedVideoFiles = new ConcurrentHashMap<>();
+    private final Map<String, ConvertedMediaEntry> convertedMediaFiles = new ConcurrentHashMap<>();
     private final ExecutorService facebookExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService youtubeExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService socialExecutor = Executors.newFixedThreadPool(2);
@@ -183,6 +197,7 @@ public class MainActivity extends BridgeActivity {
         }
         try {
             NotificationSyncJobService.schedule(this);
+            HutaoPushListenerService.startIfPermitted(this);
         } catch (Throwable t) {
             Log.w(TAG, "Background notification job scheduling failed safely.", t);
         }
@@ -305,6 +320,51 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        try {
+            if (HutaoNotificationHelper.hasNotificationPermission(this)) {
+                HutaoPushListenerService.startIfPermitted(this);
+                promptUnrestrictedBackgroundBatteryOnce();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onStop() {
+        try {
+            NotificationSyncJobService.schedule(this);
+            HutaoPushListenerService.startIfPermitted(this);
+        } catch (Throwable ignored) {
+        }
+        super.onStop();
+    }
+
+    private void promptUnrestrictedBackgroundBatteryOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+
+            android.content.SharedPreferences sp = HutaoNotificationHelper.prefs(this);
+            if (sp.getBoolean("bg_battery_prompted_v1", false)) return;
+            sp.edit().putBoolean("bg_battery_prompted_v1", true).apply();
+
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try {
+                    Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
     public void onDestroy() {
         if (activeInstance == this) {
             activeInstance = null;
@@ -314,6 +374,10 @@ public class MainActivity extends BridgeActivity {
             if (file != null) file.delete();
         }
         compressedVideoFiles.clear();
+        for (ConvertedMediaEntry entry : convertedMediaFiles.values()) {
+            if (entry != null && entry.file != null) entry.file.delete();
+        }
+        convertedMediaFiles.clear();
         super.onDestroy();
     }
 
@@ -1401,6 +1465,284 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void convertTempMedia(
+            String saveId,
+            String sourceKind,
+            String targetFormat,
+            int mp3BitrateKbps,
+            int imageQuality,
+            boolean webpLossless,
+            String requestId
+        ) {
+            Context appCtx = getApplicationContext();
+            String displayTarget = targetFormat != null ? targetFormat.toUpperCase(Locale.ROOT) : "MEDIA";
+            DownloadForegroundService.runBackgroundTask(
+                appCtx,
+                requestId,
+                "TaoConverter · Converting to " + displayTarget,
+                "TaoConverter",
+                false,
+                (task) -> {
+                    File inputFile = saveId != null ? pendingBlobFiles.remove(saveId) : null;
+                    File workDir = null;
+                    TaoMediaConverter.ConvertedResult converted = null;
+                    try {
+                        if (inputFile == null || !inputFile.exists() || inputFile.length() <= 0) {
+                            throw new IllegalStateException("Source media file was missing.");
+                        }
+                        File cacheRoot = new File(appCtx.getCacheDir(), "taoconverter");
+                        if (!cacheRoot.exists() && !cacheRoot.mkdirs()) {
+                            throw new IllegalStateException("Could not create TaoConverter cache folder.");
+                        }
+                        String convertedId = UUID.randomUUID().toString();
+                        File outputDir = new File(cacheRoot, "out_" + convertedId);
+                        workDir = new File(cacheRoot, "work_" + convertedId);
+                        if (!outputDir.mkdirs() || !workDir.mkdirs()) {
+                            throw new IllegalStateException("Could not allocate temporary conversion folders.");
+                        }
+
+                        task.updateProgress(4, 0, 0, -1, "Starting conversion to " + displayTarget + "…");
+
+                        converted = TaoMediaConverter.convert(
+                            inputFile,
+                            outputDir,
+                            workDir,
+                            sourceKind,
+                            targetFormat,
+                            mp3BitrateKbps,
+                            imageQuality,
+                            webpLossless,
+                            (args, maxDurationSec, startPct, endPct, statusLabel) -> {
+                                ensureBundledFfmpeg();
+                                task.updateProgress(startPct, 0, 0, -1, statusLabel);
+                                runBundledFfmpeg(args, maxDurationSec, requestId, startPct, endPct, statusLabel);
+                            },
+                            (pct, status) -> {
+                                task.updateProgress(pct, 0, 0, -1, status);
+                                sendDownloadProgress(requestId, pct, 0, 0, -1, status);
+                            }
+                        );
+
+                        File stableFile = new File(cacheRoot, "Taoconvert_" + convertedId + "." + converted.extension);
+                        if (!converted.file.renameTo(stableFile)) {
+                            try (FileOutputStream fos = new FileOutputStream(stableFile)) {
+                                MediaFolderSaver.copyFile(converted.file, fos);
+                            }
+                            converted.file.delete();
+                        }
+                        deleteYouTubeTempDirectory(outputDir);
+
+                        ConvertedMediaEntry entry = new ConvertedMediaEntry(
+                            stableFile,
+                            converted.mimeType,
+                            converted.extension
+                        );
+                        convertedMediaFiles.put(convertedId, entry);
+
+                        task.updateProgress(100, stableFile.length(), stableFile.length(), -1, "Conversion complete");
+                        task.markCompleted(
+                            "Converted " + converted.extension.toUpperCase(Locale.ROOT) + " (" +
+                                HutaoNotificationHelper.formatBytes(stableFile.length()) + ")",
+                            null,
+                            converted.mimeType
+                        );
+
+                        JSONObject response = new JSONObject();
+                        response.put("convertedId", convertedId);
+                        response.put("size", stableFile.length());
+                        response.put("filePath", stableFile.getAbsolutePath());
+                        response.put("mimeType", converted.mimeType);
+                        response.put("extension", converted.extension);
+                        sendMediaResult(requestId, response);
+                    } catch (Throwable e) {
+                        task.markFailed(e.getMessage());
+                        sendMediaError(requestId, e);
+                    } finally {
+                        if (inputFile != null) inputFile.delete();
+                        if (workDir != null) deleteYouTubeTempDirectory(workDir);
+                    }
+                },
+                null
+            );
+        }
+
+        @JavascriptInterface
+        public void cropTempMedia(
+            String saveId,
+            String sourceKind,
+            int cropX,
+            int cropY,
+            int cropW,
+            int cropH,
+            double durationSeconds,
+            String requestId
+        ) {
+            Context appCtx = getApplicationContext();
+            DownloadForegroundService.runBackgroundTask(
+                appCtx,
+                requestId,
+                "TaoCropper · Cropping media",
+                "TaoCropper",
+                false,
+                (task) -> {
+                    File inputFile = saveId != null ? pendingBlobFiles.remove(saveId) : null;
+                    File workDir = null;
+                    TaoMediaConverter.ConvertedResult cropped = null;
+                    try {
+                        if (inputFile == null || !inputFile.exists() || inputFile.length() <= 0) {
+                            throw new IllegalStateException("Source media file was missing.");
+                        }
+                        File cacheRoot = new File(appCtx.getCacheDir(), "taoconverter");
+                        if (!cacheRoot.exists() && !cacheRoot.mkdirs()) {
+                            throw new IllegalStateException("Could not create TaoCropper cache folder.");
+                        }
+                        String convertedId = UUID.randomUUID().toString();
+                        File outputDir = new File(cacheRoot, "crop_out_" + convertedId);
+                        workDir = new File(cacheRoot, "crop_work_" + convertedId);
+                        if (!outputDir.mkdirs() || !workDir.mkdirs()) {
+                            throw new IllegalStateException("Could not allocate temporary crop folders.");
+                        }
+
+                        task.updateProgress(5, 0, 0, -1, "Preparing crop region…");
+
+                        cropped = TaoMediaConverter.crop(
+                            inputFile,
+                            outputDir,
+                            workDir,
+                            sourceKind,
+                            cropX,
+                            cropY,
+                            cropW,
+                            cropH,
+                            durationSeconds,
+                            (args, maxDurationSec, startPct, endPct, statusLabel) -> {
+                                ensureBundledFfmpeg();
+                                task.updateProgress(startPct, 0, 0, -1, statusLabel);
+                                runBundledFfmpeg(args, maxDurationSec, requestId, startPct, endPct, statusLabel);
+                            },
+                            (pct, status) -> {
+                                task.updateProgress(pct, 0, 0, -1, status);
+                                sendDownloadProgress(requestId, pct, 0, 0, -1, status);
+                            }
+                        );
+
+                        File stableFile = new File(cacheRoot, "Taocrop_" + convertedId + "." + cropped.extension);
+                        if (!cropped.file.renameTo(stableFile)) {
+                            try (FileOutputStream fos = new FileOutputStream(stableFile)) {
+                                MediaFolderSaver.copyFile(cropped.file, fos);
+                            }
+                            cropped.file.delete();
+                        }
+                        deleteYouTubeTempDirectory(outputDir);
+
+                        ConvertedMediaEntry entry = new ConvertedMediaEntry(
+                            stableFile,
+                            cropped.mimeType,
+                            cropped.extension
+                        );
+                        convertedMediaFiles.put(convertedId, entry);
+
+                        task.updateProgress(100, stableFile.length(), stableFile.length(), -1, "Crop complete");
+                        task.markCompleted(
+                            "Cropped " + cropped.extension.toUpperCase(Locale.ROOT) + " (" +
+                                HutaoNotificationHelper.formatBytes(stableFile.length()) + ")",
+                            null,
+                            cropped.mimeType
+                        );
+
+                        JSONObject response = new JSONObject();
+                        response.put("convertedId", convertedId);
+                        response.put("size", stableFile.length());
+                        response.put("filePath", stableFile.getAbsolutePath());
+                        response.put("mimeType", cropped.mimeType);
+                        response.put("extension", cropped.extension);
+                        sendMediaResult(requestId, response);
+                    } catch (Throwable e) {
+                        task.markFailed(e.getMessage());
+                        sendMediaError(requestId, e);
+                    } finally {
+                        if (inputFile != null) inputFile.delete();
+                        if (workDir != null) deleteYouTubeTempDirectory(workDir);
+                    }
+                },
+                null
+            );
+        }
+
+        @JavascriptInterface
+        public void saveConvertedMedia(
+            String convertedId,
+            String filename,
+            String folderName,
+            String requestId
+        ) {
+            storageExecutor.execute(() -> {
+                try {
+                    ConvertedMediaEntry entry = convertedId != null ? convertedMediaFiles.get(convertedId) : null;
+                    if (entry == null || entry.file == null || !entry.file.exists() || entry.file.length() <= 0) {
+                        throw new IllegalStateException("Converted file is no longer available. Please convert again.");
+                    }
+                    String finalFilename = ensureFilenameExtension(filename, entry.extension);
+                    MediaFolderSaver.saveFileToUserFolder(
+                        getApplicationContext(),
+                        entry.file,
+                        finalFilename,
+                        folderName,
+                        entry.mimeType
+                    );
+                    JSONObject response = new JSONObject();
+                    response.put("filename", finalFilename);
+                    sendMediaResult(requestId, response);
+                } catch (Throwable e) {
+                    sendMediaError(requestId, e);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean shareConvertedMedia(String convertedId, String filename) {
+            try {
+                ConvertedMediaEntry entry = convertedId != null ? convertedMediaFiles.get(convertedId) : null;
+                if (entry == null || entry.file == null || !entry.file.exists() || entry.file.length() <= 0) {
+                    return false;
+                }
+                Uri contentUri = FileProvider.getUriForFile(
+                    MainActivity.this,
+                    getPackageName() + ".fileprovider",
+                    entry.file
+                );
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType(entry.mimeType != null ? entry.mimeType : "*/*");
+                shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                if (filename != null && !filename.trim().isEmpty()) {
+                    shareIntent.putExtra(Intent.EXTRA_TITLE, filename.trim());
+                }
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent chooser = Intent.createChooser(shareIntent, "Share converted file");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    try {
+                        startActivity(chooser);
+                    } catch (Throwable err) {
+                        Log.e(TAG, "Could not launch converted file share chooser", err);
+                    }
+                });
+                return true;
+            } catch (Throwable e) {
+                Log.e(TAG, "Could not share converted file", e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void discardConvertedMedia(String convertedId) {
+            if (convertedId == null) return;
+            ConvertedMediaEntry entry = convertedMediaFiles.remove(convertedId);
+            if (entry != null && entry.file != null) entry.file.delete();
+        }
+
+        @JavascriptInterface
         public void openDeviceFolderPicker() {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1545,6 +1887,7 @@ public class MainActivity extends BridgeActivity {
                 apiBaseUrl
             );
             NotificationSyncJobService.schedule(MainActivity.this);
+            HutaoPushListenerService.startIfPermitted(MainActivity.this);
             NotificationSyncJobService.checkNowAsync(MainActivity.this, false);
         }
 
@@ -3320,7 +3663,9 @@ public class MainActivity extends BridgeActivity {
                 grantResults[0] == PackageManager.PERMISSION_GRANTED;
             if (granted) {
                 NotificationSyncJobService.schedule(this);
+                HutaoPushListenerService.startIfPermitted(this);
                 NotificationSyncJobService.checkNowAsync(this, false);
+                promptUnrestrictedBackgroundBatteryOnce();
             }
             String script = "window.onNotificationPermissionResult && window.onNotificationPermissionResult(" +
                 (granted ? "true" : "false") + ");";

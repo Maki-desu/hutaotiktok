@@ -90,26 +90,26 @@ export function resolveApiOriginBase(): string {
 export function loadNotificationPreferences(): NotificationPreferences {
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
-    const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
-    return {
-      downloads: parsed.downloads !== false,
-      updates: parsed.updates !== false,
-      announcements: parsed.announcements !== false,
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
+      if (
+        parsed.downloads === false ||
+        parsed.updates === false ||
+        parsed.announcements === false
+      ) {
+        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(DEFAULT_PREFS));
+      }
+    }
   } catch {
-    return { ...DEFAULT_PREFS };
+    /* ignore storage errors */
   }
+  return { ...DEFAULT_PREFS };
 }
 
 export function saveNotificationPreferences(
-  next: NotificationPreferences,
+  _next?: NotificationPreferences,
 ): NotificationPreferences {
-  const normalized: NotificationPreferences = {
-    downloads: Boolean(next.downloads),
-    updates: Boolean(next.updates),
-    announcements: Boolean(next.announcements),
-  };
+  const normalized: NotificationPreferences = { ...DEFAULT_PREFS };
   try {
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
@@ -117,9 +117,9 @@ export function saveNotificationPreferences(
   }
   try {
     getBridge()?.configureNotifications?.(
-      normalized.downloads,
-      normalized.updates,
-      normalized.announcements,
+      true,
+      true,
+      true,
       resolveApiOriginBase(),
     );
   } catch {
@@ -186,10 +186,9 @@ export function getNotificationStatus(): NativeNotificationStatus {
       return {
         supported: true,
         granted: parsed.granted === true,
-        downloads: typeof parsed.downloads === "boolean" ? parsed.downloads : prefs.downloads,
-        updates: typeof parsed.updates === "boolean" ? parsed.updates : prefs.updates,
-        announcements:
-          typeof parsed.announcements === "boolean" ? parsed.announcements : prefs.announcements,
+        downloads: true,
+        updates: true,
+        announcements: true,
         sdkInt: typeof parsed.sdkInt === "number" ? parsed.sdkInt : 0,
       };
     } catch {
@@ -299,8 +298,6 @@ export function triggerUpdateNotification(release: {
   title?: string;
   changelog?: string;
 }): void {
-  const prefs = loadNotificationPreferences();
-  if (!prefs.updates) return;
   try {
     getBridge()?.notifyUpdateAvailable?.(
       release.versionCode,
@@ -332,9 +329,6 @@ export interface CustomPushPayload {
 }
 
 export async function checkCustomPushNotifications(): Promise<CustomPushPayload | null> {
-  const prefs = loadNotificationPreferences();
-  if (!prefs.announcements) return null;
-
   // Never mark a push as seen before the device has actually granted notification permission.
   const status = getNotificationStatus();
   if (status.supported && !status.granted) return null;
@@ -342,7 +336,10 @@ export async function checkCustomPushNotifications(): Promise<CustomPushPayload 
   try {
     const response = await fetch(apiUrl("/api/push-notifications/latest"), { cache: "no-store" });
     if (!response.ok) return null;
-    const data = (await response.json()) as { notification?: CustomPushPayload | null };
+    const data = (await response.json()) as {
+      notification?: CustomPushPayload | null;
+      serverTime?: string;
+    };
     const notif = data?.notification;
     if (!notif || typeof notif.id !== "number" || notif.id < 1 || !notif.body) return null;
 
@@ -360,7 +357,11 @@ export async function checkCustomPushNotifications(): Promise<CustomPushPayload 
     if (notif.id <= lastSeenId) return null;
 
     if (lastSeenId === -1 && notif.createdAt) {
-      const ageMs = Date.now() - new Date(notif.createdAt).getTime();
+      const parsedServerNow = data.serverTime
+        ? Date.parse(data.serverTime)
+        : Date.parse(response.headers?.get?.("date") ?? "");
+      const referenceNow = Number.isFinite(parsedServerNow) ? parsedServerNow : Date.now();
+      const ageMs = referenceNow - new Date(notif.createdAt).getTime();
       if (Number.isFinite(ageMs) && ageMs > 6 * 60 * 60 * 1000) {
         try {
           localStorage.setItem(LAST_CUSTOM_PUSH_STORAGE_KEY, String(notif.id));
@@ -411,7 +412,6 @@ export function startLiveDownloadNotif(
   title: string,
   folderName: string,
 ): void {
-  if (!loadNotificationPreferences().downloads) return;
   try {
     getBridge()?.startLiveDownloadNotification?.(taskId, title, folderName);
   } catch {
@@ -423,7 +423,6 @@ export function updateLiveDownloadNotif(
   taskId: string,
   progress: DownloadProgressState,
 ): void {
-  if (!loadNotificationPreferences().downloads) return;
   try {
     getBridge()?.updateLiveDownloadNotification?.(
       taskId,

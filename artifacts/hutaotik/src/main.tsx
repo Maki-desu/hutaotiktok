@@ -14,9 +14,16 @@ import {
   loadTopBarOffset,
 } from "@/lib/display-scale";
 import { applyFontStyle, loadFontStyle } from "@/lib/font-style";
+import {
+  applyVisualEffects,
+  installInteractivePolish,
+  loadVisualEffects,
+} from "@/lib/visual-effects";
 
 applyBounceAnimation(loadBounceAnimationEnabled());
+applyVisualEffects(loadVisualEffects());
 installGlobalTapBounce();
+installInteractivePolish();
 applyDisplayScale(loadDisplayScale());
 applyTopBarOffset(loadTopBarOffset());
 applyFontStyle(loadFontStyle());

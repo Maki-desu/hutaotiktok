@@ -96,7 +96,19 @@ public final class MediaFolderSaver {
             values.put(MediaStore.MediaColumns.MIME_TYPE, resolvedMime);
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir);
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            Uri destination = appContext.getContentResolver().insert(collection, values);
+            Uri destination = null;
+            try {
+                destination = appContext.getContentResolver().insert(collection, values);
+            } catch (Exception ignoredInsert) {
+                destination = null;
+            }
+            if (destination == null && (isVideo || isImage)) {
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/" + safeFolder);
+                destination = appContext.getContentResolver().insert(
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    values
+                );
+            }
             if (destination == null) throw new IllegalStateException("Could not create the downloaded file.");
             try {
                 try (OutputStream stream = appContext.getContentResolver().openOutputStream(destination)) {
@@ -140,12 +152,23 @@ public final class MediaFolderSaver {
         String lower = filename != null ? filename.toLowerCase(Locale.ROOT) : "";
         if (lower.endsWith(".mp4")) return "video/mp4";
         if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".mov")) return "video/quicktime";
+        if (lower.endsWith(".mkv")) return "video/x-matroska";
+        if (lower.endsWith(".avi")) return "video/x-msvideo";
+        if (lower.endsWith(".3gp")) return "video/3gpp";
         if (lower.endsWith(".mp3")) return "audio/mpeg";
         if (lower.endsWith(".m4a")) return "audio/mp4";
+        if (lower.endsWith(".wav")) return "audio/wav";
+        if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
+        if (lower.endsWith(".flac")) return "audio/flac";
+        if (lower.endsWith(".aac")) return "audio/aac";
         if (lower.endsWith(".zip")) return "application/zip";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        if (lower.endsWith(".avif")) return "image/avif";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         return "application/octet-stream";
     }

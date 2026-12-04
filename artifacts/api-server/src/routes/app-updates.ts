@@ -4,40 +4,140 @@ import fs from "fs";
 import https from "https";
 import multer from "multer";
 import path from "path";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   db,
   appReleasesTable,
   appUpdateDevicesTable,
   appInstallationsTable,
+  appUpdateRequestsTable,
+  type AppInstallation,
   type AppRelease,
+  type AppUpdateRequest,
 } from "@workspace/db";
-import { requireAdmin } from "../middlewares/admin";
+import { requireAdmin, requireAdminSse } from "../middlewares/admin";
+import { extractApkManifestMeta } from "../lib/apk-manifest";
 import { logger } from "../lib/logger";
 import { notifyAppUpdateDevices, type PushResult } from "../lib/push-notifications";
+import { emitFleetEvent, subscribeFleetEvents } from "../lib/fleet-events";
 
 const router: IRouter = Router();
-const DEFAULT_APP_VERSION_CODE = 48;
-const DEFAULT_APP_VERSION_NAME = "1.2.32";
+const DEFAULT_APP_VERSION_CODE = 58;
+const DEFAULT_APP_VERSION_NAME = "1.2.42";
 const MAX_APK_UPLOAD_BYTES = 250 * 1024 * 1024;
-const APK_STORAGE_DIR = path.resolve(
-  process.env.APK_STORAGE_DIR || path.join(process.cwd(), "uploads", "app-releases"),
-);
+const ALLOWED_REQUEST_STATUSES = new Set(["pending", "resolved", "dismissed"] as const);
+const CANONICAL_REQUEST_REASONS = new Set([
+  "download_failed",
+  "download_unavailable",
+  "expired",
+  "manual",
+] as const);
+
+type UpdateRequestStatus = "pending" | "resolved" | "dismissed";
+
+function getApkStorageDir(): string {
+  return path.resolve(
+    process.env.APK_STORAGE_DIR || path.join(process.cwd(), "uploads", "app-releases"),
+  );
+}
+
+const APK_STORAGE_DIR = getApkStorageDir();
 if (!fs.existsSync(APK_STORAGE_DIR)) {
   fs.mkdirSync(APK_STORAGE_DIR, { recursive: true });
 }
 
+let schemaEnsured = false;
+let schemaEnsurePromise: Promise<void> | null = null;
+
+export function resetAppUpdatesSchemaGuardForTests(): void {
+  schemaEnsured = false;
+  schemaEnsurePromise = null;
+}
+
+export async function ensureAppUpdatesSchema(
+  executor: Pick<typeof db, "execute"> = db,
+): Promise<void> {
+  if (schemaEnsured) return;
+  if (schemaEnsurePromise) return schemaEnsurePromise;
+
+  schemaEnsurePromise = (async () => {
+    try {
+      if (typeof executor?.execute !== "function") {
+        schemaEnsured = true;
+        return;
+      }
+
+      await executor.execute(sql`
+        CREATE TABLE IF NOT EXISTS app_installations (
+          install_id text PRIMARY KEY,
+          version_code integer NOT NULL,
+          version_name text NOT NULL,
+          platform text NOT NULL DEFAULT 'android',
+          device_model text,
+          android_version text,
+          apk_sha256 text,
+          recognized_version_code integer,
+          last_seen_at timestamp NOT NULL DEFAULT now(),
+          created_at timestamp NOT NULL DEFAULT now()
+        )
+      `);
+      await executor.execute(sql`
+        ALTER TABLE app_installations
+          ADD COLUMN IF NOT EXISTS apk_sha256 text,
+          ADD COLUMN IF NOT EXISTS recognized_version_code integer
+      `);
+      await executor.execute(sql`
+        CREATE TABLE IF NOT EXISTS app_update_requests (
+          id serial PRIMARY KEY,
+          install_id text,
+          current_version_code integer,
+          current_version_name text,
+          target_release_id integer,
+          target_version_code integer,
+          target_version_name text,
+          reason text NOT NULL DEFAULT 'download_unavailable',
+          error_message text,
+          device_model text,
+          android_version text,
+          status text NOT NULL DEFAULT 'pending',
+          created_at timestamp NOT NULL DEFAULT now(),
+          resolved_at timestamp
+        )
+      `);
+      await executor.execute(sql`
+        CREATE INDEX IF NOT EXISTS app_update_requests_status_created_idx
+          ON app_update_requests (status, created_at DESC)
+      `);
+      await executor.execute(sql`
+        ALTER TABLE app_releases
+          ADD COLUMN IF NOT EXISTS show_one_day_notice boolean NOT NULL DEFAULT false
+      `);
+      schemaEnsured = true;
+    } catch (err) {
+      logger.warn(
+        { err },
+        "Could not auto-ensure app_installations / app_update_requests schema.",
+      );
+    } finally {
+      schemaEnsurePromise = null;
+    }
+  })();
+
+  return schemaEnsurePromise;
+}
+
 const apkStorage = multer.diskStorage({
   destination(_req, _file, cb) {
+    const dir = getApkStorageDir();
     try {
-      if (!fs.existsSync(APK_STORAGE_DIR)) {
-        fs.mkdirSync(APK_STORAGE_DIR, { recursive: true });
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
       }
-      cb(null, APK_STORAGE_DIR);
+      cb(null, dir);
     } catch (err) {
       cb(
         err instanceof Error ? err : new Error("Could not prepare APK storage directory."),
-        APK_STORAGE_DIR,
+        dir,
       );
     }
   },
@@ -290,7 +390,41 @@ async function notifyDevices(
   return notifyAppUpdateDevices(versionCode, versionName, title);
 }
 
-function serializeRelease(release: AppRelease, currentVersionCode?: number | null) {
+export function isReleaseDownloadAvailable(
+  release: Pick<AppRelease, "id" | "downloadUrl" | "fileName">,
+  apkStorageDir = getApkStorageDir(),
+): boolean {
+  const trimmedFileName = typeof release.fileName === "string" ? release.fileName.trim() : "";
+  const rawUrl = typeof release.downloadUrl === "string" ? release.downloadUrl.trim() : "";
+
+  let isLocalDownloadRoute =
+    rawUrl.length === 0 || /^\/api\/app-updates\/\d+\/download$/i.test(rawUrl);
+  if (!isLocalDownloadRoute && trimmedFileName.length > 0) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (/^\/api\/app-updates\/\d+\/download$/i.test(parsed.pathname)) {
+        isLocalDownloadRoute = true;
+      }
+    } catch {
+      /* fall through to validateHttpsDownloadUrl */
+    }
+  }
+
+  if (isLocalDownloadRoute) {
+    if (!trimmedFileName) return false;
+    const resolvedApkPath = path.join(apkStorageDir, path.basename(trimmedFileName));
+    return fs.existsSync(resolvedApkPath);
+  }
+
+  const urlCheck = validateHttpsDownloadUrl(rawUrl);
+  return Boolean(urlCheck.url && !urlCheck.error);
+}
+
+export function serializeRelease(
+  release: AppRelease,
+  currentVersionCode?: number | null,
+  apkStorageDir = getApkStorageDir(),
+) {
   const forcedByMinVersion =
     release.minSupportedVersionCode != null &&
     currentVersionCode != null &&
@@ -304,15 +438,60 @@ function serializeRelease(release: AppRelease, currentVersionCode?: number | nul
     changelog: release.changelog,
     downloadUrl: release.downloadUrl ?? `/api/app-updates/${release.id}/download`,
     hasUploadedApk: Boolean(release.fileName),
+    downloadAvailable: isReleaseDownloadAvailable(release, apkStorageDir),
     fileSize: release.fileSize,
     sha256: release.sha256,
     isMandatory: release.isMandatory || forcedByMinVersion,
+    showOneDayNotice: release.showOneDayNotice === true,
     minSupportedVersionCode: release.minSupportedVersionCode,
     isActive: release.isActive,
     downloadCount: release.downloadCount,
     createdAt: release.createdAt.toISOString(),
     updatedAt: release.updatedAt.toISOString(),
   };
+}
+
+function serializeUpdateRequest(row: AppUpdateRequest) {
+  const status: UpdateRequestStatus = ALLOWED_REQUEST_STATUSES.has(
+    row.status as UpdateRequestStatus,
+  )
+    ? (row.status as UpdateRequestStatus)
+    : "pending";
+
+  return {
+    id: row.id,
+    installId: row.installId ?? null,
+    currentVersionCode: row.currentVersionCode ?? null,
+    currentVersionName: row.currentVersionName ?? null,
+    targetReleaseId: row.targetReleaseId ?? null,
+    targetVersionCode: row.targetVersionCode ?? null,
+    targetVersionName: row.targetVersionName ?? null,
+    reason: row.reason,
+    errorMessage: row.errorMessage ?? null,
+    deviceModel: row.deviceModel ?? null,
+    androidVersion: row.androidVersion ?? null,
+    status,
+    createdAt: row.createdAt.toISOString(),
+    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
+  };
+}
+
+function parseOptionalPositiveInt(raw: unknown): { value: number | null; error?: string } {
+  if (raw === undefined || raw === null || raw === "") {
+    return { value: null };
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 2_147_483_647) {
+    return { value: null, error: "Expected a positive integer." };
+  }
+  return { value: parsed };
+}
+
+function parseOptionalTrimmedString(raw: unknown, maxLen: number): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
 }
 
 function validateHttpsDownloadUrl(raw: unknown): { url?: string; error?: string } {
@@ -370,6 +549,7 @@ function pushWarning(push: PushResult): string | undefined {
 /* ── Public Release Endpoints ──────────────────────────────── */
 
 router.get("/app-updates/latest", async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
   const [release] = await db
     .select()
     .from(appReleasesTable)
@@ -394,6 +574,7 @@ router.get("/app-updates/latest", async (req, res): Promise<void> => {
 });
 
 router.get("/app-updates/history", async (_req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
   const releases = await db
     .select()
     .from(appReleasesTable)
@@ -429,7 +610,7 @@ router.get("/app-updates/:id/download", async (req, res): Promise<void> => {
     return;
   }
 
-  const apkPath = path.join(APK_STORAGE_DIR, path.basename(release.fileName));
+  const apkPath = path.join(getApkStorageDir(), path.basename(release.fileName));
   if (!fs.existsSync(apkPath)) {
     res.status(404).json({
       error:
@@ -475,17 +656,178 @@ router.post("/app-updates/:id/track-download", async (req, res): Promise<void> =
   res.status(204).end();
 });
 
+export interface AdminFleetDevice {
+  installId: string;
+  versionCode: number;
+  recognizedVersionCode: number | null;
+  effectiveVersionCode: number;
+  versionName: string;
+  rawVersionName: string;
+  apkSha256: string | null;
+  latestMatchesSha: boolean;
+  platform: string;
+  deviceModel: string | null;
+  androidVersion: string | null;
+  lastSeenAt: string;
+  status: "up_to_date" | "outdated";
+}
+
+export function buildAdminFleetSnapshot(params: {
+  releases: AppRelease[];
+  installations: AppInstallation[];
+  pushTokenCount: number;
+  updateRequestsPending: number;
+  firebaseConfigured: boolean;
+  githubUploadConfigured: boolean;
+  nowMs?: number;
+}) {
+  const nowMs = params.nowMs ?? Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+
+  const sortedReleases = [...params.releases].sort((a, b) => b.versionCode - a.versionCode);
+  const latestActiveRelease = sortedReleases.find((r) => r.isActive) ?? null;
+  const latestActiveVersionCode = latestActiveRelease?.versionCode ?? null;
+  const latestSha = latestActiveRelease?.sha256?.trim().toLowerCase() || null;
+
+  const releaseBySha = new Map<string, AppRelease>();
+  for (const release of sortedReleases) {
+    const sha = release.sha256?.trim().toLowerCase();
+    if (sha && !releaseBySha.has(sha)) {
+      releaseBySha.set(sha, release);
+    }
+  }
+
+  const activeInstallations = params.installations
+    .filter((device) => {
+      const platform = (device.platform ?? "android").trim().toLowerCase();
+      if (platform === "web") return false;
+      const ageMs = nowMs - device.lastSeenAt.getTime();
+      return ageMs <= thirtyDaysMs;
+    })
+    .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
+
+  let activeLast7Days = 0;
+  let upToDateCount = 0;
+  let outdatedCount = 0;
+
+  const versionMap = new Map<number, { versionCode: number; versionName: string; count: number }>();
+  const devices: AdminFleetDevice[] = [];
+
+  for (const device of activeInstallations) {
+    const ageMs = nowMs - device.lastSeenAt.getTime();
+    if (ageMs <= sevenDaysMs) {
+      activeLast7Days += 1;
+    }
+
+    const normalizedSha = device.apkSha256?.trim().toLowerCase() || null;
+    const matchedRelease = normalizedSha ? releaseBySha.get(normalizedSha) ?? null : null;
+    const recognizedCode = device.recognizedVersionCode ?? null;
+
+    const effectiveVersionCode = Math.max(
+      device.versionCode,
+      recognizedCode ?? 0,
+      matchedRelease?.versionCode ?? 0,
+    );
+
+    let effectiveVersionName = device.versionName;
+    if (
+      matchedRelease &&
+      matchedRelease.versionCode >= device.versionCode &&
+      matchedRelease.versionCode >= (recognizedCode ?? 0)
+    ) {
+      effectiveVersionName = matchedRelease.versionName;
+    } else if (
+      latestActiveRelease &&
+      recognizedCode != null &&
+      recognizedCode >= latestActiveRelease.versionCode &&
+      device.versionCode < latestActiveRelease.versionCode
+    ) {
+      effectiveVersionName = latestActiveRelease.versionName;
+    }
+
+    const latestMatchesSha = Boolean(latestSha && normalizedSha && normalizedSha === latestSha);
+    const isUpToDate =
+      latestActiveVersionCode === null ||
+      effectiveVersionCode >= latestActiveVersionCode ||
+      latestMatchesSha;
+
+    if (latestActiveVersionCode !== null) {
+      if (isUpToDate) upToDateCount += 1;
+      else outdatedCount += 1;
+    }
+
+    devices.push({
+      installId: device.installId,
+      versionCode: device.versionCode,
+      recognizedVersionCode: recognizedCode,
+      effectiveVersionCode,
+      versionName: effectiveVersionName,
+      rawVersionName: device.versionName,
+      apkSha256: normalizedSha,
+      latestMatchesSha,
+      platform: device.platform,
+      deviceModel: device.deviceModel ?? null,
+      androidVersion: device.androidVersion ?? null,
+      lastSeenAt: device.lastSeenAt.toISOString(),
+      status: isUpToDate ? "up_to_date" : "outdated",
+    });
+
+    const existing = versionMap.get(effectiveVersionCode);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      versionMap.set(effectiveVersionCode, {
+        versionCode: effectiveVersionCode,
+        versionName: effectiveVersionName,
+        count: 1,
+      });
+    }
+  }
+
+  const versionBreakdown = Array.from(versionMap.values()).sort(
+    (a, b) => b.versionCode - a.versionCode,
+  );
+  const totalDownloads = sortedReleases.reduce((sum, release) => sum + release.downloadCount, 0);
+
+  return {
+    releases: sortedReleases.map((release) => serializeRelease(release)),
+    devices,
+    stats: {
+      totalDevices: devices.length,
+      activeLast7Days,
+      activeLast30Days: devices.length,
+      pushTokenCount: params.pushTokenCount,
+      firebaseConfigured: params.firebaseConfigured,
+      githubUploadConfigured: params.githubUploadConfigured,
+      latestActiveVersionCode,
+      latestActiveVersionName: latestActiveRelease?.versionName ?? null,
+      upToDateCount,
+      outdatedCount,
+      totalDownloads,
+      updateRequestsPending: params.updateRequestsPending,
+      versionBreakdown,
+    },
+  };
+}
+
 router.post("/app-updates/check-in", async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
+
   const installId = req.body?.installId;
   const versionCode = Number(req.body?.versionCode);
   const versionName = req.body?.versionName;
-  const platform = typeof req.body?.platform === "string" ? req.body.platform.trim().slice(0, 32) : "android";
-  const deviceModel = typeof req.body?.deviceModel === "string"
-    ? req.body.deviceModel.trim().slice(0, 120) || null
-    : null;
-  const androidVersion = typeof req.body?.androidVersion === "string"
-    ? req.body.androidVersion.trim().slice(0, 40) || null
-    : null;
+  const rawPlatform =
+    typeof req.body?.platform === "string" ? req.body.platform.trim().toLowerCase().slice(0, 32) : "";
+  const platform = rawPlatform || "android";
+  const deviceModel =
+    typeof req.body?.deviceModel === "string"
+      ? req.body.deviceModel.trim().slice(0, 120) || null
+      : null;
+  const androidVersion =
+    typeof req.body?.androidVersion === "string"
+      ? req.body.androidVersion.trim().slice(0, 40) || null
+      : null;
 
   if (
     typeof installId !== "string" ||
@@ -501,6 +843,23 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
     return;
   }
 
+  const shaCheck = validateOptionalSha256(req.body?.apkSha256);
+  if (shaCheck.error) {
+    res.status(400).json({ error: shaCheck.error });
+    return;
+  }
+
+  const recognizedCheck = parseOptionalPositiveInt(req.body?.recognizedVersionCode);
+  if (recognizedCheck.error) {
+    res.status(400).json({ error: "Invalid recognized version code." });
+    return;
+  }
+
+  if (platform === "web") {
+    res.status(204).end();
+    return;
+  }
+
   const now = new Date();
   await db
     .insert(appInstallationsTable)
@@ -508,9 +867,11 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
       installId,
       versionCode,
       versionName: versionName.trim(),
-      platform: platform || "android",
+      platform,
       deviceModel,
       androidVersion,
+      apkSha256: shaCheck.value ?? null,
+      recognizedVersionCode: recognizedCheck.value,
       lastSeenAt: now,
     })
     .onConflictDoUpdate({
@@ -518,14 +879,147 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
       set: {
         versionCode,
         versionName: versionName.trim(),
-        platform: platform || "android",
+        platform,
         deviceModel,
         androidVersion,
+        apkSha256: shaCheck.value ?? null,
+        recognizedVersionCode: recognizedCheck.value,
         lastSeenAt: now,
       },
     });
 
+  emitFleetEvent("device_checkin");
   res.status(204).end();
+});
+
+router.post("/app-updates/request", async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
+
+  const rawInstallId = req.body?.installId;
+  let installId: string | null = null;
+  if (rawInstallId !== undefined && rawInstallId !== null && rawInstallId !== "") {
+    if (typeof rawInstallId !== "string" || !/^[A-Za-z0-9_-]{4,80}$/.test(rawInstallId.trim())) {
+      res.status(400).json({ error: "Invalid installation ID." });
+      return;
+    }
+    installId = rawInstallId.trim();
+  }
+
+  const currentVersionCodeCheck = parseOptionalPositiveInt(req.body?.currentVersionCode);
+  if (currentVersionCodeCheck.error) {
+    res.status(400).json({ error: "Invalid current version code." });
+    return;
+  }
+
+  const targetReleaseIdCheck = parseOptionalPositiveInt(req.body?.targetReleaseId);
+  if (targetReleaseIdCheck.error) {
+    res.status(400).json({ error: "Invalid target release ID." });
+    return;
+  }
+
+  const targetVersionCodeCheck = parseOptionalPositiveInt(req.body?.targetVersionCode);
+  if (targetVersionCodeCheck.error) {
+    res.status(400).json({ error: "Invalid target version code." });
+    return;
+  }
+
+  const currentVersionName = parseOptionalTrimmedString(req.body?.currentVersionName, 32);
+  const targetVersionName = parseOptionalTrimmedString(req.body?.targetVersionName, 32);
+  const errorMessage = parseOptionalTrimmedString(req.body?.errorMessage, 500);
+  const deviceModel = parseOptionalTrimmedString(req.body?.deviceModel, 120);
+  const androidVersion = parseOptionalTrimmedString(req.body?.androidVersion, 40);
+
+  let reason = "download_unavailable";
+  if (req.body?.reason !== undefined && req.body?.reason !== null && req.body?.reason !== "") {
+    if (typeof req.body.reason !== "string") {
+      res.status(400).json({ error: "Invalid update request reason." });
+      return;
+    }
+    const normalizedReason = req.body.reason.trim().toLowerCase();
+    if (
+      !CANONICAL_REQUEST_REASONS.has(
+        normalizedReason as "download_failed" | "download_unavailable" | "expired" | "manual",
+      ) &&
+      !/^[a-z0-9_-]{1,40}$/.test(normalizedReason)
+    ) {
+      res.status(400).json({ error: "Invalid update request reason." });
+      return;
+    }
+    reason = normalizedReason;
+  }
+
+  const now = new Date();
+
+  if (installId !== null) {
+    const targetCodeCondition =
+      targetVersionCodeCheck.value !== null
+        ? eq(appUpdateRequestsTable.targetVersionCode, targetVersionCodeCheck.value)
+        : isNull(appUpdateRequestsTable.targetVersionCode);
+
+    const [existingPending] = await db
+      .select()
+      .from(appUpdateRequestsTable)
+      .where(
+        and(
+          eq(appUpdateRequestsTable.status, "pending"),
+          eq(appUpdateRequestsTable.installId, installId),
+          targetCodeCondition,
+        ),
+      )
+      .limit(1);
+
+    if (existingPending) {
+      const [updated] = await db
+        .update(appUpdateRequestsTable)
+        .set({
+          currentVersionCode: currentVersionCodeCheck.value,
+          currentVersionName,
+          targetReleaseId: targetReleaseIdCheck.value,
+          targetVersionName,
+          reason,
+          errorMessage,
+          deviceModel,
+          androidVersion,
+          createdAt: now,
+        })
+        .where(eq(appUpdateRequestsTable.id, existingPending.id))
+        .returning();
+
+      emitFleetEvent("update_request");
+      res.status(200).json({
+        ok: true,
+        deduplicated: true,
+        request: serializeUpdateRequest(updated ?? existingPending),
+      });
+      return;
+    }
+  }
+
+  const [created] = await db
+    .insert(appUpdateRequestsTable)
+    .values({
+      installId,
+      currentVersionCode: currentVersionCodeCheck.value,
+      currentVersionName,
+      targetReleaseId: targetReleaseIdCheck.value,
+      targetVersionCode: targetVersionCodeCheck.value,
+      targetVersionName,
+      reason,
+      errorMessage,
+      deviceModel,
+      androidVersion,
+      status: "pending",
+      createdAt: now,
+      resolvedAt: null,
+    })
+    .returning();
+
+  emitFleetEvent("update_request");
+  res.status(201).json({
+    ok: true,
+    deduplicated: false,
+    request: serializeUpdateRequest(created),
+  });
 });
 
 router.post("/app-updates/register-device", async (req, res): Promise<void> => {
@@ -555,73 +1049,161 @@ router.post("/app-updates/register-device", async (req, res): Promise<void> => {
 /* ── Admin Release Database Endpoints ──────────────────────── */
 
 router.get("/admin/app-updates", requireAdmin, async (_req, res): Promise<void> => {
-  const [releases, installations, pushTokens] = await Promise.all([
+  await ensureAppUpdatesSchema();
+
+  const [releases, installations, pushTokens, pendingRequests] = await Promise.all([
     db
       .select()
       .from(appReleasesTable)
       .orderBy(desc(appReleasesTable.versionCode)),
     db.select().from(appInstallationsTable),
     db.select({ token: appUpdateDevicesTable.token }).from(appUpdateDevicesTable),
+    db
+      .select({ id: appUpdateRequestsTable.id })
+      .from(appUpdateRequestsTable)
+      .where(eq(appUpdateRequestsTable.status, "pending")),
   ]);
 
-  const now = Date.now();
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-
-  const latestActiveRelease = releases.find((r) => r.isActive) ?? null;
-  const latestActiveVersionCode = latestActiveRelease?.versionCode ?? null;
-
-  let activeLast7Days = 0;
-  let activeLast30Days = 0;
-  let upToDateCount = 0;
-  let outdatedCount = 0;
-
-  const versionMap = new Map<number, { versionCode: number; versionName: string; count: number }>();
-
-  for (const device of installations) {
-    const ageMs = now - device.lastSeenAt.getTime();
-    if (ageMs <= sevenDaysMs) activeLast7Days += 1;
-    if (ageMs <= thirtyDaysMs) activeLast30Days += 1;
-
-    if (latestActiveVersionCode !== null) {
-      if (device.versionCode >= latestActiveVersionCode) upToDateCount += 1;
-      else outdatedCount += 1;
-    }
-
-    const existing = versionMap.get(device.versionCode);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      versionMap.set(device.versionCode, {
-        versionCode: device.versionCode,
-        versionName: device.versionName,
-        count: 1,
-      });
-    }
-  }
-
-  const versionBreakdown = Array.from(versionMap.values()).sort(
-    (a, b) => b.versionCode - a.versionCode,
-  );
-  const totalDownloads = releases.reduce((sum, release) => sum + release.downloadCount, 0);
-
-  res.json({
-    releases: releases.map((release) => serializeRelease(release)),
-    stats: {
-      totalDevices: installations.length,
-      activeLast7Days,
-      activeLast30Days,
+  res.json(
+    buildAdminFleetSnapshot({
+      releases,
+      installations,
       pushTokenCount: pushTokens.length,
+      updateRequestsPending: pendingRequests.length,
       firebaseConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
       githubUploadConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
-      latestActiveVersionCode,
-      latestActiveVersionName: latestActiveRelease?.versionName ?? null,
-      upToDateCount,
-      outdatedCount,
-      totalDownloads,
-      versionBreakdown,
-    },
+    }),
+  );
+});
+
+router.get("/admin/app-updates/stream", requireAdminSse, (req, res): void => {
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+  req.socket?.setTimeout?.(0);
+
+  const sendEvent = (payload: { type: string; at: string }) => {
+    if (!res.writableEnded) {
+      res.write(`event: fleet_update\ndata: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  sendEvent({ type: "connected", at: new Date().toISOString() });
+
+  const unsubscribe = subscribeFleetEvents((event) => {
+    sendEvent(event);
   });
+
+  const keepalive = setInterval(() => {
+    if (!res.writableEnded) {
+      res.write(":keepalive\n\n");
+    }
+  }, 20_000);
+  keepalive.unref();
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(keepalive);
+    unsubscribe();
+  };
+
+  req.on("close", cleanup);
+  res.on("close", cleanup);
+});
+
+router.get("/admin/app-update-requests", requireAdmin, async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
+
+  const rawStatus = typeof req.query.status === "string" ? req.query.status.trim().toLowerCase() : "";
+  if (rawStatus && !ALLOWED_REQUEST_STATUSES.has(rawStatus as UpdateRequestStatus)) {
+    res.status(400).json({ error: "Status filter must be pending, resolved, or dismissed." });
+    return;
+  }
+
+  const [rows, pendingRows] = await Promise.all([
+    rawStatus
+      ? db
+          .select()
+          .from(appUpdateRequestsTable)
+          .where(eq(appUpdateRequestsTable.status, rawStatus))
+          .orderBy(desc(appUpdateRequestsTable.createdAt), desc(appUpdateRequestsTable.id))
+          .limit(200)
+      : db
+          .select()
+          .from(appUpdateRequestsTable)
+          .orderBy(desc(appUpdateRequestsTable.createdAt), desc(appUpdateRequestsTable.id))
+          .limit(200),
+    db
+      .select({ id: appUpdateRequestsTable.id })
+      .from(appUpdateRequestsTable)
+      .where(eq(appUpdateRequestsTable.status, "pending")),
+  ]);
+
+  res.json({
+    requests: rows.map(serializeUpdateRequest),
+    pendingCount: pendingRows.length,
+  });
+});
+
+router.patch("/admin/app-update-requests/:id", requireAdmin, async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
+
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ error: "Invalid update request ID." });
+    return;
+  }
+
+  const rawStatus = typeof req.body?.status === "string" ? req.body.status.trim().toLowerCase() : "";
+  if (!ALLOWED_REQUEST_STATUSES.has(rawStatus as UpdateRequestStatus)) {
+    res.status(400).json({ error: "Status must be pending, resolved, or dismissed." });
+    return;
+  }
+
+  const status = rawStatus as UpdateRequestStatus;
+  const [updated] = await db
+    .update(appUpdateRequestsTable)
+    .set({
+      status,
+      resolvedAt: status === "pending" ? null : new Date(),
+    })
+    .where(eq(appUpdateRequestsTable.id, id))
+    .returning();
+
+  if (!updated) {
+    res.status(404).json({ error: "Update request not found." });
+    return;
+  }
+
+  emitFleetEvent("update_request_updated");
+  res.json({ ok: true, request: serializeUpdateRequest(updated) });
+});
+
+router.delete("/admin/app-update-requests/:id", requireAdmin, async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
+
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ error: "Invalid update request ID." });
+    return;
+  }
+
+  const [deleted] = await db
+    .delete(appUpdateRequestsTable)
+    .where(eq(appUpdateRequestsTable.id, id))
+    .returning({ id: appUpdateRequestsTable.id });
+
+  if (!deleted) {
+    res.status(404).json({ error: "Update request not found." });
+    return;
+  }
+
+  emitFleetEvent("update_request_updated");
+  res.json({ success: true, id: deleted.id });
 });
 
 router.post(
@@ -639,9 +1221,12 @@ router.post(
     };
 
     try {
+      await ensureAppUpdatesSchema();
       const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
       const changelog = req.body?.changelog;
       const isMandatory = req.body?.isMandatory === true || req.body?.isMandatory === "true";
+      const showOneDayNotice =
+        req.body?.showOneDayNotice === true || req.body?.showOneDayNotice === "true";
       const isActive = req.body?.isActive !== false && req.body?.isActive !== "false";
       const sendPush = req.body?.sendPush !== false && req.body?.sendPush !== "false";
 
@@ -713,6 +1298,10 @@ router.post(
         fileSize = parsedSize;
       }
 
+      const apkMeta = uploadedFile
+        ? await extractApkManifestMeta(uploadedFile.path)
+        : { versionCode: null, versionName: null };
+
       const [latest] = await db
         .select({
           versionCode: appReleasesTable.versionCode,
@@ -747,6 +1336,11 @@ router.post(
           return;
         }
         versionCode = parsedCode;
+      } else if (
+        apkMeta.versionCode !== null &&
+        apkMeta.versionCode > (latest?.versionCode ?? 0)
+      ) {
+        versionCode = apkMeta.versionCode;
       } else {
         const baseCode = Math.max(latest?.versionCode ?? 0, DEFAULT_APP_VERSION_CODE);
         if (baseCode >= 2_147_483_647) {
@@ -768,6 +1362,8 @@ router.post(
           return;
         }
         versionName = candidate;
+      } else if (apkMeta.versionName) {
+        versionName = apkMeta.versionName;
       } else {
         const previousVersionName = latest?.versionName ?? DEFAULT_APP_VERSION_NAME;
         const bumped = bumpPatchVersion(previousVersionName);
@@ -848,6 +1444,7 @@ router.post(
           fileSize,
           sha256: finalSha256,
           isMandatory,
+          showOneDayNotice,
           minSupportedVersionCode,
           isActive,
           updatedAt: now,
@@ -863,6 +1460,7 @@ router.post(
         (entry): entry is string => Boolean(entry),
       );
 
+      emitFleetEvent("release_changed");
       res.status(201).json({
         release: serializeRelease(release),
         push,
@@ -878,6 +1476,7 @@ router.post(
 );
 
 router.patch("/admin/app-updates/:id", requireAdmin, async (req, res): Promise<void> => {
+  await ensureAppUpdatesSchema();
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) {
     res.status(400).json({ error: "Invalid release ID." });
@@ -947,6 +1546,11 @@ router.patch("/admin/app-updates/:id", requireAdmin, async (req, res): Promise<v
     updates.isMandatory = req.body.isMandatory === true || req.body.isMandatory === "true";
   }
 
+  if (req.body?.showOneDayNotice !== undefined) {
+    updates.showOneDayNotice =
+      req.body.showOneDayNotice === true || req.body.showOneDayNotice === "true";
+  }
+
   if (req.body?.isActive !== undefined) {
     updates.isActive = req.body.isActive === true || req.body.isActive === "true";
   }
@@ -984,9 +1588,10 @@ router.patch("/admin/app-updates/:id", requireAdmin, async (req, res): Promise<v
   }
 
   if (replacingHostedApk && existingBeforePatch?.fileName) {
-    await safeUnlink(path.join(APK_STORAGE_DIR, path.basename(existingBeforePatch.fileName)));
+    await safeUnlink(path.join(getApkStorageDir(), path.basename(existingBeforePatch.fileName)));
   }
 
+  emitFleetEvent("release_changed");
   res.json({ release: serializeRelease(updated) });
 });
 
@@ -1008,9 +1613,10 @@ router.delete("/admin/app-updates/:id", requireAdmin, async (req, res): Promise<
   }
 
   if (deleted.fileName) {
-    await safeUnlink(path.join(APK_STORAGE_DIR, path.basename(deleted.fileName)));
+    await safeUnlink(path.join(getApkStorageDir(), path.basename(deleted.fileName)));
   }
 
+  emitFleetEvent("release_changed");
   res.json({ success: true, id: deleted.id });
 });
 

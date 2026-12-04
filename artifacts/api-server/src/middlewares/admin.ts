@@ -88,3 +88,37 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
 
   res.status(401).json({ error: "Unauthorized" });
 }
+
+export function requireAdminSse(req: Request, res: Response, next: NextFunction): void {
+  const headerKey = req.headers["x-admin-key"];
+  if (typeof headerKey === "string" && isValidAdminAppKey(headerKey)) {
+    next();
+    return;
+  }
+
+  const headerToken = req.headers["x-admin-token"];
+  if (typeof headerToken === "string" && isValidAdminToken(headerToken)) {
+    next();
+    return;
+  }
+
+  const queryAdminKey = req.query.adminKey;
+  if (typeof queryAdminKey === "string" && isValidAdminAppKey(queryAdminKey)) {
+    next();
+    return;
+  }
+
+  const queryKey = req.query.key;
+  if (typeof queryKey === "string" && isValidAdminAppKey(queryKey)) {
+    next();
+    return;
+  }
+
+  const queryToken = req.query.token;
+  if (typeof queryToken === "string" && isValidAdminToken(queryToken)) {
+    next();
+    return;
+  }
+
+  res.status(401).json({ error: "Unauthorized" });
+}

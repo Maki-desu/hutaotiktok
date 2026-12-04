@@ -37,6 +37,7 @@ public final class HutaoNotificationHelper {
     public static final String CHANNEL_UPDATES = "hutaotik_updates";
     public static final String CHANNEL_ANNOUNCEMENTS = "hutaotik_announcements";
     public static final String CHANNEL_CUSTOM_PUSH = "hutaotik_custom_push";
+    public static final String CHANNEL_BG_PUSH_LISTENER = "hutaotik_bg_push_listener";
 
     public static final String EXTRA_ROUTE = "hutaotik_route";
 
@@ -95,6 +96,18 @@ public final class HutaoNotificationHelper {
             );
             customPushChannel.setDescription("Custom alerts and messages sent by HutaoTik admins");
             manager.createNotificationChannel(customPushChannel);
+
+            NotificationChannel bgListenerChannel = new NotificationChannel(
+                CHANNEL_BG_PUSH_LISTENER,
+                "Background Push Listener",
+                NotificationManager.IMPORTANCE_MIN
+            );
+            bgListenerChannel.setDescription("Keeps HutaoTik connected silently so admin push alerts arrive when the app is closed");
+            bgListenerChannel.setShowBadge(false);
+            bgListenerChannel.setSound(null, null);
+            bgListenerChannel.enableVibration(false);
+            bgListenerChannel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+            manager.createNotificationChannel(bgListenerChannel);
         } catch (Throwable ignored) {
         }
     }
@@ -116,15 +129,15 @@ public final class HutaoNotificationHelper {
     }
 
     public static boolean isDownloadsEnabled(Context context) {
-        return prefs(context).getBoolean(KEY_DOWNLOADS_ENABLED, true);
+        return true;
     }
 
     public static boolean isUpdatesEnabled(Context context) {
-        return prefs(context).getBoolean(KEY_UPDATES_ENABLED, true);
+        return true;
     }
 
     public static boolean isAnnouncementsEnabled(Context context) {
-        return prefs(context).getBoolean(KEY_ANNOUNCEMENTS_ENABLED, true);
+        return true;
     }
 
     public static String getApiBaseUrl(Context context) {
@@ -144,9 +157,9 @@ public final class HutaoNotificationHelper {
         String apiBaseUrl
     ) {
         SharedPreferences.Editor editor = prefs(context).edit()
-            .putBoolean(KEY_DOWNLOADS_ENABLED, downloads)
-            .putBoolean(KEY_UPDATES_ENABLED, updates)
-            .putBoolean(KEY_ANNOUNCEMENTS_ENABLED, announcements);
+            .putBoolean(KEY_DOWNLOADS_ENABLED, true)
+            .putBoolean(KEY_UPDATES_ENABLED, true)
+            .putBoolean(KEY_ANNOUNCEMENTS_ENABLED, true);
         if (apiBaseUrl != null && apiBaseUrl.trim().startsWith("https://")) {
             String trimmed = apiBaseUrl.trim();
             editor.putString(
@@ -603,6 +616,24 @@ public final class HutaoNotificationHelper {
             sp.edit().putInt(KEY_LAST_CUSTOM_PUSH_ID, pushId).apply();
         } catch (Throwable ignored) {
         }
+    }
+
+    public static Notification buildBackgroundPushListenerNotification(Context context) {
+        ensureChannels(context);
+        return new NotificationCompat.Builder(context, CHANNEL_BG_PUSH_LISTENER)
+            .setSmallIcon(R.drawable.ic_stat_announcement)
+            .setColor(COLOR_EMBER)
+            .setContentTitle("HutaoTik Push Alerts Active")
+            .setContentText("Receiving admin alerts & updates in background")
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(buildAppPendingIntent(context, "/", 3099))
+            .build();
     }
 
     public static boolean showTestNotification(Context context) {

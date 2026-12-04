@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowUpDown,
-  Bell,
-  BellRing,
   Check,
   ChevronDown,
+  Film,
+  Gauge,
   HardDrive,
   ImagePlus,
+  Layers,
   Loader2,
   Menu as MenuIcon,
   Minus,
   MonitorSmartphone,
   Palette,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Trash2,
   Type,
+  Wand2,
 } from "lucide-react";
 import {
   clearTemporaryCache,
@@ -49,22 +53,28 @@ import {
   saveTopBarOffset,
   TOP_BAR_OFFSET_STEP,
 } from "@/lib/display-scale";
-import {
-  getNotificationStatus,
-  loadNotificationPreferences,
-  openDeviceNotificationSettings,
-  requestAppNotificationPermission,
-  saveNotificationPreferences,
-  sendTestNotification,
-  type NotificationPreferences,
-} from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
 import {
   applyThemeCustomization,
+  clearThemeCustomization,
   loadThemeCustomization,
   type ThemeCustomization,
 } from "@/lib/theme-customization";
-import { loadUiStyle, saveUiStyle, type UiStyle } from "@/lib/ui-style";
+import {
+  getUiStyleMeta,
+  isUiStyle,
+  loadUiStyle,
+  saveUiStyle,
+  UI_STYLE_OPTIONS,
+  type UiStyle,
+} from "@/lib/ui-style";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -79,11 +89,17 @@ import {
   saveBounceAnimationEnabled,
 } from "@/lib/bounce-animation";
 import {
+  getScreenTransitionMeta,
+  isScreenTransition,
   loadScreenTransition,
   saveScreenTransition,
+  SCREEN_TRANSITION_OPTIONS,
   type ScreenTransition,
 } from "@/lib/screen-transitions";
 import {
+  DROPDOWN_ANIMATION_OPTIONS,
+  getDropdownAnimationMeta,
+  isDropdownAnimation,
   loadDropdownAnimation,
   loadDropdownSpeed,
   saveDropdownAnimation,
@@ -97,15 +113,24 @@ import {
   type BrandingImageKey,
   type BrandingImages,
 } from "@/lib/app-branding";
+import {
+  loadVisualEffects,
+  resolveEffectivePerformance,
+  saveVisualEffects,
+  type PerformanceMode,
+  type VisualEffectsPreferences,
+} from "@/lib/visual-effects";
 
 const COLOR_PRESETS: {
   id: string;
   name: string;
+  subtitle: string;
   colors: ThemeCustomization;
 }[] = [
   {
     id: "default",
     name: "Ember (Default)",
+    subtitle: "Warm signature orange on deep onyx",
     colors: {
       accent: "#f97316",
       background: "#0a0a0a",
@@ -114,8 +139,20 @@ const COLOR_PRESETS: {
     },
   },
   {
+    id: "midnight-control",
+    name: "Midnight Control",
+    subtitle: "iOS slate-teal frost & sky blue",
+    colors: {
+      accent: "#38bdf8",
+      background: "#0c1824",
+      gradientEnabled: true,
+      gradientEnd: "#134e4a",
+    },
+  },
+  {
     id: "ocean",
     name: "Ocean",
+    subtitle: "Deep marine blue & cyan tide",
     colors: {
       accent: "#38bdf8",
       background: "#071a2e",
@@ -126,6 +163,7 @@ const COLOR_PRESETS: {
   {
     id: "forest",
     name: "Forest",
+    subtitle: "Lush emerald canopy & moss",
     colors: {
       accent: "#4ade80",
       background: "#0b1b12",
@@ -136,6 +174,7 @@ const COLOR_PRESETS: {
   {
     id: "sakura",
     name: "Sakura",
+    subtitle: "Soft rose blossom & plum dusk",
     colors: {
       accent: "#fb7185",
       background: "#24121b",
@@ -146,6 +185,7 @@ const COLOR_PRESETS: {
   {
     id: "violet",
     name: "Violet",
+    subtitle: "Royal amethyst & twilight glow",
     colors: {
       accent: "#c084fc",
       background: "#171126",
@@ -156,6 +196,7 @@ const COLOR_PRESETS: {
   {
     id: "sunset",
     name: "Sunset",
+    subtitle: "Golden amber & crimson horizon",
     colors: {
       accent: "#fbbf24",
       background: "#24120d",
@@ -163,7 +204,35 @@ const COLOR_PRESETS: {
       gradientEnd: "#be123c",
     },
   },
+  {
+    id: "matcha",
+    name: "Matcha Zen",
+    subtitle: "Calm mint jade & charcoal",
+    colors: {
+      accent: "#34d399",
+      background: "#0d1715",
+      gradientEnabled: true,
+      gradientEnd: "#115e59",
+    },
+  },
 ];
+
+const UI_STYLE_PREVIEW_SWATCHES: Record<UiStyle, string> = {
+  normal:
+    "border-white/15 bg-zinc-900/90 shadow-[0_6px_14px_-4px_rgba(0,0,0,0.65)]",
+  "liquid-glass":
+    "border-white/40 bg-gradient-to-br from-white/25 via-slate-400/15 to-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]",
+  "soft-glow":
+    "border-primary/50 bg-gradient-to-br from-primary/20 via-zinc-900/90 to-primary/10 shadow-[0_0_16px_-2px_hsl(var(--primary)/0.45)]",
+  minimal:
+    "border-border bg-card shadow-none",
+  "cyber-neon":
+    "border-primary/70 bg-slate-950 shadow-[inset_0_1.5px_0_hsl(var(--primary)),0_0_14px_-3px_hsl(var(--primary)/0.5)]",
+  "velvet-matte":
+    "border-white/10 bg-zinc-800/90 shadow-[inset_0_2px_2px_rgba(255,255,255,0.14),inset_0_-2px_3px_rgba(0,0,0,0.45)]",
+  "frosted-aurora":
+    "border-white/25 bg-gradient-to-tr from-primary/25 via-cyan-400/15 to-violet-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
+};
 
 export default function Settings() {
   const [customization, setCustomization] = useState<ThemeCustomization | null>(
@@ -173,6 +242,7 @@ export default function Settings() {
   const [screenTransition, setScreenTransition] = useState<ScreenTransition>(
     () => loadScreenTransition(),
   );
+  const [transitionPreviewNonce, setTransitionPreviewNonce] = useState(0);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [uiStyle, setUiStyle] = useState<UiStyle>(() => loadUiStyle());
   const [uiStyleError, setUiStyleError] = useState<string | null>(null);
@@ -185,6 +255,9 @@ export default function Settings() {
     loadBounceAnimationEnabled(),
   );
   const [bounceError, setBounceError] = useState<string | null>(null);
+  const [visualEffects, setVisualEffects] = useState<VisualEffectsPreferences>(() =>
+    loadVisualEffects(),
+  );
   const [dropdownAnimation, setDropdownAnimation] = useState<DropdownAnimation>(
     () => loadDropdownAnimation(),
   );
@@ -201,66 +274,7 @@ export default function Settings() {
   const [cacheInfo, setCacheInfo] = useState<CacheStorageInfo | null>(null);
   const [loadingCache, setLoadingCache] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
-  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() =>
-    loadNotificationPreferences(),
-  );
-  const [notifStatus, setNotifStatus] = useState(() => getNotificationStatus());
-  const [requestingNotifPerm, setRequestingNotifPerm] = useState(false);
   const { toast } = useToast();
-
-  useEffect(() => {
-    const syncStatus = () => setNotifStatus(getNotificationStatus());
-    window.addEventListener("focus", syncStatus);
-    return () => window.removeEventListener("focus", syncStatus);
-  }, []);
-
-  const updateNotifPref = (key: keyof NotificationPreferences, value: boolean) => {
-    const updated = saveNotificationPreferences({
-      ...notifPrefs,
-      [key]: value,
-    });
-    setNotifPrefs(updated);
-    setNotifStatus(getNotificationStatus());
-  };
-
-  const handleEnableNotifications = async () => {
-    setRequestingNotifPerm(true);
-    try {
-      const result = await requestAppNotificationPermission();
-      const refreshed = getNotificationStatus();
-      setNotifStatus(refreshed);
-      if (result === "granted" || refreshed.granted) {
-        toast({
-          title: "Push notifications enabled!",
-          description: "Live download bars, update alerts, and announcements are now active.",
-        });
-      } else {
-        toast({
-          title: "Notification permission blocked",
-          description: "Tap 'Open Android Notification Settings' to allow notifications for HutaoTik.",
-          variant: "destructive",
-        });
-      }
-    } finally {
-      setRequestingNotifPerm(false);
-    }
-  };
-
-  const handleSendTestNotification = () => {
-    const sent = sendTestNotification();
-    if (sent) {
-      toast({
-        title: "Test notification sent!",
-        description: "Check your notification shade to see how HutaoTik alerts look.",
-      });
-    } else {
-      toast({
-        title: "Permission required",
-        description: "Allow notifications for HutaoTik first, then try sending a test alert.",
-        variant: "destructive",
-      });
-    }
-  };
 
   const refreshCacheInfo = useCallback(async () => {
     setLoadingCache(true);
@@ -325,19 +339,22 @@ export default function Settings() {
       mounted = false;
     };
   }, []);
+
   const colors = customization ?? {
     accent: "#f97316",
     background: "#0a0a0a",
     gradientEnabled: false,
     gradientEnd: "#7c2d12",
   };
-  const selectedPreset =
-    COLOR_PRESETS.find(({ colors: preset }) =>
-      preset.accent === colors.accent &&
-      preset.background === colors.background &&
+
+  const selectedPresetObj = COLOR_PRESETS.find(
+    ({ colors: preset }) =>
+      preset.accent.toLowerCase() === colors.accent.toLowerCase() &&
+      preset.background.toLowerCase() === colors.background.toLowerCase() &&
       preset.gradientEnabled === colors.gradientEnabled &&
-      preset.gradientEnd === colors.gradientEnd
-    )?.id ?? (customization ? "custom" : "default");
+      preset.gradientEnd.toLowerCase() === colors.gradientEnd.toLowerCase(),
+  );
+  const selectedPreset = selectedPresetObj?.id ?? (customization ? "custom" : "default");
 
   const updateCustomization = (next: ThemeCustomization) => {
     try {
@@ -350,8 +367,22 @@ export default function Settings() {
     }
   };
 
+  const handleResetTheme = () => {
+    try {
+      clearThemeCustomization();
+      setCustomization(null);
+      setSaveError(null);
+      toast({
+        title: "Theme reset to Ember",
+        description: "Restored default colors across HutaoTik.",
+      });
+    } catch (error) {
+      console.error("Could not reset color theme.", error);
+    }
+  };
+
   const updateUiStyle = (value: string) => {
-    if (value !== "normal" && value !== "liquid-glass" && value !== "soft-glow" && value !== "minimal") return;
+    if (!isUiStyle(value)) return;
     try {
       saveUiStyle(value);
       setUiStyle(value);
@@ -428,20 +459,17 @@ export default function Settings() {
     }
   };
 
+  const updateVisualEffectsPref = (patch: Partial<VisualEffectsPreferences>) => {
+    const saved = saveVisualEffects({ ...visualEffects, ...patch });
+    setVisualEffects(saved);
+  };
+
   const updateScreenTransition = (value: string) => {
-    if (
-      value !== "fade" &&
-      value !== "slide" &&
-      value !== "zoom" &&
-      value !== "bounce" &&
-      value !== "elastic" &&
-      value !== "flip" &&
-      value !== "blur" &&
-      value !== "none"
-    ) return;
+    if (!isScreenTransition(value)) return;
     try {
       saveScreenTransition(value);
       setScreenTransition(value);
+      setTransitionPreviewNonce((n) => n + 1);
       setTransitionError(null);
     } catch (error) {
       console.error("Could not save the screen transition.", error);
@@ -450,7 +478,7 @@ export default function Settings() {
   };
 
   const updateDropdownAnimation = (value: string) => {
-    if (value !== "smooth" && value !== "bounce" && value !== "slide" && value !== "fade" && value !== "none") return;
+    if (!isDropdownAnimation(value)) return;
     try {
       saveDropdownAnimation(value);
       setDropdownAnimation(value);
@@ -502,14 +530,20 @@ export default function Settings() {
         <img
           src={brandingImages[key] ?? undefined}
           alt={`${title} preview`}
-          className={shape === "wide"
-            ? "h-24 w-full rounded-lg border border-border object-cover"
-            : "h-16 w-16 rounded-xl border border-border object-cover"}
+          className={
+            shape === "wide"
+              ? "h-24 w-full rounded-lg border border-border object-cover"
+              : "h-16 w-16 rounded-xl border border-border object-cover"
+          }
         />
       )}
       <div className="flex flex-wrap gap-2">
-        <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-foreground ${savingBrandingKey === key ? "pointer-events-none opacity-60" : ""}`}>
-          <ImagePlus className="h-4 w-4" />
+        <label
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-foreground ${
+            savingBrandingKey === key ? "pointer-events-none opacity-60" : ""
+          }`}
+        >
+          <ImagePlus className="h-4 w-4 text-primary" />
           {savingBrandingKey === key ? "Saving…" : brandingImages[key] ? "Choose image" : "Upload image"}
           <input
             type="file"
@@ -538,197 +572,747 @@ export default function Settings() {
     </div>
   );
 
+  const customBrandingCount = [
+    brandingImages.banner,
+    brandingImages.logo,
+    brandingImages.launcherIcon,
+  ].filter(Boolean).length;
+
+  const effectivePerf = resolveEffectivePerformance(visualEffects.performanceMode);
+  const activeStyleMeta = getUiStyleMeta(uiStyle);
+  const activeDropdownMeta = getDropdownAnimationMeta(dropdownAnimation);
+  const activeTransitionMeta = getScreenTransitionMeta(screenTransition);
+
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <header className="space-y-1">
-        <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
-          <Palette className="h-6 w-6 text-primary" />
-          Settings
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Personalize how HutaoTik looks on this device.
-        </p>
+    <div className="mx-auto max-w-2xl space-y-4">
+      <header className="space-y-2.5">
+        <div className="space-y-1">
+          <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
+            <Palette className="h-6 w-6 text-primary" />
+            Settings
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Personalize appearance, animations, and device performance across HutaoTik.
+          </p>
+        </div>
+
+        {/* Active Setup Summary Strip */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-foreground">
+            <Layers className="h-3 w-3 text-primary" />
+            {activeStyleMeta.shortLabel}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-2.5 py-1 text-[11px] font-semibold text-foreground">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: colors.accent }}
+            />
+            {selectedPresetObj ? selectedPresetObj.name.replace(" (Default)", "") : "Custom Theme"}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-2.5 py-1 text-[11px] font-semibold text-foreground">
+            <Gauge className="h-3 w-3 text-primary" />
+            {effectivePerf === "lite" ? "Lite Smooth" : "High Visuals"}
+          </span>
+        </div>
       </header>
 
       <div className="space-y-3">
-      <details open className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "0ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
-              <MonitorSmartphone className="h-4 w-4 text-primary" />
-              Display Size &amp; Top Bar
-              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
-                {appliedDisplayScale}%
+        {/* 1. Interface Style */}
+        <details
+          open
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "0ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <Layers className="h-4 w-4 text-primary" />
+                Interface Style
+                <span className="rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {activeStyleMeta.shortLabel}
+                </span>
               </span>
-              {appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET && (
-                <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
-                  Top {appliedTopBarOffset}px
-                </span>
-              )}
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Choose how cards, menus, and glass surfaces render throughout the app.
+              </span>
             </span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Adjust layout scale and the vertical height of the top HutaoTik &amp; Menu buttons.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-3 pb-4">
-          {/* Live proportional preview box so dragging the slider does not shift controls mid-drag */}
-          <div className="rounded-xl border border-border bg-background p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-base font-extrabold text-foreground">
-                  {pendingDisplayScale}%
-                </span>
-                <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                  {describeDisplayScale(pendingDisplayScale)}
-                </span>
-              </div>
-              {pendingDisplayScale !== appliedDisplayScale ? (
-                <span className="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                  Preview · Tap Apply
-                </span>
-              ) : (
-                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                  Active
-                </span>
-              )}
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
+            {/* Visual Interface Style Gallery */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {UI_STYLE_OPTIONS.map((option) => {
+                const selected = uiStyle === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    data-testid={`ui-style-card-${option.id}`}
+                    onClick={() => updateUiStyle(option.id)}
+                    className={`group flex flex-col items-start gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-primary bg-primary/14 shadow-[0_6px_18px_-6px_hsl(var(--primary)/0.45)]"
+                        : "border-border bg-background hover:border-primary/45"
+                    }`}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className={`w-full h-11 rounded-lg border p-2 flex flex-col justify-between ${UI_STYLE_PREVIEW_SWATCHES[option.id]}`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="h-2 w-10 rounded-full bg-white/80" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-primary" />
+                      </div>
+                      <span className="h-1.5 w-14 rounded-full bg-white/45" />
+                    </div>
+                    <div className="w-full min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-xs font-bold text-foreground">
+                          {option.shortLabel}
+                        </span>
+                        {selected && (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground animate-pill-pop">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+                        {option.tagline}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <div
-              className="rounded-lg border border-border/70 bg-card/60 p-2.5 overflow-hidden"
-              style={{ fontSize: `${(16 * pendingDisplayScale) / 100}px` }}
-            >
-              <div className="flex items-center justify-between gap-[0.5em]">
-                <span className="font-syne font-bold text-foreground" style={{ fontSize: "0.95em" }}>
-                  Hutao<span className="text-primary">Tik</span>
+            <Select value={uiStyle} onValueChange={updateUiStyle}>
+              <SelectTrigger aria-label="Interface style" className="h-10 rounded-xl bg-background">
+                <SelectValue placeholder="Choose an interface style" />
+              </SelectTrigger>
+              <SelectContent>
+                {UI_STYLE_OPTIONS.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {uiStyleError && (
+              <p role="alert" className="text-xs text-destructive">
+                {uiStyleError}
+              </p>
+            )}
+          </div>
+        </details>
+
+        {/* 2. Themes & Custom Color Studio */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "30ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <Palette className="h-4 w-4 text-primary" />
+                Themes
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: colors.accent }}
+                  />
+                  {selectedPresetObj ? selectedPresetObj.name.replace(" (Default)", "") : "Custom"}
                 </span>
-                <span
-                  className="inline-flex items-center gap-[0.25em] rounded-md border border-primary/40 bg-primary/15 px-[0.55em] py-[0.2em] font-semibold text-primary"
-                  style={{ fontSize: "0.68em" }}
-                >
-                  Menu ▾
-                </span>
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Choose a curated color palette or craft your own custom accent and surface colors.
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3.5 pb-4">
+            {/* Visual Theme Swatch Grid */}
+            <div className="grid grid-cols-2 gap-2">
+              {COLOR_PRESETS.map((preset) => {
+                const isSelected = selectedPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`theme-card-${preset.id}`}
+                    onClick={() => updateCustomization(preset.colors)}
+                    className={`group flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                      isSelected
+                        ? "border-primary bg-primary/14 shadow-[0_6px_18px_-6px_hsl(var(--primary)/0.45)]"
+                        : "border-border bg-background hover:border-primary/45"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="theme-preset-swatch h-8 w-8 shrink-0 rounded-lg border border-white/20 shadow-inner group-hover:scale-105"
+                      style={{
+                        background: preset.colors.gradientEnabled
+                          ? `linear-gradient(135deg, ${preset.colors.accent} 0%, ${preset.colors.gradientEnd} 58%, ${preset.colors.background} 100%)`
+                          : `linear-gradient(135deg, ${preset.colors.accent} 0%, ${preset.colors.background} 100%)`,
+                      }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-bold text-foreground">
+                        {preset.name.replace(" (Default)", "")}
+                      </span>
+                      <span className="block truncate text-[10px] text-muted-foreground">
+                        {preset.subtitle}
+                      </span>
+                    </span>
+                    {isSelected && (
+                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground animate-pill-pop">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div>
+              <label htmlFor="theme-preset" className="mb-1.5 block text-xs font-semibold text-foreground">
+                Color theme preset
+              </label>
+              <Select
+                value={selectedPreset}
+                onValueChange={(value) => {
+                  if (value === "custom") return;
+                  const preset = COLOR_PRESETS.find((item) => item.id === value);
+                  if (preset) updateCustomization(preset.colors);
+                }}
+              >
+                <SelectTrigger id="theme-preset" aria-label="Color theme" className="h-10 rounded-xl bg-background">
+                  <SelectValue placeholder="Choose a theme" />
+                </SelectTrigger>
+                <SelectContent>
+                  {selectedPreset === "custom" && <SelectItem value="custom" disabled>Custom theme</SelectItem>}
+                  {COLOR_PRESETS.map(({ id, name, colors: preset }) => (
+                    <SelectItem key={id} value={id}>
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="theme-preset-swatch h-3.5 w-3.5 rounded-full border border-border"
+                          style={{
+                            background: preset.gradientEnabled
+                              ? `linear-gradient(135deg, ${preset.accent}, ${preset.gradientEnd})`
+                              : preset.accent,
+                          }}
+                        />
+                        {name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Custom Accent & Surface Color Studio */}
+            <div className="space-y-3 rounded-xl border border-border bg-background p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">Custom Palette Mixer</span>
+                {customization && (
+                  <button
+                    type="button"
+                    onClick={handleResetTheme}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset default
+                  </button>
+                )}
               </div>
-              <p className="mt-[0.45em] text-muted-foreground" style={{ fontSize: "0.75em", lineHeight: 1.35 }}>
-                Sample layout text and buttons at {pendingDisplayScale}% display scale.
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card/70 px-2.5 py-2 cursor-pointer">
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-semibold text-foreground">Accent</span>
+                    <span className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      {colors.accent}
+                    </span>
+                  </span>
+                  <input
+                    type="color"
+                    aria-label="Custom accent color"
+                    value={colors.accent}
+                    onChange={(e) =>
+                      updateCustomization({ ...colors, accent: e.currentTarget.value })
+                    }
+                    className="h-7 w-9 cursor-pointer rounded border border-white/20 bg-transparent p-0"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card/70 px-2.5 py-2 cursor-pointer">
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-semibold text-foreground">Surface</span>
+                    <span className="block font-mono text-[10px] uppercase text-muted-foreground">
+                      {colors.background}
+                    </span>
+                  </span>
+                  <input
+                    type="color"
+                    aria-label="Custom background color"
+                    value={colors.background}
+                    onChange={(e) =>
+                      updateCustomization({ ...colors, background: e.currentTarget.value })
+                    }
+                    className="h-7 w-9 cursor-pointer rounded border border-white/20 bg-transparent p-0"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-0.5">
+                <label htmlFor="theme-gradient-switch" className="cursor-pointer">
+                  <span className="block text-xs font-semibold text-foreground">Ambient Gradient Blend</span>
+                  <span className="block text-[10px] text-muted-foreground">
+                    Infuse subtle dual-tone color depth into the backdrop.
+                  </span>
+                </label>
+                <Switch
+                  id="theme-gradient-switch"
+                  checked={colors.gradientEnabled}
+                  onCheckedChange={(checked) =>
+                    updateCustomization({ ...colors, gradientEnabled: checked })
+                  }
+                  aria-label="Ambient gradient blend"
+                />
+              </div>
+            </div>
+
+            {saveError && (
+              <p role="alert" className="text-xs text-destructive">
+                {saveError}
+              </p>
+            )}
+          </div>
+        </details>
+
+        {/* 3. Performance, Bounce & Subtle Visual Effects */}
+        <div
+          className="animate-card-bounce-in rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3.5"
+          style={{ animationDelay: "55ms" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-card-foreground">
+                <Gauge className="h-4 w-4 text-primary" />
+                Performance &amp; Visual Effects
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Keep animations silky-smooth on every device or reduce GPU blur on older phones.
               </p>
             </div>
+            <span className="shrink-0 rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+              {visualEffects.performanceMode === "auto"
+                ? `Auto (${effectivePerf === "lite" ? "Lite" : "60fps"})`
+                : visualEffects.performanceMode === "lite"
+                  ? "Lite Smooth"
+                  : "High Visuals"}
+            </span>
           </div>
 
-          {/* Slider + minus/plus step buttons */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                aria-label="Decrease display size"
-                disabled={pendingDisplayScale <= MIN_DISPLAY_SCALE}
-                onClick={() =>
-                  setPendingDisplayScale((current) =>
-                    clampDisplayScale(current - DISPLAY_SCALE_STEP),
-                  )
-                }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <Slider
-                aria-label="Display size slider"
-                min={MIN_DISPLAY_SCALE}
-                max={MAX_DISPLAY_SCALE}
-                step={DISPLAY_SCALE_STEP}
-                value={[pendingDisplayScale]}
-                onValueChange={(values) => {
-                  const next = values[0];
-                  if (typeof next === "number") {
-                    setPendingDisplayScale(clampDisplayScale(next));
-                  }
-                }}
-                className="flex-1 py-2"
-              />
-              <button
-                type="button"
-                aria-label="Increase display size"
-                disabled={pendingDisplayScale >= MAX_DISPLAY_SCALE}
-                onClick={() =>
-                  setPendingDisplayScale((current) =>
-                    clampDisplayScale(current + DISPLAY_SCALE_STEP),
-                  )
-                }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-1 px-1">
-              {[65, 75, 85, 100, 110].map((mark) => (
+          {/* 3-Way Performance Mode Selector */}
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-background p-1">
+            {(
+              [
+                { id: "auto" as PerformanceMode, label: "Auto Smooth", hint: "Smart detect" },
+                { id: "high" as PerformanceMode, label: "High Visuals", hint: "Full glass & glow" },
+                { id: "lite" as PerformanceMode, label: "Low-End Saver", hint: "Zero lag mode" },
+              ]
+            ).map((mode) => {
+              const active = visualEffects.performanceMode === mode.id;
+              return (
                 <button
-                  key={mark}
+                  key={mode.id}
                   type="button"
-                  onClick={() => setPendingDisplayScale(mark)}
-                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
-                    pendingDisplayScale === mark
-                      ? "bg-primary/20 text-primary"
+                  data-testid={`perf-mode-${mode.id}`}
+                  onClick={() => updateVisualEffectsPref({ performanceMode: mode.id })}
+                  className={`rounded-lg px-2 py-2 text-center transition-all cursor-pointer ${
+                    active
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {mark}%
+                  <span className="block text-[11px] font-bold leading-tight">{mode.label}</span>
+                  <span
+                    className={`mt-0.5 block text-[9px] leading-tight ${
+                      active ? "text-primary-foreground/85" : "text-muted-foreground"
+                    }`}
+                  >
+                    {mode.hint}
+                  </span>
                 </button>
-              ))}
+              );
+            })}
+          </div>
+
+          <div className="space-y-2.5 divide-y divide-border/60 rounded-xl border border-border bg-background p-3">
+            <div className="flex items-center justify-between gap-4">
+              <label htmlFor="bounce-animations-switch" className="cursor-pointer">
+                <span className="block text-sm font-semibold text-foreground">Bounce Animations</span>
+                <span className="mt-0.5 block text-left text-[11px] font-normal text-muted-foreground">
+                  Tactile spring physics on cards, buttons, popups, menus, and screens.
+                </span>
+              </label>
+              <Switch
+                id="bounce-animations-switch"
+                checked={bounceEnabled}
+                onCheckedChange={updateBounceAnimation}
+                aria-label="Bounce animations"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2.5">
+              <label htmlFor="press-sheen-switch" className="cursor-pointer">
+                <span className="block text-sm font-semibold text-foreground">Interactive Tap Sheen</span>
+                <span className="mt-0.5 block text-left text-[11px] font-normal text-muted-foreground">
+                  Subtle luminous highlight under your finger when tapping controls.
+                </span>
+              </label>
+              <Switch
+                id="press-sheen-switch"
+                checked={visualEffects.pressSheen}
+                onCheckedChange={(checked) => updateVisualEffectsPref({ pressSheen: checked })}
+                aria-label="Interactive tap sheen"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2.5">
+              <label htmlFor="ambient-glow-switch" className="cursor-pointer">
+                <span className="block text-sm font-semibold text-foreground">Ambient Backdrop Orbs</span>
+                <span className="mt-0.5 block text-left text-[11px] font-normal text-muted-foreground">
+                  Soft floating color depth behind Liquid Glass surfaces.
+                </span>
+              </label>
+              <Switch
+                id="ambient-glow-switch"
+                checked={visualEffects.ambientGlow}
+                onCheckedChange={(checked) => updateVisualEffectsPref({ ambientGlow: checked })}
+                aria-label="Ambient backdrop orbs"
+              />
             </div>
           </div>
 
-          {/* Apply + Reset buttons */}
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <button
-              type="button"
-              data-testid="apply-display-scale"
-              onClick={handleApplyDisplayScale}
-              disabled={pendingDisplayScale === appliedDisplayScale}
-              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Check className="h-4 w-4" />
-              {pendingDisplayScale === appliedDisplayScale
-                ? `Applied (${appliedDisplayScale}%)`
-                : `Apply Display Size (${pendingDisplayScale}%)`}
-            </button>
-            {(appliedDisplayScale !== DEFAULT_DISPLAY_SCALE ||
-              pendingDisplayScale !== DEFAULT_DISPLAY_SCALE) && (
-              <button
-                type="button"
-                onClick={handleResetDisplayScale}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset 100%
-              </button>
+          {bounceError && (
+            <p role="alert" className="text-xs text-destructive">
+              {bounceError}
+            </p>
+          )}
+        </div>
+
+        {/* 4. Dropdown Animation & Live Menu Playground */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "80ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <Sparkles className="h-4 w-4 text-primary" />
+                Dropdown Animation
+                <span className="rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {activeDropdownMeta.shortLabel} · {dropdownSpeed}
+                </span>
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Customize how menus unfold, stagger items, and respond to taps.
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
+            {/* Quick Chip Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {DROPDOWN_ANIMATION_OPTIONS.map((option) => {
+                const selected = dropdownAnimation === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => updateDropdownAnimation(option.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-primary bg-primary/14 text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    <span className="flex items-center justify-between gap-1 text-xs font-bold">
+                      <span>{option.shortLabel}</span>
+                      {selected && <Check className="h-3 w-3 text-primary" />}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <Select value={dropdownAnimation} onValueChange={updateDropdownAnimation}>
+              <SelectTrigger aria-label="Dropdown animation" className="h-10 rounded-xl bg-background">
+                <SelectValue placeholder="Choose a dropdown animation" />
+              </SelectTrigger>
+              <SelectContent>
+                {DROPDOWN_ANIMATION_OPTIONS.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {!bounceEnabled && dropdownAnimation === "bounce" && (
+              <p className="text-xs text-muted-foreground">
+                Using smooth fade while Bounce Animations is turned off.
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-foreground" id="dropdown-speed-label">
+                Animation speed
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "slow" as DropdownSpeed, label: "Slow", detail: "Floaty" },
+                    { id: "normal" as DropdownSpeed, label: "Normal", detail: "Balanced" },
+                    { id: "fast" as DropdownSpeed, label: "Fast", detail: "Snappy" },
+                  ]
+                ).map((spd) => {
+                  const selected = dropdownSpeed === spd.id;
+                  return (
+                    <button
+                      key={spd.id}
+                      type="button"
+                      onClick={() => updateDropdownSpeed(spd.id)}
+                      className={`rounded-xl border py-2 px-2 text-center transition-all cursor-pointer ${
+                        selected
+                          ? "border-primary bg-primary/14 text-primary font-bold"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">{spd.label}</span>
+                      <span className="block text-[10px] text-muted-foreground">{spd.detail}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Select value={dropdownSpeed} onValueChange={updateDropdownSpeed}>
+                <SelectTrigger
+                  aria-labelledby="dropdown-speed-label"
+                  aria-label="Dropdown animation speed"
+                  className="h-10 rounded-xl bg-background"
+                >
+                  <SelectValue placeholder="Choose animation speed" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="slow">Slow — relaxed and floaty</SelectItem>
+                  <SelectItem value="normal">Normal — balanced</SelectItem>
+                  <SelectItem value="fast">Fast — quick and snappy</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Interactive Live Dropdown Test Playground */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/8 p-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">Live Menu Playground</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Tap Preview Menu to test {activeDropdownMeta.shortLabel} ({dropdownSpeed}).
+                </p>
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="group inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-sm cursor-pointer"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Preview Menu
+                    <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Sample Menu Items
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem>
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    <span>HD Video No Watermark</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    <Wand2 className="h-4 w-4 text-primary" />
+                    <span>Convert to MP3 Audio</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    <Layers className="h-4 w-4 text-primary" />
+                    <span>Save Slideshow ZIP</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {dropdownAnimationError && (
+              <p role="alert" className="text-xs text-destructive">
+                {dropdownAnimationError}
+              </p>
+            )}
+            {dropdownSpeedError && (
+              <p role="alert" className="text-xs text-destructive">
+                {dropdownSpeedError}
+              </p>
             )}
           </div>
+        </details>
 
-          {/* Top Bar Height (HutaoTik & Menu) slider */}
-          <div className="border-t border-border/70 pt-4 mt-2 space-y-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5 text-sm font-semibold text-card-foreground">
-                <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
-                Top Buttons Height
+        {/* 5. Screen Transitions & Live Preview Stage */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "110ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <Film className="h-4 w-4 text-primary" />
+                Screen Transitions
+                <span className="rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {activeTransitionMeta.shortLabel}
+                </span>
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Choose how pages animate when navigating between sections.
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
+            {/* Live Transition Stage */}
+            <div className="rounded-xl border border-border bg-background p-3 space-y-2.5 overflow-hidden">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  Preview: {activeTransitionMeta.shortLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTransitionPreviewNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  Replay
+                </button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Move the top HutaoTik &amp; Menu buttons higher or lower to clear notches and status bars.
-              </p>
+              <div className="relative h-20 rounded-lg border border-border/70 bg-card/50 p-2.5 overflow-hidden flex items-center">
+                <div
+                  key={`${screenTransition}-${transitionPreviewNonce}`}
+                  className={`w-full rounded-lg border border-primary/35 bg-card p-2.5 shadow-sm flex items-center justify-between ${
+                    screenTransition === "none"
+                      ? ""
+                      : `screen-transition screen-transition--${screenTransition}`
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <span className="block h-2 w-24 rounded-full bg-primary/70" />
+                    <span className="block h-1.5 w-36 rounded-full bg-muted-foreground/40" />
+                  </div>
+                  <span className="rounded-md bg-primary/20 px-2 py-1 text-[10px] font-bold text-primary">
+                    HutaoTik
+                  </span>
+                </div>
+              </div>
             </div>
 
+            {/* Transition Chip Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              {SCREEN_TRANSITION_OPTIONS.map((option) => {
+                const selected = screenTransition === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => updateScreenTransition(option.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition-all cursor-pointer flex items-center justify-between gap-1 ${
+                      selected
+                        ? "border-primary bg-primary/14 text-primary"
+                        : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    <span className="truncate">{option.shortLabel}</span>
+                    {selected && <Check className="h-3 w-3 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <Select value={screenTransition} onValueChange={updateScreenTransition}>
+              <SelectTrigger aria-label="Screen transition" className="h-10 rounded-xl bg-background">
+                <SelectValue placeholder="Choose a transition" />
+              </SelectTrigger>
+              <SelectContent>
+                {SCREEN_TRANSITION_OPTIONS.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {!bounceEnabled && (screenTransition === "bounce" || screenTransition === "elastic") && (
+              <p className="text-xs text-muted-foreground">
+                Using Fade while Bounce Animations is turned off.
+              </p>
+            )}
+
+            {transitionError && (
+              <p role="alert" className="text-xs text-destructive">
+                {transitionError}
+              </p>
+            )}
+          </div>
+        </details>
+
+        {/* 6. Display Size & Top Bar */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "140ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <MonitorSmartphone className="h-4 w-4 text-primary" />
+                Display Size &amp; Top Bar
+                <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                  {appliedDisplayScale}%
+                </span>
+                {appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET && (
+                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                    Top {appliedTopBarOffset}px
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Adjust layout scale and the vertical height of the top HutaoTik &amp; Menu buttons.
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
             <div className="rounded-xl border border-border bg-background p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-base font-extrabold text-foreground">
-                    {pendingTopBarOffset}px
+                    {pendingDisplayScale}%
                   </span>
                   <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                    {describeTopBarOffset(pendingTopBarOffset)}
+                    {describeDisplayScale(pendingDisplayScale)}
                   </span>
                 </div>
-                {pendingTopBarOffset !== appliedTopBarOffset ? (
+                {pendingDisplayScale !== appliedDisplayScale ? (
                   <span className="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                     Preview · Tap Apply
                   </span>
@@ -739,27 +1323,24 @@ export default function Settings() {
                 )}
               </div>
 
-              {/* Live phone-top banner preview showing HutaoTik & Menu shifting vertically */}
-              <div className="relative h-28 rounded-lg border border-border/70 bg-gradient-to-b from-primary/20 via-card/85 to-background overflow-hidden">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 h-1.5 w-14 rounded-full bg-white/20"
-                />
-                <div
-                  className="flex items-center justify-between px-3 transition-[padding] duration-150"
-                  style={{
-                    paddingTop: `${Math.round((pendingTopBarOffset / MAX_TOP_BAR_OFFSET) * 62 + 8)}px`,
-                  }}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-5 w-5 rounded-md border border-white/25 bg-primary/35 inline-block" />
-                    <span className="font-syne text-xs font-bold text-foreground">HutaoTik</span>
+              <div
+                className="rounded-lg border border-border/70 bg-card/60 p-2.5 overflow-hidden"
+                style={{ fontSize: `${(16 * pendingDisplayScale) / 100}px` }}
+              >
+                <div className="flex items-center justify-between gap-[0.5em]">
+                  <span className="font-syne font-bold text-foreground" style={{ fontSize: "0.95em" }}>
+                    Hutao<span className="text-primary">Tik</span>
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-black/55 px-2 py-1 text-[10px] font-semibold text-white">
-                    <MenuIcon className="h-3 w-3 text-primary" />
-                    Menu
+                  <span
+                    className="inline-flex items-center gap-[0.25em] rounded-md border border-primary/40 bg-primary/15 px-[0.55em] py-[0.2em] font-semibold text-primary"
+                    style={{ fontSize: "0.68em" }}
+                  >
+                    Menu ▾
                   </span>
                 </div>
+                <p className="mt-[0.45em] text-muted-foreground" style={{ fontSize: "0.75em", lineHeight: 1.35 }}>
+                  Sample layout text and buttons at {pendingDisplayScale}% display scale.
+                </p>
               </div>
             </div>
 
@@ -767,11 +1348,11 @@ export default function Settings() {
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  aria-label="Move top buttons higher"
-                  disabled={pendingTopBarOffset <= MIN_TOP_BAR_OFFSET}
+                  aria-label="Decrease display size"
+                  disabled={pendingDisplayScale <= MIN_DISPLAY_SCALE}
                   onClick={() =>
-                    setPendingTopBarOffset((current) =>
-                      clampTopBarOffset(current - TOP_BAR_OFFSET_STEP),
+                    setPendingDisplayScale((current) =>
+                      clampDisplayScale(current - DISPLAY_SCALE_STEP),
                     )
                   }
                   className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
@@ -779,26 +1360,26 @@ export default function Settings() {
                   <Minus className="h-3.5 w-3.5" />
                 </button>
                 <Slider
-                  aria-label="Top buttons height slider"
-                  min={MIN_TOP_BAR_OFFSET}
-                  max={MAX_TOP_BAR_OFFSET}
-                  step={TOP_BAR_OFFSET_STEP}
-                  value={[pendingTopBarOffset]}
+                  aria-label="Display size slider"
+                  min={MIN_DISPLAY_SCALE}
+                  max={MAX_DISPLAY_SCALE}
+                  step={DISPLAY_SCALE_STEP}
+                  value={[pendingDisplayScale]}
                   onValueChange={(values) => {
                     const next = values[0];
                     if (typeof next === "number") {
-                      setPendingTopBarOffset(clampTopBarOffset(next));
+                      setPendingDisplayScale(clampDisplayScale(next));
                     }
                   }}
                   className="flex-1 py-2"
                 />
                 <button
                   type="button"
-                  aria-label="Move top buttons lower"
-                  disabled={pendingTopBarOffset >= MAX_TOP_BAR_OFFSET}
+                  aria-label="Increase display size"
+                  disabled={pendingDisplayScale >= MAX_DISPLAY_SCALE}
                   onClick={() =>
-                    setPendingTopBarOffset((current) =>
-                      clampTopBarOffset(current + TOP_BAR_OFFSET_STEP),
+                    setPendingDisplayScale((current) =>
+                      clampDisplayScale(current + DISPLAY_SCALE_STEP),
                     )
                   }
                   className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
@@ -808,18 +1389,18 @@ export default function Settings() {
               </div>
 
               <div className="flex items-center justify-between gap-1 px-1">
-                {[0, 16, 32, 48, 72, 96].map((mark) => (
+                {[65, 75, 85, 100, 110].map((mark) => (
                   <button
                     key={mark}
                     type="button"
-                    onClick={() => setPendingTopBarOffset(mark)}
+                    onClick={() => setPendingDisplayScale(mark)}
                     className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
-                      pendingTopBarOffset === mark
+                      pendingDisplayScale === mark
                         ? "bg-primary/20 text-primary"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {mark}px
+                    {mark}%
                   </button>
                 ))}
               </div>
@@ -828,571 +1409,395 @@ export default function Settings() {
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <button
                 type="button"
-                data-testid="apply-top-bar-offset"
-                onClick={handleApplyTopBarOffset}
-                disabled={pendingTopBarOffset === appliedTopBarOffset}
+                data-testid="apply-display-scale"
+                onClick={handleApplyDisplayScale}
+                disabled={pendingDisplayScale === appliedDisplayScale}
                 className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                {pendingTopBarOffset === appliedTopBarOffset
-                  ? `Applied (${appliedTopBarOffset}px)`
-                  : `Apply Top Height (${pendingTopBarOffset}px)`}
+                {pendingDisplayScale === appliedDisplayScale
+                  ? `Applied (${appliedDisplayScale}%)`
+                  : `Apply Display Size (${pendingDisplayScale}%)`}
               </button>
-              {(appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET ||
-                pendingTopBarOffset !== DEFAULT_TOP_BAR_OFFSET) && (
+              {(appliedDisplayScale !== DEFAULT_DISPLAY_SCALE ||
+                pendingDisplayScale !== DEFAULT_DISPLAY_SCALE) && (
                 <button
                   type="button"
-                  onClick={handleResetTopBarOffset}
+                  onClick={handleResetDisplayScale}
                   className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Reset {DEFAULT_TOP_BAR_OFFSET}px
+                  Reset 100%
                 </button>
               )}
             </div>
-          </div>
-        </div>
-      </details>
 
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "30ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
-              <Type className="h-4 w-4 text-primary" />
-              Font Style
-              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-                {getFontStylePreset(fontStyle).name}
+            <div className="border-t border-border/70 pt-4 mt-2 space-y-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-card-foreground">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
+                  Top Buttons Height
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Move the top HutaoTik &amp; Menu buttons higher or lower to clear notches and status bars.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-border bg-background p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-base font-extrabold text-foreground">
+                      {pendingTopBarOffset}px
+                    </span>
+                    <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      {describeTopBarOffset(pendingTopBarOffset)}
+                    </span>
+                  </div>
+                  {pendingTopBarOffset !== appliedTopBarOffset ? (
+                    <span className="rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                      Preview · Tap Apply
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                      Active
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative h-28 rounded-lg border border-border/70 bg-gradient-to-b from-primary/20 via-card/85 to-background overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 h-1.5 w-14 rounded-full bg-white/20"
+                  />
+                  <div
+                    className="flex items-center justify-between px-3 transition-[padding] duration-150"
+                    style={{
+                      paddingTop: `${Math.round((pendingTopBarOffset / MAX_TOP_BAR_OFFSET) * 62 + 8)}px`,
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-5 w-5 rounded-md border border-white/25 bg-primary/35 inline-block" />
+                      <span className="font-syne text-xs font-bold text-foreground">HutaoTik</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-black/55 px-2 py-1 text-[10px] font-semibold text-white">
+                      <MenuIcon className="h-3 w-3 text-primary" />
+                      Menu
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    aria-label="Move top buttons higher"
+                    disabled={pendingTopBarOffset <= MIN_TOP_BAR_OFFSET}
+                    onClick={() =>
+                      setPendingTopBarOffset((current) =>
+                        clampTopBarOffset(current - TOP_BAR_OFFSET_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <Slider
+                    aria-label="Top buttons height slider"
+                    min={MIN_TOP_BAR_OFFSET}
+                    max={MAX_TOP_BAR_OFFSET}
+                    step={TOP_BAR_OFFSET_STEP}
+                    value={[pendingTopBarOffset]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (typeof next === "number") {
+                        setPendingTopBarOffset(clampTopBarOffset(next));
+                      }
+                    }}
+                    className="flex-1 py-2"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Move top buttons lower"
+                    disabled={pendingTopBarOffset >= MAX_TOP_BAR_OFFSET}
+                    onClick={() =>
+                      setPendingTopBarOffset((current) =>
+                        clampTopBarOffset(current + TOP_BAR_OFFSET_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-1 px-1">
+                  {[0, 16, 32, 48, 72, 96].map((mark) => (
+                    <button
+                      key={mark}
+                      type="button"
+                      onClick={() => setPendingTopBarOffset(mark)}
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                        pendingTopBarOffset === mark
+                          ? "bg-primary/20 text-primary"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {mark}px
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="apply-top-bar-offset"
+                  onClick={handleApplyTopBarOffset}
+                  disabled={pendingTopBarOffset === appliedTopBarOffset}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" />
+                  {pendingTopBarOffset === appliedTopBarOffset
+                    ? `Applied (${appliedTopBarOffset}px)`
+                    : `Apply Top Height (${pendingTopBarOffset}px)`}
+                </button>
+                {(appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET ||
+                  pendingTopBarOffset !== DEFAULT_TOP_BAR_OFFSET) && (
+                  <button
+                    type="button"
+                    onClick={handleResetTopBarOffset}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset {DEFAULT_TOP_BAR_OFFSET}px
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </details>
+
+        {/* 7. Font Style */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "165ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <Type className="h-4 w-4 text-primary" />
+                Font Style
+                <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {getFontStylePreset(fontStyle).name}
+                </span>
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Switch between multiple modern font pairings across the entire app.
               </span>
             </span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Switch between multiple modern font pairings across the entire app.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-2.5 pb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {FONT_STYLE_PRESETS.map((preset) => {
-              const selected = fontStyle === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  data-testid={`font-option-${preset.id}`}
-                  onClick={() => handleSelectFontStyle(preset.id)}
-                  className={`group flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all ${
-                    selected
-                      ? "border-primary bg-primary/12 shadow-[0_6px_18px_-6px_hsl(var(--primary)/0.45)]"
-                      : "border-border bg-background hover:border-primary/45 hover:bg-card/80"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-2.5 pb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {FONT_STYLE_PRESETS.map((preset) => {
+                const selected = fontStyle === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`font-option-${preset.id}`}
+                    onClick={() => handleSelectFontStyle(preset.id)}
+                    className={`group flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-primary bg-primary/12 shadow-[0_6px_18px_-6px_hsl(var(--primary)/0.45)]"
+                        : "border-border bg-background hover:border-primary/45 hover:bg-card/80"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className="text-sm font-bold text-foreground leading-tight"
+                        style={{ fontFamily: preset.display }}
+                      >
+                        {preset.name}
+                      </span>
+                      {selected && (
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm animate-pill-pop">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </div>
                     <span
-                      className="text-sm font-bold text-foreground leading-tight"
+                      className="text-xs font-medium text-foreground/85"
                       style={{ fontFamily: preset.display }}
                     >
-                      {preset.name}
+                      Download anything.
                     </span>
-                    {selected && (
-                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-                        <Check className="h-3 w-3" />
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className="text-xs font-medium text-foreground/80"
-                    style={{ fontFamily: preset.display }}
-                  >
-                    Download anything.
-                  </span>
-                  <span
-                    className="text-[11px] leading-snug text-muted-foreground"
-                    style={{ fontFamily: preset.sans }}
-                  >
-                    {preset.tagline}
-                  </span>
-                </button>
-              );
-            })}
+                    <span
+                      className="text-[11px] leading-snug text-muted-foreground"
+                      style={{ fontFamily: preset.sans }}
+                    >
+                      {preset.tagline}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </details>
+        </details>
 
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "50ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="block text-base font-semibold text-card-foreground">Themes</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Choose a color theme for HutaoTik.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-2 pb-4">
-
-        <label htmlFor="theme-preset" className="mb-2 block text-sm font-semibold text-foreground">
-          Color theme
-        </label>
-        <Select
-          value={selectedPreset}
-          onValueChange={(value) => {
-            if (value === "custom") return;
-            const preset = COLOR_PRESETS.find((item) => item.id === value);
-            if (preset) updateCustomization(preset.colors);
-          }}
+        {/* 8. App Branding */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "190ms" }}
         >
-          <SelectTrigger id="theme-preset" aria-label="Color theme" className="h-11 rounded-xl bg-background">
-            <SelectValue placeholder="Choose a theme" />
-          </SelectTrigger>
-          <SelectContent>
-            {selectedPreset === "custom" && <SelectItem value="custom" disabled>Custom theme</SelectItem>}
-            {COLOR_PRESETS.map(({ id, name, colors: preset }) => (
-              <SelectItem key={id} value={id}>
-                <span className="inline-flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="theme-preset-swatch h-3.5 w-3.5 rounded-full border border-border"
-                    style={{
-                      background: preset.gradientEnabled
-                        ? `linear-gradient(135deg, ${preset.accent}, ${preset.gradientEnd})`
-                        : preset.accent,
-                    }}
-                  />
-                  {name}
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex flex-wrap items-center gap-2 text-base font-semibold text-card-foreground">
+                <ImagePlus className="h-4 w-4 text-primary" />
+                App Branding
+                <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {customBrandingCount > 0 ? `${customBrandingCount} Custom` : "Default"}
                 </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {saveError && (
-          <p role="alert" className="text-xs text-destructive">
-            {saveError}
-          </p>
-        )}
-        </div>
-      </details>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "60ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="block text-base font-semibold text-card-foreground">Interface Style</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Choose how cards and panels look throughout the app.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-2 pb-4">
-        <Select value={uiStyle} onValueChange={updateUiStyle}>
-          <SelectTrigger aria-label="Interface style" className="h-11 rounded-xl bg-background">
-            <SelectValue placeholder="Choose an interface style" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="normal">Normal</SelectItem>
-            <SelectItem value="liquid-glass">Liquid Glass — iPhone frosted crystal</SelectItem>
-            <SelectItem value="soft-glow">Soft Glow</SelectItem>
-            <SelectItem value="minimal">Minimal</SelectItem>
-          </SelectContent>
-        </Select>
-        {uiStyleError && (
-          <p role="alert" className="mt-3 text-xs text-destructive">
-            {uiStyleError}
-          </p>
-        )}
-        </div>
-      </details>
-
-      <div
-        className="animate-card-bounce-in rounded-2xl border border-border bg-card p-4 shadow-sm"
-        style={{ animationDelay: "90ms" }}
-      >
-        <div className="flex items-center justify-between gap-4">
-          <label htmlFor="bounce-animations-switch" className="cursor-pointer">
-            <span className="block text-base font-semibold text-card-foreground">Bounce Animations</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Enable or turn off bouncy spring effects on cards, buttons, popups, menus, and screens.
-            </span>
-          </label>
-          <Switch
-            id="bounce-animations-switch"
-            checked={bounceEnabled}
-            onCheckedChange={updateBounceAnimation}
-            aria-label="Bounce animations"
-          />
-        </div>
-        {bounceError && (
-          <p role="alert" className="mt-3 text-xs text-destructive">
-            {bounceError}
-          </p>
-        )}
-      </div>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "120ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="block text-base font-semibold text-card-foreground">Dropdown Animation</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Choose how menus and dropdowns open throughout the app.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-2 pb-4">
-
-        <Select value={dropdownAnimation} onValueChange={updateDropdownAnimation}>
-          <SelectTrigger aria-label="Dropdown animation" className="h-11 rounded-xl bg-background">
-            <SelectValue placeholder="Choose a dropdown animation" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="smooth">Smooth — soft float and blur</SelectItem>
-            <SelectItem value="bounce">Bounce — playful spring</SelectItem>
-            <SelectItem value="slide">Slide — glide into place</SelectItem>
-            <SelectItem value="fade">Fade — gentle dissolve</SelectItem>
-            <SelectItem value="none">None — no animation</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {!bounceEnabled && dropdownAnimation === "bounce" && (
-          <p className="text-xs text-muted-foreground">
-            Using smooth fade while Bounce Animations is turned off.
-          </p>
-        )}
-
-        <label className="mb-2 mt-4 block text-sm font-semibold text-foreground" id="dropdown-speed-label">
-          Animation speed
-        </label>
-        <Select value={dropdownSpeed} onValueChange={updateDropdownSpeed}>
-          <SelectTrigger aria-labelledby="dropdown-speed-label" aria-label="Dropdown animation speed" className="h-11 rounded-xl bg-background">
-            <SelectValue placeholder="Choose animation speed" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="slow">Slow — relaxed and floaty</SelectItem>
-            <SelectItem value="normal">Normal — balanced</SelectItem>
-            <SelectItem value="fast">Fast — quick and snappy</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {dropdownAnimationError && (
-          <p role="alert" className="mt-3 text-xs text-destructive">
-            {dropdownAnimationError}
-          </p>
-        )}
-        {dropdownSpeedError && (
-          <p role="alert" className="text-xs text-destructive">
-            {dropdownSpeedError}
-          </p>
-        )}
-        </div>
-      </details>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "180ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="block text-base font-semibold text-card-foreground">App Branding</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Customize the lobby artwork and in-app logos.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-3 pb-4">
-        <div className="space-y-3">
-          {renderBrandingControl("banner", "Lobby banner", "Wide image displayed behind the lobby header.", "wide")}
-          {renderBrandingControl("logo", "In-app logo", "Used in the app header and startup screen.", "square")}
-          {renderBrandingControl(
-            "launcherIcon",
-            "APK launcher icon",
-            "Saved as your desired launcher artwork. Changing an installed Android app icon requires a new APK build.",
-            "square",
-          )}
-        </div>
-        {brandingError && (
-          <p role="alert" className="text-xs text-destructive">
-            {brandingError}
-          </p>
-        )}
-        </div>
-      </details>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "240ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="block text-base font-semibold text-card-foreground">Screen Transitions</span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Choose how screens animate when you move around the app.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-2 pb-4">
-
-        <Select value={screenTransition} onValueChange={updateScreenTransition}>
-          <SelectTrigger aria-label="Screen transition" className="h-11 rounded-xl bg-background">
-            <SelectValue placeholder="Choose a transition" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fade">Fade — soft dissolve</SelectItem>
-            <SelectItem value="slide">Slide — move in from the side</SelectItem>
-            <SelectItem value="zoom">Zoom — gently scale in</SelectItem>
-            <SelectItem value="bounce">Bounce — playful spring-in</SelectItem>
-            <SelectItem value="elastic">Elastic — overshoot and settle</SelectItem>
-            <SelectItem value="flip">Flip — 3D card turn</SelectItem>
-            <SelectItem value="blur">Blur — sharpen into view</SelectItem>
-            <SelectItem value="none">None — no screen animation</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {!bounceEnabled && (screenTransition === "bounce" || screenTransition === "elastic") && (
-          <p className="text-xs text-muted-foreground">
-            Using Fade while Bounce Animations is turned off.
-          </p>
-        )}
-
-        {transitionError && (
-          <p role="alert" className="text-xs text-destructive">
-            {transitionError}
-          </p>
-        )}
-        </div>
-      </details>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "270ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="flex items-center gap-2 text-base font-semibold text-card-foreground">
-              <Bell className="h-4 w-4 text-primary" />
-              Push Notifications
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                  notifStatus.granted
-                    ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
-                    : "border-amber-500/35 bg-amber-500/15 text-amber-400"
-                }`}
-              >
-                {notifStatus.granted ? "Allowed" : "Enable"}
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Customize the lobby artwork and in-app logos.
               </span>
             </span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Live background download bars, app update alerts, and lobby announcements.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-3 pb-4">
-          {!notifStatus.granted && (
-            <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3">
-              <p className="text-xs font-semibold text-amber-300">
-                Notification permission is currently turned off.
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
+            <div className="space-y-3">
+              {renderBrandingControl("banner", "Lobby banner", "Wide image displayed behind the lobby header.", "wide")}
+              {renderBrandingControl("logo", "In-app logo", "Used in the app header and startup screen.", "square")}
+              {renderBrandingControl(
+                "launcherIcon",
+                "APK launcher icon",
+                "Saved as your desired launcher artwork. Changing an installed Android app icon requires a new APK build.",
+                "square",
+              )}
+            </div>
+            {brandingError && (
+              <p role="alert" className="text-xs text-destructive">
+                {brandingError}
               </p>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Allow notifications so downloads keep running with live progress when you leave HutaoTik, and so you receive new update &amp; announcement alerts.
-              </p>
-              <div className="flex flex-wrap gap-2 pt-0.5">
-                <button
-                  type="button"
-                  disabled={requestingNotifPerm}
-                  onClick={() => void handleEnableNotifications()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
-                >
-                  <BellRing className="h-3.5 w-3.5" />
-                  {requestingNotifPerm ? "Requesting…" : "Enable Notifications"}
-                </button>
-                <button
-                  type="button"
-                  onClick={openDeviceNotificationSettings}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/40"
-                >
-                  Android Settings
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-2.5 rounded-xl border border-border bg-background p-3">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="notif-downloads-switch" className="cursor-pointer">
-                <span className="block text-sm font-semibold text-foreground">
-                  Live Download Notifications
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  Show live download progress and keep downloading after you exit the app.
-                </span>
-              </label>
-              <Switch
-                id="notif-downloads-switch"
-                checked={notifPrefs.downloads}
-                onCheckedChange={(checked) => updateNotifPref("downloads", checked)}
-                aria-label="Live download notifications"
-              />
-            </div>
-
-            <div className="border-t border-border/60 pt-2.5 flex items-center justify-between gap-3">
-              <label htmlFor="notif-updates-switch" className="cursor-pointer">
-                <span className="block text-sm font-semibold text-foreground">
-                  App Update Alerts
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  Notify you automatically when a new HutaoTik release is published.
-                </span>
-              </label>
-              <Switch
-                id="notif-updates-switch"
-                checked={notifPrefs.updates}
-                onCheckedChange={(checked) => updateNotifPref("updates", checked)}
-                aria-label="App update notifications"
-              />
-            </div>
-
-            <div className="border-t border-border/60 pt-2.5 flex items-center justify-between gap-3">
-              <label htmlFor="notif-announcements-switch" className="cursor-pointer">
-                <span className="block text-sm font-semibold text-foreground">
-                  Announcement Alerts
-                </span>
-                <span className="block text-[11px] text-muted-foreground">
-                  Notify you when new announcements or notices are posted to the lobby.
-                </span>
-              </label>
-              <Switch
-                id="notif-announcements-switch"
-                checked={notifPrefs.announcements}
-                onCheckedChange={(checked) => updateNotifPref("announcements", checked)}
-                aria-label="Announcement notifications"
-              />
-            </div>
+            )}
           </div>
+        </details>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleSendTestNotification}
-              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
-            >
-              <BellRing className="h-3.5 w-3.5" />
-              Send Test Notification
-            </button>
-            {notifStatus.granted && notifStatus.sdkInt > 0 && (
+        {/* 9. Storage & Cache */}
+        <details
+          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+          style={{ animationDelay: "215ms" }}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>
+              <span className="flex items-center gap-2 text-base font-semibold text-card-foreground">
+                <HardDrive className="h-4 w-4 text-primary" />
+                Storage &amp; Cache
+                {cacheInfo && (
+                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
+                    {cacheInfo.totalBytes > 0 ? formatStorageBytes(cacheInfo.totalBytes) : "Clean"}
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
+                Inspect and clear temporary cache files and saved download history.
+              </span>
+            </span>
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
+          </summary>
+          <div className="space-y-3 pb-4">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Cache &amp; History Size
+                </p>
+                <p className="mt-0.5 font-mono text-lg font-extrabold text-foreground">
+                  {loadingCache && !cacheInfo
+                    ? "Scanning…"
+                    : formatStorageBytes(cacheInfo?.totalBytes ?? 0)}
+                </p>
+                {cacheInfo && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {cacheInfo.isNative
+                      ? `${cacheInfo.fileCount} temp file${cacheInfo.fileCount === 1 ? "" : "s"} · `
+                      : ""}
+                    {cacheInfo.historyCount} history item{cacheInfo.historyCount === 1 ? "" : "s"}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={openDeviceNotificationSettings}
-                className="inline-flex h-9 items-center justify-center rounded-xl border border-border bg-background px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                onClick={() => void refreshCacheInfo()}
+                disabled={loadingCache || clearingCache}
+                aria-label="Refresh cache storage size"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
               >
-                Channels
+                <RefreshCw className={`h-4 w-4 ${loadingCache ? "animate-spin" : ""}`} />
               </button>
-            )}
-          </div>
-        </div>
-      </details>
-
-      <details className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm" style={{ animationDelay: "320ms" }}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span>
-            <span className="flex items-center gap-2 text-base font-semibold text-card-foreground">
-              <HardDrive className="h-4 w-4 text-primary" />
-              Storage &amp; Cache
-              {cacheInfo && (
-                <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-primary">
-                  {cacheInfo.totalBytes > 0 ? formatStorageBytes(cacheInfo.totalBytes) : "Clean"}
-                </span>
-              )}
-            </span>
-            <span className="mt-1 block text-left text-xs font-normal text-muted-foreground">
-              Inspect and clear temporary cache files and saved download history.
-            </span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300" />
-        </summary>
-        <div className="space-y-3 pb-4">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Cache &amp; History Size
-              </p>
-              <p className="mt-0.5 font-mono text-lg font-extrabold text-foreground">
-                {loadingCache && !cacheInfo
-                  ? "Scanning…"
-                  : formatStorageBytes(cacheInfo?.totalBytes ?? 0)}
-              </p>
-              {cacheInfo && (
-                <p className="text-[11px] text-muted-foreground">
-                  {cacheInfo.isNative
-                    ? `${cacheInfo.fileCount} temp file${cacheInfo.fileCount === 1 ? "" : "s"} · `
-                    : ""}
-                  {cacheInfo.historyCount} history item{cacheInfo.historyCount === 1 ? "" : "s"}
-                </p>
-              )}
             </div>
+
+            {cacheInfo && (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl border border-border bg-background/70 p-2.5">
+                  <p className="text-[10px] font-semibold text-muted-foreground">TaoCompress</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                    {formatStorageBytes(cacheInfo.breakdown.compressedVideos)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-background/70 p-2.5">
+                  <p className="text-[10px] font-semibold text-muted-foreground">Temp Downloads</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                    {formatStorageBytes(cacheInfo.breakdown.tempDownloads)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-background/70 p-2.5">
+                  <p className="text-[10px] font-semibold text-muted-foreground">Update APKs</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                    {formatStorageBytes(cacheInfo.breakdown.updateApks)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-background/70 p-2.5">
+                  <p className="text-[10px] font-semibold text-muted-foreground">Download History</p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                    {cacheInfo.historyCount} item{cacheInfo.historyCount === 1 ? "" : "s"} (
+                    {formatStorageBytes(cacheInfo.breakdown.historyBytes)})
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Clears temporary working files and your Download History list. Your saved videos, photos, preferences, and built-in downloader tools stay untouched.
+            </p>
+
             <button
               type="button"
-              onClick={() => void refreshCacheInfo()}
-              disabled={loadingCache || clearingCache}
-              aria-label="Refresh cache storage size"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
+              onClick={() => void handleClearCache()}
+              disabled={
+                clearingCache ||
+                (cacheInfo !== null &&
+                  cacheInfo.totalBytes === 0 &&
+                  cacheInfo.fileCount === 0 &&
+                  cacheInfo.historyCount === 0)
+              }
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 text-xs font-bold text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${loadingCache ? "animate-spin" : ""}`} />
+              {clearingCache ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Clearing Cache &amp; History…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-4 w-4" />
+                  Clear Cache &amp; Download History
+                </>
+              )}
             </button>
           </div>
-
-          {cacheInfo && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl border border-border bg-background/70 p-2.5">
-                <p className="text-[10px] font-semibold text-muted-foreground">TaoCompress</p>
-                <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
-                  {formatStorageBytes(cacheInfo.breakdown.compressedVideos)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-border bg-background/70 p-2.5">
-                <p className="text-[10px] font-semibold text-muted-foreground">Temp Downloads</p>
-                <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
-                  {formatStorageBytes(cacheInfo.breakdown.tempDownloads)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-border bg-background/70 p-2.5">
-                <p className="text-[10px] font-semibold text-muted-foreground">Update APKs</p>
-                <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
-                  {formatStorageBytes(cacheInfo.breakdown.updateApks)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-border bg-background/70 p-2.5">
-                <p className="text-[10px] font-semibold text-muted-foreground">Download History</p>
-                <p className="mt-0.5 font-mono text-xs font-bold text-foreground">
-                  {cacheInfo.historyCount} item{cacheInfo.historyCount === 1 ? "" : "s"} (
-                  {formatStorageBytes(cacheInfo.breakdown.historyBytes)})
-                </p>
-              </div>
-            </div>
-          )}
-
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Clears temporary working files and your Download History list. Your saved videos, photos, preferences, and built-in downloader tools stay untouched.
-          </p>
-
-          <button
-            type="button"
-            onClick={() => void handleClearCache()}
-            disabled={
-              clearingCache ||
-              (cacheInfo !== null &&
-                cacheInfo.totalBytes === 0 &&
-                cacheInfo.fileCount === 0 &&
-                cacheInfo.historyCount === 0)
-            }
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 text-xs font-bold text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {clearingCache ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Clearing Cache &amp; History…
-              </>
-            ) : (
-              <>
-                <Trash2 className="h-4 w-4" />
-                Clear Cache &amp; Download History
-              </>
-            )}
-          </button>
-        </div>
-      </details>
+        </details>
       </div>
     </div>
   );

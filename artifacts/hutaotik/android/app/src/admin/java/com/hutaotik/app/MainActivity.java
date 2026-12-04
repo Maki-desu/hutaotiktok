@@ -336,12 +336,32 @@ public class MainActivity extends BridgeActivity {
                     if (!name.toLowerCase().endsWith(".apk")) {
                         payload.put("error", "Please pick an Android .apk file (selected: " + name + ").");
                     } else {
-                        String pickId = "apk-" + UUID.randomUUID();
+                        final String pickedName = name;
+                        final long pickedSize = size;
+                        final String pickId = "apk-" + UUID.randomUUID();
                         PICKED_APKS.clear();
-                        PICKED_APKS.put(pickId, new PickedApkInfo(uri, name, size));
-                        payload.put("pickId", pickId);
-                        payload.put("name", name);
-                        payload.put("size", size);
+                        PICKED_APKS.put(pickId, new PickedApkInfo(uri, pickedName, pickedSize));
+                        new Thread(() -> {
+                            String detectedVersionName = ApkManifestParser.extractVersionName(getApplicationContext(), uri);
+                            JSONObject asyncPayload = new JSONObject();
+                            try {
+                                asyncPayload.put("pickId", pickId);
+                                asyncPayload.put("name", pickedName);
+                                asyncPayload.put("size", pickedSize);
+                                if (detectedVersionName != null && !detectedVersionName.isEmpty()) {
+                                    asyncPayload.put("versionName", detectedVersionName);
+                                }
+                            } catch (JSONException ignored) {
+                                return;
+                            }
+                            WebView targetWebView = getSafeWebView();
+                            if (targetWebView != null) {
+                                String asyncScript = "window.onAdminApkPicked && window.onAdminApkPicked(" +
+                                    JSONObject.quote(asyncPayload.toString()) + ");";
+                                targetWebView.post(() -> targetWebView.evaluateJavascript(asyncScript, null));
+                            }
+                        }, "hutaotik-apk-meta").start();
+                        return;
                     }
                 } else {
                     payload.put("cancelled", true);

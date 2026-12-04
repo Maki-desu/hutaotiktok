@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
-import { ArrowUpCircle, ExternalLink, Loader2, ShieldAlert } from "lucide-react";
+import { ArrowUpCircle, Clock, ExternalLink, Loader2, ShieldAlert } from "lucide-react";
 import { apiUrl } from "@/lib/api-url";
 import {
   clearUpdateNotifications,
   fetchLatestRelease,
+  getInstalledAppVersion,
+  getReleaseExpirationStatus,
   isDirectApkInstallUrl,
   isReleaseInstalledOnDevice,
   openReleaseDownloadInBrowser,
@@ -35,6 +37,137 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+export interface AppUpdateDialogBodyProps {
+  release: AvailableRelease | null;
+  downloading: boolean;
+  progressEvent: AppUpdateProgressEvent | null;
+  installError: string | null;
+  nowMs?: number;
+  onInstall: () => void;
+  onOpenInBrowser: () => void;
+  onDismiss: () => void;
+}
+
+export function AppUpdateDialogBody({
+  release,
+  downloading,
+  progressEvent,
+  installError,
+  nowMs,
+  onInstall,
+  onOpenInBrowser,
+  onDismiss,
+}: AppUpdateDialogBodyProps) {
+  const isMandatory = release?.isMandatory === true;
+  const isDirectApk = release ? isDirectApkInstallUrl(release.downloadUrl) : false;
+  const expiration =
+    release?.showOneDayNotice === true
+      ? getReleaseExpirationStatus(release.createdAt, nowMs)
+      : null;
+
+  return (
+    <>
+      <DialogHeader className="space-y-2 text-left">
+        <div className="flex items-center gap-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            {isMandatory ? <ShieldAlert className="h-5 w-5" /> : <ArrowUpCircle className="h-5 w-5" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DialogTitle className="text-base font-bold">
+                HutaoTik {release?.versionName} is available
+              </DialogTitle>
+              {isMandatory && (
+                <Badge variant="destructive" className="text-[10px]">
+                  Required
+                </Badge>
+              )}
+            </div>
+            {release?.title && (
+              <p className="text-xs font-semibold text-primary mt-0.5">{release.title}</p>
+            )}
+          </div>
+        </div>
+        <DialogDescription className="whitespace-pre-wrap pt-1 text-xs leading-relaxed text-muted-foreground">
+          {release?.changelog || "Install the latest version to get the newest improvements."}
+        </DialogDescription>
+      </DialogHeader>
+
+      {expiration && (
+        <div
+          data-testid="dialog-update-expiration-notice"
+          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+            expiration.isExpired
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+              : "border-cyan-400/35 bg-cyan-500/10 text-cyan-200"
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5 shrink-0" />
+          <span className="leading-snug">
+            {expiration.noticeText} · <strong className="font-semibold">{expiration.remainingLabel}</strong>
+          </span>
+        </div>
+      )}
+
+      {downloading && progressEvent && (
+        <DownloadProgressCard
+          title={`Downloading HutaoTik v${release?.versionName}…`}
+          progress={toDownloadProgressState(progressEvent)}
+          className=""
+        />
+      )}
+
+      {installError && (
+        <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3">
+          <p role="alert" className="text-xs text-destructive">
+            {installError}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onOpenInBrowser}
+            className="h-8 w-full gap-1.5 text-xs"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Open download link in browser
+          </Button>
+        </div>
+      )}
+
+      <DialogFooter className="gap-2 sm:gap-2">
+        {!isMandatory && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={downloading}
+            onClick={onDismiss}
+          >
+            Later
+          </Button>
+        )}
+        <Button
+          type="button"
+          disabled={downloading}
+          onClick={onInstall}
+          className="gap-2 font-bold"
+        >
+          {downloading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Downloading… {progressEvent?.percent ?? 0}%
+            </>
+          ) : isDirectApk ? (
+            "Download and update"
+          ) : (
+            "Open update link"
+          )}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
 export function AppUpdateChecker() {
   const [release, setRelease] = useState<AvailableRelease | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
@@ -44,7 +177,11 @@ export function AppUpdateChecker() {
   const checkForUpdate = useCallback(async () => {
     try {
       const latest = await fetchLatestRelease();
+      const beforeCode = getInstalledAppVersion().versionCode;
       if (!latest || isReleaseInstalledOnDevice(latest)) {
+        if (latest && getInstalledAppVersion().versionCode > beforeCode) {
+          void sendDeviceCheckIn({ force: true }).catch(() => {});
+        }
         // Already on the newest version: close any stale prompt and clear old update notifications.
         clearUpdateNotifications();
         setRelease((current) => (current && (!latest || current.versionCode <= latest.versionCode) ? null : current));
@@ -70,18 +207,23 @@ export function AppUpdateChecker() {
       promptNotificationPermissionOnce();
     }, 2700);
 
-    void sendDeviceCheckIn().catch(() => {});
-    void checkForUpdate();
+    void checkForUpdate().finally(() => {
+      void sendDeviceCheckIn().catch(() => {});
+    });
     void checkCustomPushNotifications();
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        void checkForUpdate();
+        void checkForUpdate().finally(() => {
+          void sendDeviceCheckIn().catch(() => {});
+        });
         void checkCustomPushNotifications();
       }
     };
     const onManualCheck = () => {
-      void checkForUpdate();
+      void checkForUpdate().finally(() => {
+        void sendDeviceCheckIn().catch(() => {});
+      });
       void checkCustomPushNotifications();
     };
 
@@ -229,7 +371,6 @@ export function AppUpdateChecker() {
   };
 
   const isMandatory = release?.isMandatory === true;
-  const isDirectApk = release ? isDirectApkInstallUrl(release.downloadUrl) : false;
 
   return (
     <Dialog
@@ -251,91 +392,19 @@ export function AppUpdateChecker() {
           if (isMandatory || downloading) event.preventDefault();
         }}
       >
-        <DialogHeader className="space-y-2 text-left">
-          <div className="flex items-center gap-2">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-              {isMandatory ? <ShieldAlert className="h-5 w-5" /> : <ArrowUpCircle className="h-5 w-5" />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <DialogTitle className="text-base font-bold">
-                  HutaoTik {release?.versionName} is available
-                </DialogTitle>
-                {isMandatory && (
-                  <Badge variant="destructive" className="text-[10px]">
-                    Required
-                  </Badge>
-                )}
-              </div>
-              {release?.title && (
-                <p className="text-xs font-semibold text-primary mt-0.5">{release.title}</p>
-              )}
-            </div>
-          </div>
-          <DialogDescription className="whitespace-pre-wrap pt-1 text-xs leading-relaxed text-muted-foreground">
-            {release?.changelog || "Install the latest version to get the newest improvements."}
-          </DialogDescription>
-        </DialogHeader>
-
-        {downloading && progressEvent && (
-          <DownloadProgressCard
-            title={`Downloading HutaoTik v${release?.versionName}…`}
-            progress={toDownloadProgressState(progressEvent)}
-            className=""
-          />
-        )}
-
-        {installError && (
-          <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3">
-            <p role="alert" className="text-xs text-destructive">
-              {installError}
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={openInBrowser}
-              className="h-8 w-full gap-1.5 text-xs"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Open download link in browser
-            </Button>
-          </div>
-        )}
-
-        <DialogFooter className="gap-2 sm:gap-2">
-          {!isMandatory && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={downloading}
-              onClick={() => {
-                setRelease(null);
-                setInstallError(null);
-                setProgressEvent(null);
-              }}
-            >
-              Later
-            </Button>
-          )}
-          <Button
-            type="button"
-            disabled={downloading}
-            onClick={startInstall}
-            className="gap-2 font-bold"
-          >
-            {downloading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Downloading… {progressEvent?.percent ?? 0}%
-              </>
-            ) : isDirectApk ? (
-              "Download and update"
-            ) : (
-              "Open update link"
-            )}
-          </Button>
-        </DialogFooter>
+        <AppUpdateDialogBody
+          release={release}
+          downloading={downloading}
+          progressEvent={progressEvent}
+          installError={installError}
+          onInstall={startInstall}
+          onOpenInBrowser={openInBrowser}
+          onDismiss={() => {
+            setRelease(null);
+            setInstallError(null);
+            setProgressEvent(null);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

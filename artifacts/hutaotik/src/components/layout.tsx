@@ -66,9 +66,9 @@ function GhostOrbit({ logoSrc }: { logoSrc: string }) {
 
   return (
     <div className="relative shrink-0 w-9 h-9">
-      {/* Orbit layer — overflows this box intentionally */}
+      {/* Orbit layer — overflows this box intentionally (paused automatically in Lite performance mode) */}
       <div
-        className="absolute pointer-events-none w-20 h-20"
+        className="ghost-orbit-layer absolute pointer-events-none w-20 h-20"
         style={{ top: "50%", left: "50%", transform: "translate(-50%,-50%)" }}
       >
         {GHOST_CONFIGS.map(({ anim, dur, delay, size, opacity, bob }, i) => (
@@ -89,11 +89,11 @@ function GhostOrbit({ logoSrc }: { logoSrc: string }) {
               alt=""
               width={size}
               height={size}
+              decoding="async"
               style={{
                 opacity,
                 animation: `ghost-bob ${bob}s ease-in-out infinite alternate`,
                 animationDelay: `${i * 0.45}s`,
-                filter: "drop-shadow(0 0 4px rgba(255,255,255,0.55))",
               }}
             />
           </div>
@@ -137,9 +137,50 @@ function CoffeeSupportDialogContent({ onCopy }: { onCopy: () => Promise<void> })
   );
 }
 
+export const USER_NAV_ITEMS = [
+  {
+    path: "/",
+    label: "Home",
+    description: "Download videos, audio & photos",
+    icon: HomeIcon,
+    testId: "nav-home",
+  },
+  {
+    path: "/history",
+    label: "History",
+    description: "Past downloads & re-download",
+    icon: HistoryIcon,
+    testId: "nav-history",
+  },
+  {
+    path: "/taotools",
+    label: "Taotools",
+    description: "Convert, crop & compress video, audio & images",
+    icon: Wand2,
+    testId: "nav-taotools",
+  },
+  {
+    path: "/updates",
+    label: "Updates",
+    description: "New releases & changelog",
+    icon: Sparkles,
+    testId: "nav-updates",
+  },
+  {
+    path: "/suggestions",
+    label: "Bug Report & Suggestions",
+    description: "Report bugs & upvote ideas",
+    icon: Lightbulb,
+    testId: "nav-suggestions",
+  },
+] as const;
+
 export function Layout({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState(
-    () => (window.location.hash.replace("#", "") || "/").split("?")[0],
+    () =>
+      typeof window !== "undefined"
+        ? (window.location.hash.replace("#", "") || "/").split("?")[0]
+        : "/",
   );
   const [showLobbyHint, setShowLobbyHint] = useState(false);
   const initialHintDoneRef = useRef(false);
@@ -270,43 +311,7 @@ export function Layout({ children }: { children: ReactNode }) {
     }
   };
 
-  const navItems = [
-    {
-      path: "/",
-      label: "Home",
-      description: "Download videos, audio & photos",
-      icon: HomeIcon,
-      testId: "nav-home",
-    },
-    {
-      path: "/history",
-      label: "History",
-      description: "Past downloads & re-download",
-      icon: HistoryIcon,
-      testId: "nav-history",
-    },
-    {
-      path: "/taotools",
-      label: "Taotools",
-      description: "Compress, enhance & remove BG",
-      icon: Wand2,
-      testId: "nav-taotools",
-    },
-    {
-      path: "/updates",
-      label: "Updates",
-      description: "New releases & changelog",
-      icon: Sparkles,
-      testId: "nav-updates",
-    },
-    {
-      path: "/suggestions",
-      label: "Suggestions",
-      description: "Send & upvote ideas",
-      icon: Lightbulb,
-      testId: "nav-suggestions",
-    },
-  ] as const;
+  const navItems = USER_NAV_ITEMS;
 
   const settingsNavItem = {
     path: "/settings",
@@ -324,11 +329,20 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell relative min-h-[100dvh] flex flex-col bg-background text-foreground">
-      <div aria-hidden="true" className="liquid-glass-backdrop pointer-events-none" />
+      <div aria-hidden="true" className="liquid-glass-backdrop pointer-events-none">
+        <img
+          src={bannerSrc}
+          alt=""
+          className="liquid-glass-wallpaper"
+        />
+        <span className="liquid-glass-orb liquid-glass-orb--primary" />
+        <span className="liquid-glass-orb liquid-glass-orb--cool" />
+        <span className="liquid-glass-orb liquid-glass-orb--warm" />
+      </div>
 
       {/* ── Hero / Banner ──────────────────────────────── */}
       <div className="relative w-full min-h-[13.75rem]" style={{ overflow: "visible" }}>
-        <div className="absolute inset-0 overflow-hidden">
+        <div className="hero-banner-frame absolute inset-0 overflow-hidden">
           <img src={bannerSrc} alt="banner" className="w-full h-full object-cover object-center" />
           <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
           <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />

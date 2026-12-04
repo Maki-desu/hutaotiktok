@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Archive,
   ArrowUpCircle,
   Bell,
   BellRing,
+  Bug,
   CheckCircle2,
   Clock,
   Database,
@@ -20,6 +21,7 @@ import {
   PauseCircle,
   Pencil,
   PlayCircle,
+  Radio,
   RefreshCw,
   RotateCcw,
   Send,
@@ -33,7 +35,13 @@ import {
   XCircle,
 } from "lucide-react";
 import { apiUrl, saveAdminApiUrl } from "@/lib/api-url";
-import { isDirectApkInstallUrl, resolveReleaseDownloadUrl } from "@/lib/app-updates";
+import {
+  isDirectApkInstallUrl,
+  resolveReleaseDownloadUrl,
+  type AdminUpdateDevice,
+  type AdminUpdateRequest,
+} from "@/lib/app-updates";
+import { isBugReportContent } from "@/pages/suggestions";
 import {
   cancelNativeApkUpload,
   consumePendingAdminUploadResult,
@@ -104,9 +112,11 @@ type AdminRelease = {
   changelog: string;
   downloadUrl: string;
   hasUploadedApk?: boolean;
+  downloadAvailable?: boolean;
   fileSize: number | null;
   sha256: string | null;
   isMandatory: boolean;
+  showOneDayNotice?: boolean;
   minSupportedVersionCode: number | null;
   isActive: boolean;
   downloadCount: number;
@@ -126,8 +136,27 @@ type FleetStats = {
   upToDateCount: number;
   outdatedCount: number;
   totalDownloads: number;
+  updateRequestsPending?: number;
   versionBreakdown: Array<{ versionCode: number; versionName: string; count: number }>;
 };
+
+type UpdateRequestFilter = "pending" | "resolved" | "dismissed" | "all";
+type DeviceStatusFilter = "all" | "outdated" | "up_to_date";
+
+function formatUpdateRequestReason(reason: string): string {
+  switch (reason) {
+    case "download_failed":
+      return "Download Failed";
+    case "download_unavailable":
+      return "APK Unavailable";
+    case "expired":
+      return "Expired (1-Day)";
+    case "manual":
+      return "Manual Request";
+    default:
+      return reason.replaceAll("_", " ");
+  }
+}
 
 type AdminAnnouncement = {
   id: number;
@@ -156,7 +185,7 @@ type AdminCustomPush = {
 const CUSTOM_PUSH_ROUTE_LABELS: Record<CustomPushRoute, string> = {
   "/": "Lobby (Home)",
   "/updates": "App Updates",
-  "/suggestions": "Suggestions Box",
+  "/suggestions": "Bug Report & Suggestions",
   "/history": "Download History",
   "/taotools": "TaoTools Suite",
   "/settings": "Settings",
@@ -305,11 +334,7 @@ function uploadMultipartWithProgress(
 }
 
 export default function AdminPublisher() {
-  const defaultCodeFromBuild = Number.parseInt(
-    import.meta.env.VITE_DEFAULT_RELEASE_VERSION_CODE ?? "37",
-    10,
-  );
-  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.2.21";
+  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.2.42";
   const hasEmbeddedKey = EMBEDDED_ADMIN_KEY.length > 0;
   const nativeUploadAvailable = isNativeAdminUploadAvailable();
 
@@ -331,9 +356,6 @@ export default function AdminPublisher() {
   // Publish form state
   const [mode, setMode] = useState<PublishMode>("update");
   const [versionName, setVersionName] = useState(() => bumpPatch(defaultNameFromBuild));
-  const [versionCode, setVersionCode] = useState(() =>
-    String((Number.isSafeInteger(defaultCodeFromBuild) ? defaultCodeFromBuild : 32) + 1),
-  );
   const [releaseTitle, setReleaseTitle] = useState("");
   const [changelog, setChangelog] = useState("");
   const [apkDeliveryMode, setApkDeliveryMode] = useState<"upload" | "link">("upload");
@@ -349,7 +371,7 @@ export default function AdminPublisher() {
   const [downloadUrl, setDownloadUrl] = useState("");
   const [sha256, setSha256] = useState("");
   const [isMandatory, setIsMandatory] = useState(false);
-  const [minSupportedCode, setMinSupportedCode] = useState("");
+  const [showOneDayNotice, setShowOneDayNotice] = useState(false);
   const [announcementColor, setAnnouncementColor] = useState<"info" | "warning" | "update">("info");
   const [announcementPermanent, setAnnouncementPermanent] = useState(false);
   const [announcementDays, setAnnouncementDays] = useState("7");
@@ -360,7 +382,16 @@ export default function AdminPublisher() {
 
   // Database state
   const [releases, setReleases] = useState<AdminRelease[]>([]);
+  const [devices, setDevices] = useState<AdminUpdateDevice[]>([]);
+  const [deviceFilter, setDeviceFilter] = useState<DeviceStatusFilter>("all");
   const [stats, setStats] = useState<FleetStats | null>(null);
+  const [updateRequests, setUpdateRequests] = useState<AdminUpdateRequest[]>([]);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+  const [requestFilter, setRequestFilter] = useState<UpdateRequestFilter>("pending");
+  const [busyRequestId, setBusyRequestId] = useState<number | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const sseRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [announcements, setAnnouncements] = useState<AdminAnnouncement[]>([]);
   const [customPushes, setCustomPushes] = useState<AdminCustomPush[]>([]);
   const [busyCustomPushId, setBusyCustomPushId] = useState<number | null>(null);
@@ -393,7 +424,7 @@ export default function AdminPublisher() {
   const [editDownloadUrl, setEditDownloadUrl] = useState("");
   const [editSha256, setEditSha256] = useState("");
   const [editMandatory, setEditMandatory] = useState(false);
-  const [editMinSupported, setEditMinSupported] = useState("");
+  const [editShowOneDayNotice, setEditShowOneDayNotice] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminRelease | null>(null);
 
@@ -423,17 +454,20 @@ export default function AdminPublisher() {
     setError("Your admin session expired. Sign in again.");
   }, [hasEmbeddedKey]);
 
-  const loadDatabase = useCallback(async () => {
+  const loadDatabase = useCallback(async (options?: { silent?: boolean }) => {
     if (!isUnlocked) return;
-    setLoadingDb(true);
-    setDbError(null);
+    if (!options?.silent) {
+      setLoadingDb(true);
+      setDbError(null);
+    }
     try {
       const headers = getAdminHeaders(false);
-      const [releasesRes, annRes, sugRes, pushRes] = await Promise.all([
+      const [releasesRes, annRes, sugRes, pushRes, reqRes] = await Promise.all([
         fetch(apiUrl("/api/admin/app-updates"), { headers, cache: "no-store" }),
         fetch(apiUrl("/api/admin/announcements"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl(`/api/admin/suggestions?sort=${suggestionSort}`), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/push-notifications"), { headers, cache: "no-store" }).catch(() => null),
+        fetch(apiUrl("/api/admin/app-update-requests"), { headers, cache: "no-store" }).catch(() => null),
       ]);
 
       if (releasesRes.status === 401) {
@@ -451,18 +485,13 @@ export default function AdminPublisher() {
       }
 
       const loadedReleases = Array.isArray(data.releases) ? (data.releases as AdminRelease[]) : [];
+      const loadedDevices = Array.isArray(data.devices) ? (data.devices as AdminUpdateDevice[]) : [];
+      const loadedStats = isRecord(data.stats) ? (data.stats as unknown as FleetStats) : null;
       setReleases(loadedReleases);
-      setStats(isRecord(data.stats) ? (data.stats as unknown as FleetStats) : null);
+      setDevices(loadedDevices);
+      setStats(loadedStats);
+      setLastSyncedAt(new Date().toISOString());
 
-      const highestDbCode = loadedReleases.reduce((max, item) => Math.max(max, item.versionCode), 0);
-      const baseCode = Math.max(highestDbCode, Number.isSafeInteger(defaultCodeFromBuild) ? defaultCodeFromBuild : 33);
-      setVersionCode((current) => {
-        const currentNum = Number.parseInt(current, 10);
-        if (!Number.isSafeInteger(currentNum) || currentNum <= highestDbCode) {
-          return String(baseCode + 1);
-        }
-        return current;
-      });
       if (loadedReleases.length > 0) {
         setVersionName((current) => current || bumpPatch(loadedReleases[0].versionName));
       }
@@ -499,18 +528,113 @@ export default function AdminPublisher() {
           setCustomPushes(pushData.notifications as AdminCustomPush[]);
         }
       }
+
+      if (reqRes && reqRes.ok) {
+        const reqData = await readApiResponse(reqRes);
+        const loadedReqs = Array.isArray(reqData.requests)
+          ? (reqData.requests as AdminUpdateRequest[])
+          : [];
+        setUpdateRequests(loadedReqs);
+        const pendingFromPayload =
+          typeof reqData.pendingCount === "number"
+            ? reqData.pendingCount
+            : loadedReqs.filter((item) => item.status === "pending").length;
+        setPendingRequestsCount(pendingFromPayload);
+      } else if (typeof loadedStats?.updateRequestsPending === "number") {
+        setPendingRequestsCount(loadedStats.updateRequestsPending);
+      }
     } catch (cause) {
-      setDbError(cause instanceof Error ? cause.message : "Could not load the app database.");
+      if (!options?.silent) {
+        setDbError(cause instanceof Error ? cause.message : "Could not load the app database.");
+      }
     } finally {
-      setLoadingDb(false);
+      if (!options?.silent) {
+        setLoadingDb(false);
+      }
     }
-  }, [isUnlocked, getAdminHeaders, defaultCodeFromBuild, handleUnauthorized, suggestionSort]);
+  }, [isUnlocked, getAdminHeaders, handleUnauthorized, suggestionSort]);
 
   useEffect(() => {
     if (isUnlocked) {
       void loadDatabase();
     }
   }, [isUnlocked, loadDatabase]);
+
+  // Real-time SSE subscription + visibility/interval safety sync for Users & Update Requests
+  useEffect(() => {
+    if (!isUnlocked) {
+      setLiveConnected(false);
+      return;
+    }
+
+    const scheduleSilentRefresh = () => {
+      if (sseRefreshTimerRef.current) {
+        clearTimeout(sseRefreshTimerRef.current);
+      }
+      sseRefreshTimerRef.current = setTimeout(() => {
+        sseRefreshTimerRef.current = null;
+        void loadDatabase({ silent: true });
+      }, 220);
+    };
+
+    let eventSource: EventSource | null = null;
+    if (typeof EventSource !== "undefined") {
+      try {
+        const authParam = hasEmbeddedKey
+          ? `adminKey=${encodeURIComponent(EMBEDDED_ADMIN_KEY)}`
+          : `token=${encodeURIComponent(token)}`;
+        const streamUrl = `${apiUrl("/api/admin/app-updates/stream")}?${authParam}`;
+        eventSource = new EventSource(streamUrl);
+        eventSource.onopen = () => {
+          setLiveConnected(true);
+        };
+        eventSource.addEventListener("fleet_update", (event) => {
+          setLiveConnected(true);
+          try {
+            const parsed = JSON.parse((event as MessageEvent).data) as { type?: string };
+            if (parsed?.type === "connected") return;
+          } catch {
+            /* trigger refresh below */
+          }
+          scheduleSilentRefresh();
+        });
+        eventSource.onerror = () => {
+          setLiveConnected(false);
+        };
+      } catch {
+        setLiveConnected(false);
+      }
+    }
+
+    const onVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void loadDatabase({ silent: true });
+      }
+    };
+
+    const pollInterval = window.setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void loadDatabase({ silent: true });
+      }
+    }, 15_000);
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+
+    return () => {
+      if (sseRefreshTimerRef.current) {
+        clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
+      if (eventSource) {
+        eventSource.close();
+      }
+      window.clearInterval(pollInterval);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      setLiveConnected(false);
+    };
+  }, [isUnlocked, hasEmbeddedKey, token, serverUrl, loadDatabase]);
 
   useEffect(() => {
     if (!nativeUploadAvailable) return;
@@ -531,7 +655,7 @@ export default function AdminPublisher() {
               ? " (APK uploaded & hosted directly on your API server)"
               : "";
         setResult({
-          message: `Background upload finished! Published v${publishedRelease.versionName} (Build ${publishedRelease.versionCode})${hostNote}.`,
+          message: `Background upload finished! Published v${publishedRelease.versionName}${hostNote}.`,
           push: isRecord(pending.data.push)
             ? (pending.data.push as unknown as PushStatus)
             : undefined,
@@ -560,6 +684,9 @@ export default function AdminPublisher() {
         }
         setNativePickedApk(picked);
         setApkFile(null);
+        if (picked.versionName) {
+          setVersionName(picked.versionName);
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not select APK file.");
@@ -688,14 +815,6 @@ export default function AdminPublisher() {
       const isUpdate = mode === "update";
       const content = changelog.trim();
       const link = downloadUrl.trim();
-      const parsedCode = Number.parseInt(versionCode, 10);
-      const parsedMinCode = minSupportedCode.trim()
-        ? Number.parseInt(minSupportedCode.trim(), 10)
-        : null;
-
-      if (isUpdate && (!Number.isSafeInteger(parsedCode) || parsedCode < 1)) {
-        throw new Error("Enter a valid numeric Android version code.");
-      }
 
       const hasSelectedApk = Boolean(nativePickedApk || apkFile);
       if (isUpdate && !hasSelectedApk && link.length === 0) {
@@ -707,15 +826,12 @@ export default function AdminPublisher() {
 
       if (isUpdate && nativePickedApk && nativeUploadAvailable) {
         const fields: Record<string, string> = {
-          versionCode: String(parsedCode),
           versionName: versionName.trim(),
           title: releaseTitle.trim(),
           changelog: content,
           isMandatory: String(isMandatory),
+          showOneDayNotice: String(showOneDayNotice),
         };
-        if (parsedMinCode !== null) {
-          fields.minSupportedVersionCode = String(parsedMinCode);
-        }
         if (sha256.trim()) {
           fields.sha256 = sha256.trim();
         }
@@ -757,14 +873,11 @@ export default function AdminPublisher() {
       } else if (isUpdate && apkFile) {
         const formData = new FormData();
         formData.append("apk", apkFile, apkFile.name || `hutaotik-${versionName.trim() || "update"}.apk`);
-        formData.append("versionCode", String(parsedCode));
         formData.append("versionName", versionName.trim());
         formData.append("title", releaseTitle.trim());
         formData.append("changelog", content);
         formData.append("isMandatory", String(isMandatory));
-        if (parsedMinCode !== null) {
-          formData.append("minSupportedVersionCode", String(parsedMinCode));
-        }
+        formData.append("showOneDayNotice", String(showOneDayNotice));
         if (sha256.trim()) {
           formData.append("sha256", sha256.trim());
         }
@@ -797,13 +910,12 @@ export default function AdminPublisher() {
             body: JSON.stringify(
               isUpdate
                 ? {
-                    versionCode: parsedCode,
                     versionName: versionName.trim(),
                     title: releaseTitle.trim(),
                     changelog: content,
                     downloadUrl: link,
                     isMandatory,
-                    minSupportedVersionCode: parsedMinCode,
+                    showOneDayNotice,
                     sha256: sha256.trim() || null,
                   }
                 : {
@@ -842,13 +954,12 @@ export default function AdminPublisher() {
               ? " (APK uploaded & hosted directly on your API server)"
               : "";
         setResult({
-          message: `Published v${publishedRelease.versionName} (Build ${publishedRelease.versionCode})${hostNote}!`,
+          message: `Published v${publishedRelease.versionName}${hostNote}!`,
           push,
           warning: typeof data.warning === "string" ? data.warning : undefined,
           downloadUrl: publishedRelease.downloadUrl,
           versionName: publishedRelease.versionName,
         });
-        setVersionCode(String(publishedRelease.versionCode + 1));
         setVersionName(bumpPatch(publishedRelease.versionName));
         setReleaseTitle("");
         setChangelog("");
@@ -856,7 +967,7 @@ export default function AdminPublisher() {
         setDownloadUrl("");
         setSha256("");
         setIsMandatory(false);
-        setMinSupportedCode("");
+        setShowOneDayNotice(false);
       } else {
         const annPush = isRecord(data.push) ? (data.push as unknown as PushStatus) : undefined;
         setResult({
@@ -911,9 +1022,7 @@ export default function AdminPublisher() {
     setEditDownloadUrl(release.hasUploadedApk ? "" : release.downloadUrl);
     setEditSha256(release.sha256 || "");
     setEditMandatory(release.isMandatory);
-    setEditMinSupported(
-      release.minSupportedVersionCode != null ? String(release.minSupportedVersionCode) : "",
-    );
+    setEditShowOneDayNotice(release.showOneDayNotice === true);
   };
 
   const saveEditRelease = async (event: FormEvent<HTMLFormElement>) => {
@@ -928,9 +1037,7 @@ export default function AdminPublisher() {
         changelog: editChangelog.trim(),
         sha256: editSha256.trim() || null,
         isMandatory: editMandatory,
-        minSupportedVersionCode: editMinSupported.trim()
-          ? Number.parseInt(editMinSupported.trim(), 10)
-          : null,
+        showOneDayNotice: editShowOneDayNotice,
       };
       if (editDownloadUrl.trim().length > 0 || !editingRelease.hasUploadedApk) {
         payload.downloadUrl = editDownloadUrl.trim();
@@ -1142,12 +1249,84 @@ export default function AdminPublisher() {
     setResult(null);
   };
 
+  const updateRequestStatus = async (
+    reqItem: AdminUpdateRequest,
+    status: "pending" | "resolved" | "dismissed",
+  ) => {
+    setBusyRequestId(reqItem.id);
+    setDbError(null);
+    try {
+      const response = await fetch(apiUrl(`/api/admin/app-update-requests/${reqItem.id}`), {
+        method: "PATCH",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify({ status }),
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string" ? data.error : "Could not update request status.",
+        );
+      }
+      await loadDatabase({ silent: true });
+    } catch (cause) {
+      setDbError(cause instanceof Error ? cause.message : "Could not update request status.");
+    } finally {
+      setBusyRequestId(null);
+    }
+  };
+
+  const deleteUpdateRequest = async (id: number) => {
+    setBusyRequestId(id);
+    setDbError(null);
+    try {
+      const response = await fetch(apiUrl(`/api/admin/app-update-requests/${id}`), {
+        method: "DELETE",
+        headers: getAdminHeaders(false),
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string" ? data.error : "Could not delete update request.",
+        );
+      }
+      await loadDatabase({ silent: true });
+    } catch (cause) {
+      setDbError(cause instanceof Error ? cause.message : "Could not delete update request.");
+    } finally {
+      setBusyRequestId(null);
+    }
+  };
+
+  const respondWithNewUpdate = (reqItem: AdminUpdateRequest) => {
+    setMode("update");
+    setActiveTab("publish");
+    if (reqItem.targetVersionName) {
+      setVersionName(bumpPatch(reqItem.targetVersionName));
+    }
+    setError(null);
+    setResult(null);
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  };
+
   const signOut = () => {
     localStorage.removeItem("hutaotik_release_admin_token");
     setToken("");
     setResult(null);
     setReleases([]);
+    setDevices([]);
     setStats(null);
+    setUpdateRequests([]);
+    setPendingRequestsCount(0);
+    setLiveConnected(false);
+    setLastSyncedAt(null);
     setAnnouncements([]);
     setCustomPushes([]);
   };
@@ -1279,7 +1458,7 @@ export default function AdminPublisher() {
                     {stats.latestActiveVersionName ? `v${stats.latestActiveVersionName}` : "None"}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
-                    {stats.latestActiveVersionCode ? `Build ${stats.latestActiveVersionCode}` : "No active build"}
+                    {stats.latestActiveVersionName ? "Live for all users" : "No active release"}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-border bg-card p-3">
@@ -1290,7 +1469,9 @@ export default function AdminPublisher() {
                     {stats.totalDevices}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
-                    {stats.outdatedCount} need update
+                    {stats.outdatedCount === 0
+                      ? "All up to date"
+                      : `${stats.outdatedCount} need update`}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-border bg-card p-3">
@@ -1301,7 +1482,9 @@ export default function AdminPublisher() {
                     {stats.totalDownloads}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
-                    {releases.length} releases in DB
+                    {pendingRequestsCount > 0
+                      ? `${pendingRequestsCount} update request${pendingRequestsCount === 1 ? "" : "s"}`
+                      : `${releases.length} releases in DB`}
                   </p>
                 </div>
               </div>
@@ -1356,8 +1539,8 @@ export default function AdminPublisher() {
                   <span className="truncate">DB ({releases.length})</span>
                 </TabsTrigger>
                 <TabsTrigger value="suggestions" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
-                  <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Box</span>
+                  <Bug className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Bug Report &amp; Suggestions</span>
                   {suggestionCounts.reviewing > 0 && (
                     <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-400">
                       {suggestionCounts.reviewing}
@@ -1367,6 +1550,11 @@ export default function AdminPublisher() {
                 <TabsTrigger value="fleet" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
                   <Users className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Users</span>
+                  {pendingRequestsCount > 0 && (
+                    <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] text-rose-400">
+                      {pendingRequestsCount}
+                    </span>
+                  )}
                 </TabsTrigger>
               </TabsList>
 
@@ -1376,7 +1564,7 @@ export default function AdminPublisher() {
                   <CardHeader className="pb-3">
                     <CardTitle className="text-base">Push New Release or Broadcast</CardTitle>
                     <CardDescription className="text-xs">
-                      Publishing an App Update immediately updates the database so every user on an older build receives the update prompt.
+                      Publishing an App Update immediately updates the database so every user on an older version receives the update prompt.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -1428,39 +1616,19 @@ export default function AdminPublisher() {
 
                       {mode === "update" && (
                         <>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="space-y-1.5">
-                              <Label htmlFor="release-version-name" className="text-xs">
-                                Version Name
-                              </Label>
-                              <Input
-                                id="release-version-name"
-                                value={versionName}
-                                onChange={(e) => setVersionName(e.target.value)}
-                                placeholder="1.2.15"
-                                maxLength={32}
-                                required
-                              />
-                            </div>
-                            <div className="space-y-1.5">
-                              <Label htmlFor="release-version-code" className="text-xs">
-                                Build / Version Code
-                              </Label>
-                              <Input
-                                id="release-version-code"
-                                type="number"
-                                min={1}
-                                step={1}
-                                value={versionCode}
-                                onChange={(e) => setVersionCode(e.target.value)}
-                                placeholder="31"
-                                required
-                              />
-                            </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="release-version-name" className="text-xs">
+                              Version Name
+                            </Label>
+                            <Input
+                              id="release-version-name"
+                              value={versionName}
+                              onChange={(e) => setVersionName(e.target.value)}
+                              placeholder="1.2.38"
+                              maxLength={32}
+                              required
+                            />
                           </div>
-                          <p className="-mt-2 text-[11px] text-muted-foreground">
-                            Match the exact <code className="font-mono text-primary">versionCode</code> inside your built <code className="font-mono">hutaotik.apk</code> so users who update won&apos;t get prompted again.
-                          </p>
 
                           <div className="space-y-1.5">
                             <Label htmlFor="release-title" className="text-xs">
@@ -1542,7 +1710,7 @@ export default function AdminPublisher() {
                                 <SelectContent>
                                   <SelectItem value="/">Lobby (Home)</SelectItem>
                                   <SelectItem value="/updates">App Updates</SelectItem>
-                                  <SelectItem value="/suggestions">Suggestions Box</SelectItem>
+                                  <SelectItem value="/suggestions">Bug Report &amp; Suggestions</SelectItem>
                                   <SelectItem value="/history">Download History</SelectItem>
                                   <SelectItem value="/taotools">TaoTools Suite</SelectItem>
                                   <SelectItem value="/settings">Settings</SelectItem>
@@ -1834,34 +2002,35 @@ export default function AdminPublisher() {
                             />
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            <div className="space-y-1">
-                              <Label htmlFor="min-supported-code" className="text-[11px] text-muted-foreground">
-                                Force below build # (optional)
-                              </Label>
-                              <Input
-                                id="min-supported-code"
-                                type="number"
-                                min={1}
-                                value={minSupportedCode}
-                                onChange={(e) => setMinSupportedCode(e.target.value)}
-                                placeholder="e.g. 28"
-                                className="h-9 text-xs"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label htmlFor="release-sha256" className="text-[11px] text-muted-foreground">
-                                APK SHA-256 (optional)
-                              </Label>
-                              <Input
-                                id="release-sha256"
-                                value={sha256}
-                                onChange={(e) => setSha256(e.target.value)}
-                                placeholder={selectedApkSummary ? "Auto-calculated from uploaded APK" : "64-char hex checksum"}
-                                maxLength={64}
-                                className="h-9 font-mono text-xs"
-                              />
-                            </div>
+                          <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
+                            <label htmlFor="one-day-notice-switch" className="cursor-pointer">
+                              <span className="block text-xs font-semibold text-foreground">
+                                1-Day Update Notice
+                              </span>
+                              <span className="block text-[11px] text-muted-foreground">
+                                Show &ldquo;This update will only last 1 day&rdquo; countdown banner to users (off by default).
+                              </span>
+                            </label>
+                            <Switch
+                              id="one-day-notice-switch"
+                              data-testid="one-day-notice-switch"
+                              checked={showOneDayNotice}
+                              onCheckedChange={setShowOneDayNotice}
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <Label htmlFor="release-sha256" className="text-[11px] text-muted-foreground">
+                              APK SHA-256 (optional)
+                            </Label>
+                            <Input
+                              id="release-sha256"
+                              value={sha256}
+                              onChange={(e) => setSha256(e.target.value)}
+                              placeholder={selectedApkSummary ? "Auto-calculated from uploaded APK" : "64-char hex checksum"}
+                              maxLength={64}
+                              className="h-9 font-mono text-xs"
+                            />
                           </div>
                         </div>
                       ) : mode === "announcement" ? (
@@ -2101,9 +2270,11 @@ export default function AdminPublisher() {
                     <CardContent>
                       <div className="rounded-xl border border-primary/25 bg-background p-4 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-bold">
-                            HutaoTik {versionName || "1.2.15"} is available
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-bold">
+                              HutaoTik {versionName || "1.2.38"} is available
+                            </p>
+                          </div>
                           {isMandatory && (
                             <Badge variant="destructive" className="text-[10px]">
                               Required
@@ -2116,6 +2287,12 @@ export default function AdminPublisher() {
                         <p className="whitespace-pre-wrap text-xs text-muted-foreground">
                           {changelog.trim() || "Install the latest version to get the newest improvements."}
                         </p>
+                        {showOneDayNotice && (
+                          <div className="flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] text-cyan-200">
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>This update will only last 1 day — 24h 0m remaining</span>
+                          </div>
+                        )}
                         <div className="flex gap-2 pt-1">
                           {!isMandatory && (
                             <div className="flex-1 rounded-lg border border-border py-1.5 text-center text-xs text-muted-foreground">
@@ -2170,12 +2347,14 @@ export default function AdminPublisher() {
                                 <span className="font-mono text-sm font-extrabold text-foreground">
                                   v{rel.versionName}
                                 </span>
-                                <Badge variant="outline" className="font-mono text-[10px]">
-                                  Build {rel.versionCode}
-                                </Badge>
                                 {isLatestLive && (
                                   <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 text-[10px]">
                                     Live
+                                  </Badge>
+                                )}
+                                {rel.downloadAvailable === false && (
+                                  <Badge className="border border-amber-500/40 bg-amber-500/15 text-amber-300 text-[10px]">
+                                    APK Unavailable
                                   </Badge>
                                 )}
                                 {!rel.isActive && (
@@ -2191,6 +2370,11 @@ export default function AdminPublisher() {
                                 {rel.isMandatory && (
                                   <Badge variant="destructive" className="text-[10px]">
                                     Mandatory
+                                  </Badge>
+                                )}
+                                {rel.showOneDayNotice && (
+                                  <Badge className="border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 text-[10px]">
+                                    1-Day Notice
                                   </Badge>
                                 )}
                               </div>
@@ -2315,16 +2499,233 @@ export default function AdminPublisher() {
                 )}
               </TabsContent>
 
-              {/* ── TAB 3: USERS & FLEET ANALYTICS + BROADCASTS ──── */}
+              {/* ── TAB 3: USERS & FLEET ANALYTICS + UPDATE REQUESTS ──── */}
               <TabsContent value="fleet" className="mt-4 space-y-4">
+                {/* User Update Requests Card */}
+                <Card data-testid="admin-update-requests-card" className="rounded-2xl border-border bg-card">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <ArrowUpCircle className="h-4 w-4 text-primary" />
+                        Update Requests
+                        {pendingRequestsCount > 0 && (
+                          <Badge className="border border-rose-500/40 bg-rose-500/15 font-mono text-[10px] text-rose-300">
+                            {pendingRequestsCount} pending
+                          </Badge>
+                        )}
+                      </CardTitle>
+                    </div>
+                    <CardDescription className="text-xs">
+                      Sent by HutaoTik users when an expired or unavailable update fails to download.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          {
+                            key: "pending",
+                            label: "Pending",
+                            count: updateRequests.filter((r) => r.status === "pending").length,
+                          },
+                          {
+                            key: "resolved",
+                            label: "Resolved",
+                            count: updateRequests.filter((r) => r.status === "resolved").length,
+                          },
+                          {
+                            key: "dismissed",
+                            label: "Dismissed",
+                            count: updateRequests.filter((r) => r.status === "dismissed").length,
+                          },
+                          { key: "all", label: "All", count: updateRequests.length },
+                        ] as const
+                      ).map((tab) => {
+                        const isActive = requestFilter === tab.key;
+                        return (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setRequestFilter(tab.key)}
+                            className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition-colors ${
+                              isActive
+                                ? "border-primary bg-primary/15 text-primary"
+                                : "border-border bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                            }`}
+                          >
+                            <span className="text-[11px] font-bold">{tab.label}</span>
+                            <span className="font-mono text-xs font-extrabold">{tab.count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(() => {
+                      const visibleRequests =
+                        requestFilter === "all"
+                          ? updateRequests
+                          : updateRequests.filter((r) => r.status === requestFilter);
+                      if (visibleRequests.length === 0) {
+                        return (
+                          <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                            {requestFilter === "pending"
+                              ? "No pending update requests right now."
+                              : "No update requests in this category."}
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="space-y-2.5">
+                          {visibleRequests.map((reqItem) => {
+                            const isReqBusy = busyRequestId === reqItem.id;
+                            return (
+                              <div
+                                key={reqItem.id}
+                                className="space-y-2.5 rounded-xl border border-border bg-background/60 p-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p className="truncate text-xs font-bold text-foreground">
+                                      {reqItem.deviceModel || "Android Device"}
+                                      {reqItem.androidVersion ? ` · Android ${reqItem.androidVersion}` : ""}
+                                    </p>
+                                    <p className="text-[11px] text-muted-foreground">
+                                      On{" "}
+                                      <span className="font-mono font-semibold text-foreground">
+                                        {reqItem.currentVersionName ? `v${reqItem.currentVersionName}` : "unknown"}
+                                      </span>
+                                      {reqItem.targetVersionName || reqItem.targetVersionCode
+                                        ? ` → requested ${reqItem.targetVersionName ? `v${reqItem.targetVersionName}` : "latest update"}`
+                                        : ""}
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground">
+                                      {formatRelativeTime(reqItem.createdAt)}
+                                      {reqItem.installId ? ` · ID ${reqItem.installId.slice(0, 12)}` : ""}
+                                    </p>
+                                  </div>
+                                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                                    <Badge
+                                      variant="outline"
+                                      className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-300"
+                                    >
+                                      {formatUpdateRequestReason(reqItem.reason)}
+                                    </Badge>
+                                    {reqItem.status === "resolved" ? (
+                                      <Badge className="border border-emerald-500/35 bg-emerald-500/15 text-[10px] text-emerald-400">
+                                        Resolved
+                                      </Badge>
+                                    ) : reqItem.status === "dismissed" ? (
+                                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                                        Dismissed
+                                      </Badge>
+                                    ) : (
+                                      <Badge className="border border-rose-500/35 bg-rose-500/15 text-[10px] text-rose-300">
+                                        Pending
+                                      </Badge>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {reqItem.errorMessage && (
+                                  <p className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+                                    {reqItem.errorMessage}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isReqBusy}
+                                    onClick={() => respondWithNewUpdate(reqItem)}
+                                    className="h-7 gap-1 rounded-lg border-primary/40 bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary/20"
+                                  >
+                                    <Upload className="h-3 w-3" />
+                                    Publish Update
+                                  </Button>
+                                  {reqItem.status !== "resolved" && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={isReqBusy}
+                                      onClick={() => void updateRequestStatus(reqItem, "resolved")}
+                                      className="h-7 gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Resolve
+                                    </Button>
+                                  )}
+                                  {reqItem.status !== "dismissed" && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={isReqBusy}
+                                      onClick={() => void updateRequestStatus(reqItem, "dismissed")}
+                                      className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
+                                    >
+                                      <XCircle className="h-3 w-3" />
+                                      Dismiss
+                                    </Button>
+                                  )}
+                                  {reqItem.status !== "pending" && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={isReqBusy}
+                                      onClick={() => void updateRequestStatus(reqItem, "pending")}
+                                      className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
+                                    >
+                                      <RotateCcw className="h-3 w-3" />
+                                      Reopen
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    disabled={isReqBusy}
+                                    onClick={() => void deleteUpdateRequest(reqItem.id)}
+                                    title="Delete update request"
+                                    className="ml-auto h-7 w-7 text-destructive hover:bg-destructive/15"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </CardContent>
+                </Card>
+
                 <Card className="rounded-2xl border-border bg-card">
                   <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      <Users className="h-4 w-4 text-primary" />
-                      User Fleet Overview
-                    </CardTitle>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <Users className="h-4 w-4 text-primary" />
+                        User Fleet Overview
+                      </CardTitle>
+                      <Badge
+                        variant="outline"
+                        data-testid="fleet-live-indicator"
+                        className={`gap-1 text-[10px] font-bold ${
+                          liveConnected
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                            : "border-border bg-background/60 text-muted-foreground"
+                        }`}
+                      >
+                        <Radio className={`h-3 w-3 ${liveConnected ? "animate-pulse" : ""}`} />
+                        {liveConnected ? "Live Real-Time" : "Auto-Sync (15s)"}
+                      </Badge>
+                    </div>
                     <CardDescription className="text-xs">
-                      Devices check in anonymously when users open HutaoTik, showing who is up to date.
+                      Active Android APK users (last 30 days) matched by app version and APK SHA-256 checksum. Web visitors are excluded.
+                      {lastSyncedAt ? ` · Synced ${formatRelativeTime(lastSyncedAt)}` : ""}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -2355,6 +2756,13 @@ export default function AdminPublisher() {
                           </div>
                         </div>
 
+                        {stats.totalDevices > 0 && stats.outdatedCount === 0 && (
+                          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-400">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            <span>All active Android users are up to date (0 outdated).</span>
+                          </div>
+                        )}
+
                         <div className="space-y-2">
                           <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                             Installed Versions
@@ -2380,10 +2788,7 @@ export default function AdminPublisher() {
                                   >
                                     <div className="flex items-center justify-between text-xs">
                                       <span className="font-mono font-bold">
-                                        v{row.versionName}{" "}
-                                        <span className="font-normal text-muted-foreground">
-                                          (Build {row.versionCode})
-                                        </span>
+                                        v{row.versionName}
                                       </span>
                                       <span className="font-mono font-semibold text-muted-foreground">
                                         {row.count} ({pct}%)
@@ -2400,6 +2805,85 @@ export default function AdminPublisher() {
                               })}
                             </div>
                           )}
+                        </div>
+
+                        {/* Individual Active Android Devices List */}
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Active Users ({devices.length})
+                            </p>
+                            <div className="inline-flex rounded-xl border border-border bg-background/60 p-0.5">
+                              {(
+                                [
+                                  { key: "all", label: `All (${devices.length})` },
+                                  { key: "up_to_date", label: `Up to Date (${stats.upToDateCount})` },
+                                  { key: "outdated", label: `Outdated (${stats.outdatedCount})` },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setDeviceFilter(opt.key)}
+                                  className={`rounded-lg px-2 py-1 text-[10px] font-bold transition-colors ${
+                                    deviceFilter === opt.key
+                                      ? "bg-primary text-primary-foreground shadow-sm"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {(() => {
+                            const visibleDevices =
+                              deviceFilter === "all"
+                                ? devices
+                                : devices.filter((d) => d.status === deviceFilter);
+                            if (visibleDevices.length === 0) {
+                              return (
+                                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                                  {deviceFilter === "outdated"
+                                    ? "Zero outdated users — everyone is running the latest version."
+                                    : "No active Android devices in this view."}
+                                </p>
+                              );
+                            }
+                            return (
+                              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                                {visibleDevices.map((device) => (
+                                  <div
+                                    key={device.installId}
+                                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2.5 text-xs"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="truncate font-semibold text-foreground">
+                                        {device.deviceModel || "Android Device"}
+                                        {device.androidVersion ? ` · Android ${device.androidVersion}` : ""}
+                                      </p>
+                                      <p className="text-[11px] text-muted-foreground">
+                                        <span className="font-mono text-foreground">
+                                          v{device.versionName}
+                                        </span>{" "}
+                                        · Seen {formatRelativeTime(device.lastSeenAt)}
+                                      </p>
+                                    </div>
+                                    <Badge
+                                      className={`shrink-0 text-[10px] font-bold ${
+                                        device.status === "up_to_date"
+                                          ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
+                                          : "border border-amber-500/35 bg-amber-500/15 text-amber-300"
+                                      }`}
+                                    >
+                                      {device.status === "up_to_date" ? "Up to Date" : "Outdated"}
+                                    </Badge>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 p-3 text-xs">
@@ -2484,16 +2968,16 @@ export default function AdminPublisher() {
                 </Card>
               </TabsContent>
 
-              {/* ── TAB 4: SUGGESTION BOX ────────────────────────────── */}
+              {/* ── TAB 4: BUG REPORT & SUGGESTIONS ──────────────────── */}
               <TabsContent value="suggestions" className="mt-4 space-y-4">
                 <Card className="rounded-2xl border-border bg-card">
                   <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2 text-base">
+                    <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                       <Lightbulb className="h-4 w-4 text-primary" />
-                      Suggestion Box
+                      <span>Bug Report &amp; Suggestions</span>
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Review feature ideas sent from HutaoTik. Approve or reject them below — unnoticed suggestions automatically move to the Archive after 3 days.
+                      Review bug reports and feature ideas sent from HutaoTik. Approve or reject them below — unnoticed items automatically move to the Archive after 3 days.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -2594,16 +3078,29 @@ export default function AdminPublisher() {
                                 ? noteDrafts[item.id]
                                 : item.adminNote ?? "";
 
+                            const isBug = isBugReportContent(item.content);
                             return (
                               <div
                                 key={item.id}
-                                className="space-y-3 rounded-xl border border-border bg-background/60 p-3.5"
+                                className={`space-y-3 rounded-xl border p-3.5 ${
+                                  isBug
+                                    ? "border-rose-500/35 bg-rose-500/5"
+                                    : "border-border bg-background/60"
+                                }`}
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <p className="truncate text-xs font-bold text-foreground">
-                                      {item.authorName}
-                                    </p>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <p className="truncate text-xs font-bold text-foreground">
+                                        {item.authorName}
+                                      </p>
+                                      {isBug && (
+                                        <Badge className="gap-1 border border-rose-500/40 bg-rose-500/15 text-[10px] font-bold text-rose-400">
+                                          <Bug className="h-2.5 w-2.5" />
+                                          Bug
+                                        </Badge>
+                                      )}
+                                    </div>
                                     <p className="text-[11px] text-muted-foreground">
                                       {formatRelativeTime(item.createdAt)}
                                       {countdown ? ` • ${countdown}` : ""}
@@ -2753,34 +3250,21 @@ export default function AdminPublisher() {
         <DialogContent className="max-w-md rounded-2xl border-border bg-card">
           <DialogHeader>
             <DialogTitle>
-              Edit Release {editingRelease ? `(Build ${editingRelease.versionCode})` : ""}
+              Edit Release {editingRelease ? `v${editingRelease.versionName}` : ""}
             </DialogTitle>
             <DialogDescription>
               Update the release title, download link, changelog, or mandatory requirement.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={saveEditRelease} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <Label htmlFor="edit-ver-name" className="text-xs">Version Name</Label>
-                <Input
-                  id="edit-ver-name"
-                  value={editVersionName}
-                  onChange={(e) => setEditVersionName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="edit-min-code" className="text-xs">Force below build #</Label>
-                <Input
-                  id="edit-min-code"
-                  type="number"
-                  min={1}
-                  value={editMinSupported}
-                  onChange={(e) => setEditMinSupported(e.target.value)}
-                  placeholder="Optional"
-                />
-              </div>
+            <div className="space-y-1">
+              <Label htmlFor="edit-ver-name" className="text-xs">Version Name</Label>
+              <Input
+                id="edit-ver-name"
+                value={editVersionName}
+                onChange={(e) => setEditVersionName(e.target.value)}
+                required
+              />
             </div>
             <div className="space-y-1">
               <Label htmlFor="edit-title" className="text-xs">Headline</Label>
@@ -2836,6 +3320,14 @@ export default function AdminPublisher() {
                 id="edit-mandatory"
                 checked={editMandatory}
                 onCheckedChange={setEditMandatory}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3 py-2.5">
+              <Label htmlFor="edit-one-day-notice" className="text-xs">1-Day Update Notice</Label>
+              <Switch
+                id="edit-one-day-notice"
+                checked={editShowOneDayNotice}
+                onCheckedChange={setEditShowOneDayNotice}
               />
             </div>
             <DialogFooter className="gap-2 pt-2">
@@ -2896,7 +3388,7 @@ export default function AdminPublisher() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete v{deleteTarget?.versionName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes Build {deleteTarget?.versionCode} from the App Update Database. If you only want to stop users from updating to it, use Pause instead.
+              This permanently removes v{deleteTarget?.versionName} from the App Update Database. If you only want to stop users from updating to it, use Pause instead.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

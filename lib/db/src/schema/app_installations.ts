@@ -7,8 +7,11 @@ export const appInstallationsTable = pgTable("app_installations", {
   platform: text("platform").notNull().default("android"),
   deviceModel: text("device_model"),
   androidVersion: text("android_version"),
+  apkSha256: text("apk_sha256"),
+  recognizedVersionCode: integer("recognized_version_code"),
   lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
 export type AppInstallation = typeof appInstallationsTable.$inferSelect;
+export type InsertAppInstallation = typeof appInstallationsTable.$inferInsert;

@@ -3,6 +3,8 @@ export const SCREEN_TRANSITIONS = [
   "slide",
   "zoom",
   "bounce",
+  "liquid-rise",
+  "swoosh",
   "elastic",
   "flip",
   "blur",
@@ -10,6 +12,36 @@ export const SCREEN_TRANSITIONS = [
 ] as const;
 
 export type ScreenTransition = (typeof SCREEN_TRANSITIONS)[number];
+
+export interface ScreenTransitionMeta {
+  id: ScreenTransition;
+  label: string;
+  shortLabel: string;
+}
+
+export const SCREEN_TRANSITION_OPTIONS: readonly ScreenTransitionMeta[] = [
+  { id: "bounce", label: "Bounce — Playful spring-in", shortLabel: "Bounce" },
+  { id: "liquid-rise", label: "Liquid Rise — Silky upward sheet", shortLabel: "Liquid Rise" },
+  { id: "swoosh", label: "Swoosh — Dynamic depth glide", shortLabel: "Swoosh" },
+  { id: "slide", label: "Slide — Glide from the side", shortLabel: "Slide" },
+  { id: "zoom", label: "Zoom — Smooth scale-in", shortLabel: "Zoom" },
+  { id: "elastic", label: "Elastic — Overshoot & settle", shortLabel: "Elastic" },
+  { id: "flip", label: "Flip — 3D card turn", shortLabel: "3D Flip" },
+  { id: "blur", label: "Blur — Focus into view", shortLabel: "Blur" },
+  { id: "fade", label: "Fade — Soft dissolve", shortLabel: "Fade" },
+  { id: "none", label: "None — Instant switch", shortLabel: "Instant" },
+] as const;
+
+export function getScreenTransitionMeta(transition: ScreenTransition): ScreenTransitionMeta {
+  return (
+    SCREEN_TRANSITION_OPTIONS.find((item) => item.id === transition) ??
+    SCREEN_TRANSITION_OPTIONS[0]
+  );
+}
+
+export function isScreenTransition(value: unknown): value is ScreenTransition {
+  return typeof value === "string" && (SCREEN_TRANSITIONS as readonly string[]).includes(value);
+}
 
 const STORAGE_KEY = "hutaotik-screen-transition";
 const BOUNCY_DEFAULT_MIGRATION_KEY = "hutaotik-bouncy-screen-v1";

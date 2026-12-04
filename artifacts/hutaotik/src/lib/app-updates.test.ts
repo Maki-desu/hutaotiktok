@@ -1,20 +1,32 @@
+import { Capacitor } from "@capacitor/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ONE_DAY_MS,
+  canRequestNewUpdate,
+  getReleaseExpirationStatus,
   isAvailableRelease,
   isDirectApkInstallUrl,
   isReleaseAlreadyInstalled,
+  isReleaseInstalledOnDevice,
   isUpdateNewer,
+  normalizeAvailableRelease,
   registerAppUpdateProgressListener,
+  requestNewUpdate,
+  resetNativeInstalledAppInfoCache,
+  sendDeviceCheckIn,
   startAppUpdateInstall,
   type AppUpdateProgressEvent,
 } from "./app-updates";
 
 describe("app-updates client utilities", () => {
   beforeEach(() => {
+    resetNativeInstalledAppInfoCache();
     vi.stubGlobal("window", {});
   });
 
   afterEach(() => {
+    resetNativeInstalledAppInfoCache();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -132,5 +144,169 @@ describe("app-updates client utilities", () => {
         sha256: "a".repeat(64),
       },
     ]);
+  });
+
+  it("preserves downloadAvailable in normalizeAvailableRelease", () => {
+    const unavailable = normalizeAvailableRelease({
+      id: 1,
+      versionCode: 50,
+      versionName: "1.3.0",
+      changelog: "Update",
+      downloadUrl: "https://hutaotiktok-mja6.onrender.com/api/app-updates/1/download",
+      downloadAvailable: false,
+    });
+    const available = normalizeAvailableRelease({
+      id: 2,
+      versionCode: 51,
+      versionName: "1.3.1",
+      changelog: "Update",
+      downloadUrl: "https://hutaotiktok-mja6.onrender.com/api/app-updates/2/download",
+      downloadAvailable: true,
+    });
+    expect(unavailable.downloadAvailable).toBe(false);
+    expect(available.downloadAvailable).toBe(true);
+  });
+
+  it("computes 1-day expiration status for pre-expiry and expired timestamps", () => {
+    expect(ONE_DAY_MS).toBe(24 * 60 * 60 * 1000);
+    const createdAt = "2026-11-28T00:00:00.000Z";
+    const createdMs = new Date(createdAt).getTime();
+
+    const preExpiry = getReleaseExpirationStatus(createdAt, createdMs + 5 * 60 * 60 * 1000 + 30 * 60 * 1000);
+    expect(preExpiry.isExpired).toBe(false);
+    expect(preExpiry.remainingMs).toBe(18.5 * 60 * 60 * 1000);
+    expect(preExpiry.remainingLabel).toBe("18h 30m remaining");
+    expect(preExpiry.noticeText).toContain("1 day");
+    expect(preExpiry.noticeText).toContain("18h 30m remaining");
+
+    const expired = getReleaseExpirationStatus(createdAt, createdMs + ONE_DAY_MS + 1000);
+    expect(expired.isExpired).toBe(true);
+    expect(expired.remainingMs).toBe(0);
+    expect(expired.remainingLabel).toBe("Expired");
+    expect(expired.noticeText).toContain("Expired");
+  });
+
+  it("gates request-new-update button visibility strictly on unavailable or failed update downloads", () => {
+    expect(canRequestNewUpdate({ hasUpdate: false, downloadAvailable: false, downloadFailed: true })).toBe(false);
+    expect(canRequestNewUpdate({ hasUpdate: true, downloadAvailable: true, downloadFailed: false })).toBe(false);
+    expect(canRequestNewUpdate({ hasUpdate: true, downloadAvailable: false, downloadFailed: false })).toBe(true);
+    expect(canRequestNewUpdate({ hasUpdate: true, downloadAvailable: true, downloadFailed: true })).toBe(true);
+  });
+
+  it("submits update requests to POST /api/app-updates/request with device metadata", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    });
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: {
+        getDeviceInfo: () => JSON.stringify({ model: "Pixel 9", androidVersion: "15" }),
+        getInstalledAppInfo: () =>
+          JSON.stringify({
+            versionCode: 48,
+            versionName: "1.2.32",
+            lastUpdateTime: 1000,
+            apkSha256: "d".repeat(64),
+          }),
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          ok: true,
+          request: { id: 99, status: "pending", reason: "download_failed" },
+        }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await requestNewUpdate({
+      release: { id: 12, versionCode: 52, versionName: "1.3.2" },
+      reason: "download_failed",
+      errorMessage: "HTTP 404",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.request?.id).toBe(99);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/app-updates/request");
+    expect(init.method).toBe("POST");
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.targetReleaseId).toBe(12);
+    expect(body.targetVersionCode).toBe(52);
+    expect(body.reason).toBe("download_failed");
+    expect(body.errorMessage).toBe("HTTP 404");
+    expect(body.deviceModel).toBe("Pixel 9");
+    expect(body.androidVersion).toBe("15");
+  });
+
+  it("skips sendDeviceCheckIn on web and sends apkSha256 + recognizedVersionCode on native Android", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(false);
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
+    await sendDeviceCheckIn();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const sha = "e".repeat(64);
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: {
+        getDeviceInfo: () => JSON.stringify({ model: "Galaxy S24", androidVersion: "14" }),
+        getInstalledAppInfo: () =>
+          JSON.stringify({
+            versionCode: 48,
+            versionName: "1.2.32",
+            lastUpdateTime: 2000,
+            apkSha256: sha,
+          }),
+      },
+    });
+
+    // Simulate SHA-256 recognition recognizing release build 53 before check-in
+    const matched = isReleaseInstalledOnDevice({
+      id: 20,
+      versionCode: 53,
+      versionName: "1.3.3",
+      title: "Hotfix",
+      changelog: "Fix",
+      downloadUrl: "https://hutaotiktok-mja6.onrender.com/api/app-updates/20/download",
+      fileSize: 1024,
+      sha256: sha,
+      isMandatory: false,
+      minSupportedVersionCode: null,
+      downloadCount: 0,
+      createdAt: new Date().toISOString(),
+    });
+    expect(matched).toBe(true);
+
+    await sendDeviceCheckIn();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body1 = JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)) as Record<
+      string,
+      unknown
+    >;
+    expect(body1.platform).toBe("android");
+    expect(body1.apkSha256).toBe(sha);
+    expect(body1.recognizedVersionCode).toBe(53);
+    expect(body1.versionCode).toBe(53);
+
+    // Cached within 6h unless forced
+    await sendDeviceCheckIn();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await sendDeviceCheckIn({ force: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

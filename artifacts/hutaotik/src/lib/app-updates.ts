@@ -12,9 +12,51 @@ export interface AvailableRelease {
   fileSize: number | null;
   sha256: string | null;
   isMandatory: boolean;
+  showOneDayNotice?: boolean;
   minSupportedVersionCode: number | null;
   downloadCount: number;
   createdAt: string;
+  downloadAvailable?: boolean;
+}
+
+export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface ReleaseExpirationStatus {
+  isExpired: boolean;
+  remainingMs: number;
+  remainingLabel: string;
+  noticeText: string;
+}
+
+export interface AdminUpdateDevice {
+  installId: string;
+  versionCode: number;
+  recognizedVersionCode: number | null;
+  effectiveVersionCode: number;
+  versionName: string;
+  apkSha256: string | null;
+  platform: string;
+  deviceModel: string | null;
+  androidVersion: string | null;
+  lastSeenAt: string;
+  status: "up_to_date" | "outdated";
+}
+
+export interface AdminUpdateRequest {
+  id: number;
+  installId: string;
+  currentVersionCode: number;
+  currentVersionName: string;
+  targetReleaseId: number | null;
+  targetVersionCode: number | null;
+  targetVersionName: string | null;
+  reason: "download_failed" | "download_unavailable" | "expired" | "manual" | string;
+  errorMessage: string | null;
+  deviceModel: string | null;
+  androidVersion: string | null;
+  status: "pending" | "resolved" | "dismissed" | string;
+  createdAt: string;
+  resolvedAt: string | null;
 }
 
 export interface AppUpdateProgressEvent {
@@ -56,8 +98,13 @@ export interface NativeInstalledAppInfo {
 
 let cachedNativeInfo: NativeInstalledAppInfo | null | undefined;
 
+export function resetNativeInstalledAppInfoCache(): void {
+  cachedNativeInfo = undefined;
+}
+
 /** Real installed APK identity from Android PackageManager (null on web / older builds). */
 export function getNativeInstalledAppInfo(): NativeInstalledAppInfo | null {
+  if (typeof window === "undefined") return null;
   if (cachedNativeInfo !== undefined) return cachedNativeInfo;
   cachedNativeInfo = null;
   try {
@@ -131,9 +178,9 @@ function resolvePendingInstall(native: NativeInstalledAppInfo | null): void {
 }
 
 export function getInstalledAppVersion(): { versionCode: number; versionName: string } {
-  const parsedCode = Number.parseInt(import.meta.env.VITE_APP_VERSION_CODE ?? "48", 10);
-  const bakedCode = Number.isSafeInteger(parsedCode) && parsedCode > 0 ? parsedCode : 48;
-  const bakedName = (import.meta.env.VITE_APP_VERSION_NAME ?? "1.2.32").trim() || "1.2.32";
+  const parsedCode = Number.parseInt(import.meta.env.VITE_APP_VERSION_CODE ?? "58", 10);
+  const bakedCode = Number.isSafeInteger(parsedCode) && parsedCode > 0 ? parsedCode : 58;
+  const bakedName = (import.meta.env.VITE_APP_VERSION_NAME ?? "1.2.42").trim() || "1.2.42";
   const native = getNativeInstalledAppInfo();
   resolvePendingInstall(native);
   const versionCode = Math.max(native?.versionCode ?? bakedCode, getRecognizedReleaseCode(native));
@@ -189,12 +236,16 @@ export function isUpdateNewer(releaseVersionCode: number, installedVersionCode: 
 export function isAvailableRelease(value: unknown): value is AvailableRelease {
   if (typeof value !== "object" || value === null) return false;
   const release = value as Record<string, unknown>;
+  const hasValidDownloadUrlField =
+    typeof release.downloadUrl === "string" ||
+    (release.downloadAvailable === false &&
+      (release.downloadUrl === undefined || release.downloadUrl === null));
   return (
     typeof release.versionCode === "number" &&
     Number.isSafeInteger(release.versionCode) &&
     typeof release.versionName === "string" &&
     typeof release.changelog === "string" &&
-    typeof release.downloadUrl === "string" &&
+    hasValidDownloadUrlField &&
     (release.sha256 === null ||
       release.sha256 === undefined ||
       (typeof release.sha256 === "string" && /^[0-9a-f]{64}$/i.test(release.sha256)))
@@ -208,29 +259,119 @@ export function normalizeAvailableRelease(raw: Record<string, unknown>): Availab
     versionName: String(raw.versionName),
     title: typeof raw.title === "string" ? raw.title : "",
     changelog: String(raw.changelog),
-    downloadUrl: String(raw.downloadUrl),
+    downloadUrl: typeof raw.downloadUrl === "string" ? raw.downloadUrl : "",
     fileSize: typeof raw.fileSize === "number" ? raw.fileSize : null,
     sha256: typeof raw.sha256 === "string" ? raw.sha256 : null,
     isMandatory: raw.isMandatory === true,
+    showOneDayNotice: raw.showOneDayNotice === true,
     minSupportedVersionCode:
       typeof raw.minSupportedVersionCode === "number" ? raw.minSupportedVersionCode : null,
     downloadCount: typeof raw.downloadCount === "number" ? raw.downloadCount : 0,
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    downloadAvailable: typeof raw.downloadAvailable === "boolean" ? raw.downloadAvailable : undefined,
   };
+}
+
+export function getReleaseExpirationStatus(
+  createdAt: string,
+  nowMs = Date.now(),
+): ReleaseExpirationStatus {
+  const createdAtMs = new Date(createdAt).getTime();
+  if (!Number.isFinite(createdAtMs)) {
+    return {
+      isExpired: true,
+      remainingMs: 0,
+      remainingLabel: "Expired",
+      noticeText: "This update will only last 1 day — Expired",
+    };
+  }
+
+  const remainingMs = Math.max(0, createdAtMs + ONE_DAY_MS - nowMs);
+  if (remainingMs <= 0) {
+    return {
+      isExpired: true,
+      remainingMs: 0,
+      remainingLabel: "Expired",
+      noticeText: "This update will only last 1 day — Expired",
+    };
+  }
+
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const hours = Math.floor(remainingMs / (60 * 60 * 1000));
+  const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+  const remainingLabel =
+    hours > 0
+      ? `${hours}h ${mins}m remaining`
+      : mins > 0
+        ? `${mins}m remaining`
+        : `${Math.max(1, totalSeconds)}s remaining`;
+
+  return {
+    isExpired: false,
+    remainingMs,
+    remainingLabel,
+    noticeText: `This update will only last 1 day — ${remainingLabel}`,
+  };
+}
+
+export function canRequestNewUpdate(params: {
+  hasUpdate: boolean;
+  downloadAvailable?: boolean;
+  downloadFailed: boolean;
+}): boolean {
+  return Boolean(params.hasUpdate && (params.downloadFailed || params.downloadAvailable === false));
 }
 
 export function resolveReleaseDownloadUrl(downloadUrl: string, baseOverride?: string): URL {
   const serviceBase = baseOverride ?? apiUrl("/");
+  const windowOrigin =
+    typeof window !== "undefined" &&
+    typeof window.location?.origin === "string" &&
+    /^https?:\/\//i.test(window.location.origin)
+      ? window.location.origin + "/"
+      : null;
   const originBase =
     serviceBase && /^https?:\/\//i.test(serviceBase)
       ? serviceBase
-      : typeof window !== "undefined"
-        ? window.location.origin + "/"
-        : "https://hutaotiktok-mja6.onrender.com/";
+      : windowOrigin ?? "https://hutaotiktok-mja6.onrender.com/";
   return new URL(downloadUrl, originBase);
 }
 
+export function isValidReleaseDownloadUrl(
+  downloadUrl: string | null | undefined,
+  baseOverride?: string,
+): boolean {
+  if (typeof downloadUrl !== "string") return false;
+  const trimmed = downloadUrl.trim();
+  if (!trimmed || /[\u0000-\u0020\u007f]/.test(trimmed) || trimmed.startsWith("//")) {
+    return false;
+  }
+  try {
+    let resolved: URL;
+    if (trimmed.startsWith("/")) {
+      if (trimmed.length <= 1) return false;
+      resolved = resolveReleaseDownloadUrl(trimmed, baseOverride);
+    } else {
+      if (!/^https:\/\//i.test(trimmed)) {
+        return false;
+      }
+      resolved = new URL(trimmed);
+    }
+    return (
+      resolved.protocol === "https:" &&
+      !resolved.username &&
+      !resolved.password &&
+      Boolean(resolved.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isDirectApkInstallUrl(downloadUrl: string, baseOverride?: string): boolean {
+  if (!isValidReleaseDownloadUrl(downloadUrl, baseOverride)) {
+    return false;
+  }
   try {
     const releaseUrl = resolveReleaseDownloadUrl(downloadUrl, baseOverride);
     if (releaseUrl.protocol !== "https:" || releaseUrl.username || releaseUrl.password) {
@@ -285,21 +426,99 @@ function getNativeUpdateBridge(): NativeUpdateBridge | undefined {
   return (window as Window & { AndroidStorageBridge?: NativeUpdateBridge }).AndroidStorageBridge;
 }
 
-export async function sendDeviceCheckIn(): Promise<void> {
-  if (import.meta.env.VITE_APP_MODE === "admin") return;
+let inFlightCheckIn: { stamp: string; promise: Promise<void> } | null = null;
+
+export async function sendDeviceCheckIn(options?: { force?: boolean }): Promise<void> {
+  const platform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
+  if (import.meta.env.VITE_APP_MODE === "admin" || platform === "web") return;
+
+  const native = getNativeInstalledAppInfo();
   const { versionCode, versionName } = getInstalledAppVersion();
-  const cacheStamp = `${versionCode}:${versionName}`;
-  try {
-    const rawLast = localStorage.getItem(LAST_CHECKIN_KEY);
-    if (rawLast) {
-      const parsed = JSON.parse(rawLast) as { stamp?: string; at?: number };
-      if (parsed.stamp === cacheStamp && typeof parsed.at === "number" && Date.now() - parsed.at < CHECKIN_INTERVAL_MS) {
-        return;
+  const apkSha256 = native?.apkSha256 ? native.apkSha256 : null;
+  const recognizedCode = getRecognizedReleaseCode(native);
+  const recognizedVersionCode = recognizedCode > 0 ? recognizedCode : null;
+  const cacheStamp = `${versionCode}:${versionName}:${apkSha256 ?? ""}:${recognizedVersionCode ?? 0}`;
+
+  if (inFlightCheckIn) {
+    if (inFlightCheckIn.stamp === cacheStamp) {
+      return inFlightCheckIn.promise;
+    }
+    await inFlightCheckIn.promise.catch(() => {});
+  }
+
+  if (!options?.force) {
+    try {
+      const rawLast = localStorage.getItem(LAST_CHECKIN_KEY);
+      if (rawLast) {
+        const parsed = JSON.parse(rawLast) as { stamp?: string; at?: number };
+        if (
+          parsed.stamp === cacheStamp &&
+          typeof parsed.at === "number" &&
+          Date.now() - parsed.at < CHECKIN_INTERVAL_MS
+        ) {
+          return;
+        }
+      }
+    } catch {
+      /* proceed with check-in */
+    }
+  }
+
+  const run = (async () => {
+    let deviceModel: string | null = null;
+    let androidVersion: string | null = null;
+    try {
+      const rawInfo = getNativeUpdateBridge()?.getDeviceInfo?.();
+      if (rawInfo) {
+        const parsed = JSON.parse(rawInfo) as { model?: string; androidVersion?: string };
+        deviceModel = typeof parsed.model === "string" ? parsed.model : null;
+        androidVersion = typeof parsed.androidVersion === "string" ? parsed.androidVersion : null;
+      }
+    } catch {
+      /* optional metadata */
+    }
+
+    const installId = getOrCreateInstallId();
+
+    const response = await fetch(apiUrl("/api/app-updates/check-in"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        installId,
+        versionCode,
+        versionName,
+        platform,
+        deviceModel,
+        androidVersion,
+        apkSha256,
+        recognizedVersionCode,
+      }),
+    });
+    if (response.ok) {
+      try {
+        localStorage.setItem(LAST_CHECKIN_KEY, JSON.stringify({ stamp: cacheStamp, at: Date.now() }));
+      } catch {
+        /* ignore storage errors */
       }
     }
-  } catch {
-    /* proceed with check-in */
-  }
+  })();
+
+  const tracked = run.finally(() => {
+    if (inFlightCheckIn?.promise === tracked) {
+      inFlightCheckIn = null;
+    }
+  });
+  inFlightCheckIn = { stamp: cacheStamp, promise: tracked };
+  return tracked;
+}
+
+export async function requestNewUpdate(payload: {
+  release?: Pick<AvailableRelease, "id" | "versionCode" | "versionName"> | null;
+  reason: "download_failed" | "download_unavailable" | "expired" | "manual";
+  errorMessage?: string | null;
+}): Promise<{ ok: boolean; request?: AdminUpdateRequest; error?: string }> {
+  const installId = getOrCreateInstallId();
+  const installed = getInstalledAppVersion();
 
   let deviceModel: string | null = null;
   let androidVersion: string | null = null;
@@ -314,27 +533,48 @@ export async function sendDeviceCheckIn(): Promise<void> {
     /* optional metadata */
   }
 
-  const installId = getOrCreateInstallId();
-  const platform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
-
-  const response = await fetch(apiUrl("/api/app-updates/check-in"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      installId,
-      versionCode,
-      versionName,
-      platform,
-      deviceModel,
-      androidVersion,
-    }),
-  });
-  if (response.ok) {
+  try {
+    const response = await fetch(apiUrl("/api/app-updates/request"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        installId,
+        currentVersionCode: installed.versionCode,
+        currentVersionName: installed.versionName,
+        targetReleaseId: payload.release?.id ?? null,
+        targetVersionCode: payload.release?.versionCode ?? null,
+        targetVersionName: payload.release?.versionName ?? null,
+        reason: payload.reason,
+        errorMessage: payload.errorMessage ?? null,
+        deviceModel,
+        androidVersion,
+      }),
+    });
+    const text = await response.text();
+    let parsed: Record<string, unknown> = {};
     try {
-      localStorage.setItem(LAST_CHECKIN_KEY, JSON.stringify({ stamp: cacheStamp, at: Date.now() }));
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     } catch {
-      /* ignore storage errors */
+      parsed = {};
     }
+    if (!response.ok) {
+      return {
+        ok: false,
+        error:
+          typeof parsed.error === "string"
+            ? parsed.error
+            : `Could not submit update request (HTTP ${response.status}).`,
+      };
+    }
+    return {
+      ok: parsed.ok !== false,
+      request: parsed.request as AdminUpdateRequest | undefined,
+    };
+  } catch (cause) {
+    return {
+      ok: false,
+      error: cause instanceof Error ? cause.message : "Could not submit update request.",
+    };
   }
 }
 
@@ -353,8 +593,7 @@ export async function fetchLatestRelease(): Promise<AvailableRelease | null> {
     throw new Error("The update service returned invalid release metadata.");
   }
   const normalized = normalizeAvailableRelease(payload as unknown as Record<string, unknown>);
-  const releaseUrl = resolveReleaseDownloadUrl(normalized.downloadUrl);
-  if (releaseUrl.protocol !== "https:" || releaseUrl.username || releaseUrl.password) {
+  if (normalized.downloadAvailable !== false && !isValidReleaseDownloadUrl(normalized.downloadUrl)) {
     throw new Error("The update service returned an unsafe APK download URL.");
   }
   return normalized;
@@ -447,6 +686,9 @@ export function openReleaseDownloadInBrowser(
   downloadUrl: string,
   baseOverride?: string,
 ): void {
+  if (!isValidReleaseDownloadUrl(downloadUrl, baseOverride)) {
+    throw new Error("Invalid or unsafe APK download URL.");
+  }
   const resolvedUrl = resolveReleaseDownloadUrl(downloadUrl, baseOverride).toString();
   const storageBridge = getNativeUpdateBridge();
   if (storageBridge?.openExternalUrl) {
@@ -477,6 +719,9 @@ export function openReleaseDownloadInBrowser(
 export function startAppUpdateInstall(
   release: AvailableRelease,
 ): "started" | "opened_browser" | "permission_required" | "failed" {
+  if (release.downloadAvailable === false || !isValidReleaseDownloadUrl(release.downloadUrl)) {
+    return "failed";
+  }
   const downloadUrl = resolveReleaseDownloadUrl(release.downloadUrl).toString();
   trackReleaseDownload(release.id);
 

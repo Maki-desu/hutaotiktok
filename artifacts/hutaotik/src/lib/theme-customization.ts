@@ -112,7 +112,9 @@ export function applyThemeCustomization(theme: ThemeCustomization): void {
   const background = toHsl(theme.background);
   const isLight = relativeLuminance(theme.background) > 0.179;
   const foreground = contrastingForeground(theme.background);
-  const mutedLightness = Math.max(0, Math.min(100, background.lightness * 100 + (isLight ? -42 : 42)));
+  const mutedLightness = isLight
+    ? Math.max(22, Math.min(38, background.lightness * 100 - 48))
+    : Math.max(66, Math.min(82, background.lightness * 100 + 58));
   const mutedForeground = `${toHsl(theme.background).value.split(" ")[0]} 14% ${Math.round(mutedLightness)}%`;
 
   root.style.setProperty("--primary", accent.value);

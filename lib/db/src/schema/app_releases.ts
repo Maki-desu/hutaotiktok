@@ -18,6 +18,7 @@ export const appReleasesTable = pgTable("app_releases", {
   fileSize: integer("file_size"),
   sha256: text("sha256"),
   isMandatory: boolean("is_mandatory").notNull().default(false),
+  showOneDayNotice: boolean("show_one_day_notice").notNull().default(false),
   minSupportedVersionCode: integer("min_supported_version_code"),
   isActive: boolean("is_active").notNull().default(true),
   downloadCount: integer("download_count").notNull().default(0),

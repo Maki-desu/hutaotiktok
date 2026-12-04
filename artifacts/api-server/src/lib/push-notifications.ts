@@ -10,6 +10,39 @@ export type PushResult =
   | { status: "not_configured"; deviceCount: number; deliveredCount: 0 }
   | { status: "skipped"; deviceCount: number; deliveredCount: 0 };
 
+export interface UserPushStreamEvent {
+  type: "connected" | "custom_push" | "announcement" | "app_update";
+  id?: number;
+  versionCode?: number;
+  timestamp: string;
+}
+
+type UserPushListener = (event: UserPushStreamEvent) => void;
+const userPushListeners = new Set<UserPushListener>();
+
+export function subscribeUserPushEvents(listener: UserPushListener): () => void {
+  userPushListeners.add(listener);
+  return () => {
+    userPushListeners.delete(listener);
+  };
+}
+
+export function emitUserPushEvent(
+  event: Omit<UserPushStreamEvent, "timestamp">,
+): void {
+  const payload: UserPushStreamEvent = {
+    ...event,
+    timestamp: new Date().toISOString(),
+  };
+  for (const listener of userPushListeners) {
+    try {
+      listener(payload);
+    } catch {
+      /* ignore individual closed socket errors */
+    }
+  }
+}
+
 async function sendMulticastToRegisteredDevices(payload: {
   title: string;
   body: string;
@@ -103,6 +136,7 @@ export async function notifyAppUpdateDevices(
   versionName: string,
   title?: string,
 ): Promise<PushResult> {
+  emitUserPushEvent({ type: "app_update", versionCode });
   const notificationTitle = title?.trim()
     ? `HutaoTik ${versionName} — ${title.trim()}`
     : "HutaoTik update available";
@@ -124,6 +158,7 @@ export async function notifyAnnouncementDevices(
   colorType: string,
   content: string,
 ): Promise<PushResult> {
+  emitUserPushEvent({ type: "announcement", id: announcementId });
   const heading =
     colorType === "warning"
       ? "HutaoTik Notice"
@@ -152,6 +187,7 @@ export async function notifyCustomPushDevices(
   accentType: string,
   targetRoute: string,
 ): Promise<PushResult> {
+  emitUserPushEvent({ type: "custom_push", id: pushId });
   return sendMulticastToRegisteredDevices({
     title: title.trim().slice(0, 100) || "HutaoTik Alert",
     body: body.trim().slice(0, 240),

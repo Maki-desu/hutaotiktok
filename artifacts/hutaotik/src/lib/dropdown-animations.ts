@@ -1,6 +1,84 @@
-export const DROPDOWN_ANIMATIONS = ["smooth", "bounce", "slide", "fade", "none"] as const;
+export const DROPDOWN_ANIMATIONS = [
+  "smooth",
+  "bounce",
+  "liquid",
+  "pop-cascade",
+  "flip-3d",
+  "slide",
+  "fade",
+  "none",
+] as const;
 
 export type DropdownAnimation = (typeof DROPDOWN_ANIMATIONS)[number];
+
+export interface DropdownAnimationMeta {
+  id: DropdownAnimation;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const DROPDOWN_ANIMATION_OPTIONS: readonly DropdownAnimationMeta[] = [
+  {
+    id: "bounce",
+    label: "Bounce — Playful spring",
+    shortLabel: "Bounce",
+    description: "Tactile spring pop with lively item bounce",
+  },
+  {
+    id: "liquid",
+    label: "Liquid — Silky iOS unfold",
+    shortLabel: "Liquid",
+    description: "Fluid scale-morph from trigger with cascading wave",
+  },
+  {
+    id: "pop-cascade",
+    label: "Cascade — Domino pop",
+    shortLabel: "Cascade",
+    description: "Crisp menu pop with staggered domino item slide",
+  },
+  {
+    id: "smooth",
+    label: "Smooth — Soft float",
+    shortLabel: "Smooth",
+    description: "Gentle vertical float and silky settle",
+  },
+  {
+    id: "flip-3d",
+    label: "3D Flip — Perspective swing",
+    shortLabel: "3D Flip",
+    description: "Subtle 3D hinge unfold from the menu trigger",
+  },
+  {
+    id: "slide",
+    label: "Slide — Crisp glide",
+    shortLabel: "Slide",
+    description: "Clean directional glide into position",
+  },
+  {
+    id: "fade",
+    label: "Fade — Gentle dissolve",
+    shortLabel: "Fade",
+    description: "Lightweight opacity crossfade",
+  },
+  {
+    id: "none",
+    label: "None — Instant",
+    shortLabel: "Instant",
+    description: "Opens immediately with zero motion",
+  },
+] as const;
+
+export function getDropdownAnimationMeta(animation: DropdownAnimation): DropdownAnimationMeta {
+  return (
+    DROPDOWN_ANIMATION_OPTIONS.find((item) => item.id === animation) ??
+    DROPDOWN_ANIMATION_OPTIONS[0]
+  );
+}
+
+export function isDropdownAnimation(value: unknown): value is DropdownAnimation {
+  return typeof value === "string" && (DROPDOWN_ANIMATIONS as readonly string[]).includes(value);
+}
 
 export const DROPDOWN_SPEEDS = ["slow", "normal", "fast"] as const;
 
@@ -10,9 +88,9 @@ const STORAGE_KEY = "hutaotik-dropdown-animation";
 const SPEED_STORAGE_KEY = "hutaotik-dropdown-speed";
 const BOUNCY_DEFAULT_MIGRATION_KEY = "hutaotik-bouncy-dropdown-v1";
 const SPEED_VARIABLES: Record<DropdownSpeed, [string, string, string, string]> = {
-  slow: ["520ms", "200ms", "380ms", "34ms"],
-  normal: ["340ms", "150ms", "280ms", "22ms"],
-  fast: ["220ms", "100ms", "180ms", "12ms"],
+  slow: ["480ms", "190ms", "340ms", "28ms"],
+  normal: ["320ms", "140ms", "240ms", "18ms"],
+  fast: ["200ms", "95ms", "160ms", "10ms"],
 };
 
 export function loadDropdownAnimation(): DropdownAnimation {

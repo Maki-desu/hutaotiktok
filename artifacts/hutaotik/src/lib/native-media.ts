@@ -30,6 +30,33 @@ interface NativeMediaBridge {
   ): void;
   shareCompressedVideo?(compressedId: string, filename: string): boolean;
   discardCompressedVideo?(compressedId: string): void;
+  convertTempMedia?(
+    saveId: string,
+    sourceKind: string,
+    targetFormat: string,
+    mp3BitrateKbps: number,
+    imageQuality: number,
+    webpLossless: boolean,
+    requestId: string,
+  ): void;
+  cropTempMedia?(
+    saveId: string,
+    sourceKind: string,
+    cropX: number,
+    cropY: number,
+    cropW: number,
+    cropH: number,
+    durationSeconds: number,
+    requestId: string,
+  ): void;
+  saveConvertedMedia?(
+    convertedId: string,
+    filename: string,
+    folderName: string,
+    requestId: string,
+  ): void;
+  shareConvertedMedia?(convertedId: string, filename: string): boolean;
+  discardConvertedMedia?(convertedId: string): void;
 }
 
 declare global {
@@ -273,5 +300,219 @@ export function discardCompressedVideoNative(compressedId: string | null): void 
     getBridge()?.discardCompressedVideo?.(compressedId);
   } catch {
     /* ignore */
+  }
+}
+
+export interface NativeConvertedMedia {
+  convertedId: string;
+  size: number;
+  filePath: string;
+  previewUrl: string;
+  mimeType: string;
+  extension: string;
+}
+
+export function hasNativeMediaConverter(): boolean {
+  const bridge = getBridge();
+  return Boolean(
+    bridge?.beginTempSave &&
+      bridge?.appendTempSaveChunk &&
+      bridge?.convertTempMedia &&
+      bridge?.saveConvertedMedia,
+  );
+}
+
+export async function convertMediaNative(
+  blob: Blob,
+  inputExtension: string,
+  options: {
+    sourceKind: string;
+    targetFormat: string;
+    mp3BitrateKbps: number;
+    imageQuality: number;
+    webpLossless: boolean;
+  },
+  onProgress?: (percent: number, status?: string) => void,
+): Promise<NativeConvertedMedia> {
+  const bridge = getBridge();
+  if (!hasNativeMediaConverter() || !bridge?.convertTempMedia) {
+    throw new Error("On-device FFmpeg media converter is unavailable.");
+  }
+  ensureResultHandler();
+
+  const cleanExt = inputExtension.replace(/[^a-zA-Z0-9]/g, "") || "bin";
+  onProgress?.(2, "Preparing file for native conversion…");
+
+  const saveId = await streamBlobToTempSave(blob, cleanExt, (fraction) => {
+    onProgress?.(2 + Math.round(fraction * 14), "Transferring file to on-device converter…");
+  });
+
+  const requestId = `convert-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const unsubscribe = registerNativeDownloadProgressListener(requestId, (nativeProgress) => {
+    const mapped = 16 + Math.round((clampPercent(nativeProgress.percent) / 100) * 83);
+    onProgress?.(Math.min(99, mapped), nativeProgress.status || "Converting media…");
+  });
+
+  try {
+    const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      pendingMediaRequests.set(requestId, { resolve, reject });
+      bridge.convertTempMedia!(
+        saveId,
+        options.sourceKind,
+        options.targetFormat,
+        options.mp3BitrateKbps,
+        options.imageQuality,
+        options.webpLossless,
+        requestId,
+      );
+    });
+
+    const convertedId = typeof result.convertedId === "string" ? result.convertedId : "";
+    const filePath = typeof result.filePath === "string" ? result.filePath : "";
+    const size = typeof result.size === "number" ? result.size : 0;
+    const mimeType = typeof result.mimeType === "string" ? result.mimeType : "application/octet-stream";
+    const extension = typeof result.extension === "string" ? result.extension : "bin";
+    if (!convertedId || !filePath || size <= 0) {
+      throw new Error("The native converter returned an invalid output.");
+    }
+
+    onProgress?.(100, `Converted to ${extension.toUpperCase()}`);
+    return {
+      convertedId,
+      size,
+      filePath,
+      previewUrl: Capacitor.convertFileSrc(filePath),
+      mimeType,
+      extension,
+    };
+  } finally {
+    unsubscribe();
+    pendingMediaRequests.delete(requestId);
+  }
+}
+
+export async function saveConvertedMediaNative(
+  convertedId: string,
+  filename: string,
+  folderName: string,
+  onProgress?: (progress: DownloadProgressState) => void,
+): Promise<{ filename: string }> {
+  const bridge = getBridge();
+  if (!bridge?.saveConvertedMedia) {
+    throw new Error("Native converted file export is unavailable.");
+  }
+  ensureResultHandler();
+  onProgress?.({ percent: 30, status: `Saving ${filename} to ${folderName}…` });
+
+  const requestId = `save-conv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+    pendingMediaRequests.set(requestId, { resolve, reject });
+    bridge.saveConvertedMedia!(convertedId, filename, folderName, requestId);
+  });
+
+  onProgress?.({ percent: 100, status: "Saved converted file to device" });
+  return {
+    filename: typeof result.filename === "string" && result.filename ? result.filename : filename,
+  };
+}
+
+export function shareConvertedMediaNative(convertedId: string, filename: string): boolean {
+  const bridge = getBridge();
+  if (!bridge?.shareConvertedMedia) return false;
+  try {
+    return Boolean(bridge.shareConvertedMedia(convertedId, filename));
+  } catch {
+    return false;
+  }
+}
+
+export function discardConvertedMediaNative(convertedId: string | null): void {
+  if (!convertedId) return;
+  try {
+    getBridge()?.discardConvertedMedia?.(convertedId);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasNativeMediaCropper(): boolean {
+  const bridge = getBridge();
+  return Boolean(
+    bridge?.beginTempSave &&
+      bridge?.appendTempSaveChunk &&
+      bridge?.cropTempMedia &&
+      bridge?.saveConvertedMedia,
+  );
+}
+
+export async function cropMediaNative(
+  blob: Blob,
+  inputExtension: string,
+  options: {
+    sourceKind: string;
+    cropX: number;
+    cropY: number;
+    cropW: number;
+    cropH: number;
+    durationSeconds: number;
+  },
+  onProgress?: (percent: number, status?: string) => void,
+): Promise<NativeConvertedMedia> {
+  const bridge = getBridge();
+  if (!hasNativeMediaCropper() || !bridge?.cropTempMedia) {
+    throw new Error("On-device FFmpeg media cropper is unavailable.");
+  }
+  ensureResultHandler();
+
+  const cleanExt = inputExtension.replace(/[^a-zA-Z0-9]/g, "") || "mp4";
+  onProgress?.(2, "Preparing media for cropping…");
+
+  const saveId = await streamBlobToTempSave(blob, cleanExt, (fraction) => {
+    onProgress?.(2 + Math.round(fraction * 14), "Loading media into on-device cropper…");
+  });
+
+  const requestId = `crop-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const unsubscribe = registerNativeDownloadProgressListener(requestId, (nativeProgress) => {
+    const mapped = 16 + Math.round((clampPercent(nativeProgress.percent) / 100) * 83);
+    onProgress?.(Math.min(99, mapped), nativeProgress.status || "Cropping media…");
+  });
+
+  try {
+    const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      pendingMediaRequests.set(requestId, { resolve, reject });
+      bridge.cropTempMedia!(
+        saveId,
+        options.sourceKind,
+        options.cropX,
+        options.cropY,
+        options.cropW,
+        options.cropH,
+        options.durationSeconds,
+        requestId,
+      );
+    });
+
+    const convertedId = typeof result.convertedId === "string" ? result.convertedId : "";
+    const filePath = typeof result.filePath === "string" ? result.filePath : "";
+    const size = typeof result.size === "number" ? result.size : 0;
+    const mimeType =
+      typeof result.mimeType === "string" ? result.mimeType : "application/octet-stream";
+    const extension = typeof result.extension === "string" ? result.extension : "mp4";
+    if (!convertedId || !filePath || size <= 0) {
+      throw new Error("The native media cropper returned an invalid output.");
+    }
+
+    onProgress?.(100, `Cropped ${extension.toUpperCase()}`);
+    return {
+      convertedId,
+      size,
+      filePath,
+      previewUrl: Capacitor.convertFileSrc(filePath),
+      mimeType,
+      extension,
+    };
+  } finally {
+    unsubscribe();
+    pendingMediaRequests.delete(requestId);
   }
 }

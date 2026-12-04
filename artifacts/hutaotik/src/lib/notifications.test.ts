@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   loadNotificationPreferences,
   saveNotificationPreferences,
+  syncNotificationsToNative,
   getNotificationStatus,
   checkCustomPushNotifications,
+  triggerUpdateNotification,
+  startLiveDownloadNotif,
+  updateLiveDownloadNotif,
   shouldRequireNotificationGate,
 } from "./notifications";
 
@@ -35,24 +39,145 @@ describe("notification preferences & bridge sync", () => {
     });
   });
 
-  it("persists individual channel toggles cleanly", () => {
-    saveNotificationPreferences({
-      downloads: true,
-      updates: false,
-      announcements: true,
+  it("forces all notification channels active and heals legacy false flags in localStorage and native bridge", () => {
+    const configureNotifications = vi.fn();
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: { configureNotifications },
     });
+    storage.set(
+      "hutaotik_notif_prefs_v1",
+      JSON.stringify({ downloads: false, updates: false, announcements: false }),
+    );
+
     expect(loadNotificationPreferences()).toEqual({
       downloads: true,
-      updates: false,
+      updates: true,
       announcements: true,
     });
+    expect(JSON.parse(storage.get("hutaotik_notif_prefs_v1") ?? "{}")).toEqual({
+      downloads: true,
+      updates: true,
+      announcements: true,
+    });
+
+    const saved = saveNotificationPreferences({
+      downloads: false,
+      updates: false,
+      announcements: false,
+    });
+    expect(saved).toEqual({
+      downloads: true,
+      updates: true,
+      announcements: true,
+    });
+
+    syncNotificationsToNative();
+    expect(configureNotifications).toHaveBeenCalledWith(
+      true,
+      true,
+      true,
+      expect.stringMatching(/^https?:\/\//),
+    );
   });
 
-  it("reads native status cleanly when AndroidStorageBridge is absent", () => {
+  it("reports all notification channels active in getNotificationStatus even with legacy native false flags", () => {
     const status = getNotificationStatus();
     expect(status.downloads).toBe(true);
     expect(status.updates).toBe(true);
     expect(status.announcements).toBe(true);
+
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: {
+        getNotificationStatus: () =>
+          JSON.stringify({
+            granted: true,
+            downloads: false,
+            updates: false,
+            announcements: false,
+            sdkInt: 34,
+          }),
+      },
+    });
+    const nativeStatus = getNotificationStatus();
+    expect(nativeStatus).toEqual({
+      supported: true,
+      granted: true,
+      downloads: true,
+      updates: true,
+      announcements: true,
+      sdkInt: 34,
+    });
+  });
+
+  it("delivers update, live download, and custom push notifications despite legacy false flags in localStorage", async () => {
+    storage.set(
+      "hutaotik_notif_prefs_v1",
+      JSON.stringify({ downloads: false, updates: false, announcements: false }),
+    );
+    const notifyUpdateAvailable = vi.fn();
+    const startLiveDownloadNotification = vi.fn();
+    const updateLiveDownloadNotification = vi.fn();
+    const notifyCustomPush = vi.fn();
+
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: {
+        notifyUpdateAvailable,
+        startLiveDownloadNotification,
+        updateLiveDownloadNotification,
+        notifyCustomPush,
+        getNotificationStatus: () =>
+          JSON.stringify({
+            granted: true,
+            downloads: false,
+            updates: false,
+            announcements: false,
+            sdkInt: 34,
+          }),
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          notification: {
+            id: 77,
+            title: "Admin Broadcast",
+            body: "All systems operational",
+            accentType: "info",
+            targetRoute: "/",
+            createdAt: new Date().toISOString(),
+          },
+        }),
+      }),
+    );
+
+    triggerUpdateNotification({
+      versionCode: 55,
+      versionName: "1.3.0",
+      title: "Neon Release",
+      changelog: "Improvements",
+    });
+    startLiveDownloadNotif("task-1", "Sample Video", "HutaoTik");
+    updateLiveDownloadNotif("task-1", {
+      percent: 50,
+      loadedBytes: 500,
+      totalBytes: 1000,
+      status: "Downloading…",
+    });
+    const push = await checkCustomPushNotifications();
+
+    expect(notifyUpdateAvailable).toHaveBeenCalledWith(55, "1.3.0", "Neon Release", "Improvements");
+    expect(startLiveDownloadNotification).toHaveBeenCalledWith("task-1", "Sample Video", "HutaoTik");
+    expect(updateLiveDownloadNotification).toHaveBeenCalledWith("task-1", 50, 500, 1000, "Downloading…");
+    expect(push?.id).toBe(77);
+    expect(notifyCustomPush).toHaveBeenCalledWith(
+      77,
+      "Admin Broadcast",
+      "All systems operational",
+      "info",
+      "/",
+    );
   });
 
   it("forwards a fresh custom push notification to AndroidStorageBridge and deduplicates repeats", async () => {

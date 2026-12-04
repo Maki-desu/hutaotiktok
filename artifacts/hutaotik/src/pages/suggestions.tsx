@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Archive,
+  Bug,
   CheckCircle2,
   Clock,
   Flame,
@@ -34,6 +35,23 @@ import {
 const SAVED_AUTHOR_KEY = "hutaotik_suggestion_author";
 
 type FilterValue = "all" | SuggestionStatus;
+type EntryType = "suggestion" | "bug";
+
+export interface SuggestionsInitialState {
+  suggestions?: SuggestionItem[];
+  counts?: SuggestionCounts;
+  loading?: boolean;
+  error?: string | null;
+  filter?: FilterValue;
+  entryType?: EntryType;
+  autoArchiveDays?: number;
+}
+
+export function isBugReportContent(content: string): boolean {
+  const trimmed = content.trim();
+  if (!trimmed) return false;
+  return /^\s*\[bug\]/i.test(trimmed) || /\b(bug(?:\s*-?\s*fix(?:es)?)?|bugfix)\b/i.test(trimmed);
+}
 
 function StatusBadge({ status }: { status: SuggestionStatus }) {
   if (status === "approved") {
@@ -68,28 +86,39 @@ function StatusBadge({ status }: { status: SuggestionStatus }) {
   );
 }
 
-export default function Suggestions() {
+export default function Suggestions({
+  initialState,
+}: {
+  initialState?: SuggestionsInitialState;
+} = {}) {
   const { toast } = useToast();
-  const [authorName, setAuthorName] = useState(
-    () => localStorage.getItem(SAVED_AUTHOR_KEY) ?? "",
-  );
+  const [authorName, setAuthorName] = useState(() => {
+    try {
+      return typeof localStorage !== "undefined" ? (localStorage.getItem(SAVED_AUTHOR_KEY) ?? "") : "";
+    } catch {
+      return "";
+    }
+  });
+  const [entryType, setEntryType] = useState<EntryType>(initialState?.entryType ?? "suggestion");
   const [content, setContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
-  const [counts, setCounts] = useState<SuggestionCounts>({
-    total: 0,
-    reviewing: 0,
-    approved: 0,
-    rejected: 0,
-    archived: 0,
-  });
-  const [autoArchiveDays, setAutoArchiveDays] = useState(3);
-  const [filter, setFilter] = useState<FilterValue>("all");
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>(initialState?.suggestions ?? []);
+  const [counts, setCounts] = useState<SuggestionCounts>(
+    initialState?.counts ?? {
+      total: 0,
+      reviewing: 0,
+      approved: 0,
+      rejected: 0,
+      archived: 0,
+    },
+  );
+  const [autoArchiveDays, setAutoArchiveDays] = useState(initialState?.autoArchiveDays ?? 3);
+  const [filter, setFilter] = useState<FilterValue>(initialState?.filter ?? "all");
   const [sort, setSort] = useState<SuggestionSort>("top");
   const [votingIds, setVotingIds] = useState<Record<number, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(initialState?.loading ?? true);
+  const [error, setError] = useState<string | null>(initialState?.error ?? null);
 
   const loadSuggestions = useCallback(async () => {
     setLoading(true);
@@ -100,22 +129,24 @@ export default function Suggestions() {
       setCounts(data.counts);
       setAutoArchiveDays(data.autoArchiveDays);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load suggestions.");
+      setError(err instanceof Error ? err.message : "Could not load bug reports and suggestions.");
     } finally {
       setLoading(false);
     }
   }, [sort]);
 
   useEffect(() => {
-    void loadSuggestions();
-  }, [loadSuggestions]);
+    if (initialState === undefined) {
+      void loadSuggestions();
+    }
+  }, [initialState, loadSuggestions]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = content.trim();
     if (trimmed.length < 3) {
       toast({
-        title: "Suggestion is too short",
+        title: entryType === "bug" ? "Bug report is too short" : "Suggestion is too short",
         description: "Write at least 3 characters before sending.",
         variant: "destructive",
       });
@@ -125,15 +156,24 @@ export default function Suggestions() {
     setSubmitting(true);
     try {
       const trimmedAuthor = authorName.trim();
-      if (trimmedAuthor) {
-        localStorage.setItem(SAVED_AUTHOR_KEY, trimmedAuthor);
-      } else {
-        localStorage.removeItem(SAVED_AUTHOR_KEY);
+      try {
+        if (typeof localStorage !== "undefined") {
+          if (trimmedAuthor) {
+            localStorage.setItem(SAVED_AUTHOR_KEY, trimmedAuthor);
+          } else {
+            localStorage.removeItem(SAVED_AUTHOR_KEY);
+          }
+        }
+      } catch {
+        /* ignore storage write errors */
       }
+
+      const submissionContent =
+        entryType === "bug" && !/^\s*\[bug\]/i.test(trimmed) ? `[Bug] ${trimmed}` : trimmed;
 
       const created = await submitSuggestion({
         authorName: trimmedAuthor,
-        content: trimmed,
+        content: submissionContent,
       });
 
       setSuggestions((prev) => [created, ...prev]);
@@ -145,12 +185,12 @@ export default function Suggestions() {
       setContent("");
       setFilter("all");
       toast({
-        title: "Suggestion sent!",
+        title: entryType === "bug" ? "Bug report sent!" : "Suggestion sent!",
         description: "Sent to Hutaotik Admin — status is now Reviewing.",
       });
     } catch (err) {
       toast({
-        title: "Could not send suggestion",
+        title: "Could not send submission",
         description: err instanceof Error ? err.message : "Please try again.",
         variant: "destructive",
       });
@@ -233,9 +273,13 @@ export default function Suggestions() {
               <Lightbulb className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="font-syne text-xl font-extrabold leading-tight">Suggestions</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-syne text-xl font-extrabold leading-tight">
+                  Bug Report &amp; Suggestions
+                </h2>
+              </div>
               <p className="text-xs text-muted-foreground">
-                Send ideas to Hutaotik Admin and upvote the features you want most.
+                Report bugs or send ideas to Hutaotik Admin and upvote what matters most.
               </p>
             </div>
           </div>
@@ -246,7 +290,7 @@ export default function Suggestions() {
           size="icon"
           onClick={() => void loadSuggestions()}
           disabled={loading}
-          title="Refresh suggestions"
+          title="Refresh bug reports and suggestions"
           className="h-9 w-9 shrink-0 rounded-xl"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -254,13 +298,52 @@ export default function Suggestions() {
       </div>
 
       {/* Submit Box */}
-      <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm animate-card-bounce-in">
+      <section
+        className={`rounded-2xl border p-4 sm:p-5 shadow-sm animate-card-bounce-in transition-colors ${
+          entryType === "bug"
+            ? "border-rose-500/35 bg-card"
+            : "border-border bg-card"
+        }`}
+      >
         <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-foreground">Submit a suggestion</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground">
+              {entryType === "bug" ? "Submit a bug report" : "Submit a suggestion or bug report"}
+            </h3>
             <span className="font-mono text-[11px] text-muted-foreground">
               {content.trim().length}/1000
             </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="mode-suggestion-btn"
+              onClick={() => setEntryType("suggestion")}
+              aria-pressed={entryType === "suggestion"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                entryType === "suggestion"
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-background/70 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+              Suggestion
+            </button>
+            <button
+              type="button"
+              data-testid="mode-bug-btn"
+              onClick={() => setEntryType("bug")}
+              aria-pressed={entryType === "bug"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                entryType === "bug"
+                  ? "border-rose-500/50 bg-rose-500/15 text-rose-400"
+                  : "border-border bg-background/70 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Bug className="h-3.5 w-3.5" />
+              Bug Report
+            </button>
           </div>
 
           <Input
@@ -276,7 +359,11 @@ export default function Suggestions() {
             onChange={(e) => setContent(e.target.value)}
             maxLength={1000}
             rows={3}
-            placeholder="Type your feature idea, improvement, or bug report…"
+            placeholder={
+              entryType === "bug"
+                ? "Describe the bug, steps to reproduce, and what happened…"
+                : "Type your feature idea, improvement, or bug report…"
+            }
             className="min-h-[88px] rounded-xl bg-background/70 text-sm"
             required
           />
@@ -298,7 +385,7 @@ export default function Suggestions() {
               ) : (
                 <>
                   <Send className="h-4 w-4" />
-                  Send Suggestion
+                  {entryType === "bug" ? "Send Bug Report" : "Send Suggestion"}
                 </>
               )}
             </Button>
@@ -382,24 +469,24 @@ export default function Suggestions() {
         </div>
       )}
 
-      {/* Suggestions Feed */}
+      {/* Bug Reports & Suggestions Feed */}
       {loading && suggestions.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card p-10 text-muted-foreground">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
-          <p className="text-xs">Loading community suggestions…</p>
+          <p className="text-xs">Loading community bug reports &amp; suggestions…</p>
         </div>
       ) : filteredSuggestions.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center">
           <MessageSquareText className="h-7 w-7 text-muted-foreground/60" />
           <p className="text-sm font-semibold text-foreground">
             {filter === "all"
-              ? "No suggestions yet"
-              : `No ${getSuggestionStatusLabel(filter).toLowerCase()} suggestions`}
+              ? "No bug reports or suggestions yet"
+              : `No ${getSuggestionStatusLabel(filter).toLowerCase()} bug reports or suggestions`}
           </p>
           <p className="max-w-xs text-xs text-muted-foreground">
             {filter === "all"
-              ? "Be the first to share an idea for the next HutaoTik update!"
-              : "Switch tabs above or send a new suggestion."}
+              ? "Be the first to report a bug or share an idea for the next HutaoTik update!"
+              : "Switch tabs above or send a new bug report or suggestion."}
           </p>
         </div>
       ) : (
@@ -408,14 +495,26 @@ export default function Suggestions() {
             const countdown =
               item.status === "reviewing" ? formatArchiveCountdown(item.autoArchiveAt) : null;
             const isVoting = Boolean(votingIds[item.id]);
+            const isBug =
+              isBugReportContent(item.content) || isBugReportContent(item.adminNote ?? "");
             return (
               <article
                 key={item.id}
-                className="rounded-2xl border border-border bg-card p-4 space-y-2.5 shadow-sm"
+                className={`rounded-2xl border p-4 space-y-2.5 shadow-sm ${
+                  isBug ? "border-rose-500/30 bg-card" : "border-border bg-card"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-foreground">{item.authorName}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-xs font-bold text-foreground">{item.authorName}</p>
+                      {isBug && (
+                        <Badge className="gap-1 border border-rose-500/40 bg-rose-500/15 text-[10px] font-bold text-rose-400">
+                          <Bug className="h-2.5 w-2.5" />
+                          Bug
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-[11px] text-muted-foreground">
                       {formatRelativeTime(item.createdAt)}
                       {countdown ? ` • ${countdown}` : ""}
