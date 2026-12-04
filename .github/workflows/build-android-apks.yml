@@ -177,7 +177,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.app --no-daemon
+          for attempt in 1 2 3; do
+            if ./gradlew "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.app --no-daemon --max-workers=2; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Gradle build attempt $attempt failed (possible transient Maven 429); retrying in 15s..."
+            sleep 15
+          done
           cp "app/build/outputs/apk/${{ steps.config.outputs.build_type }}/Hutaotik-${{ steps.config.outputs.build_type }}.apk" \
             "${RUNNER_TEMP}/apks/Hutaotik-${{ steps.config.outputs.build_type }}.apk"
 
@@ -199,7 +208,16 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew clean "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.admin --no-daemon
+          for attempt in 1 2 3; do
+            if ./gradlew clean "${{ steps.config.outputs.gradle_task }}" -PappId=com.hutaotik.admin --no-daemon --max-workers=2; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Gradle Admin build attempt $attempt failed (possible transient Maven 429); retrying in 15s..."
+            sleep 15
+          done
           cp "app/build/outputs/apk/${{ steps.config.outputs.build_type }}/Hutaotik-Admin-${{ steps.config.outputs.build_type }}.apk" \
             "${RUNNER_TEMP}/apks/Hutaotik-Admin-${{ steps.config.outputs.build_type }}.apk"
 

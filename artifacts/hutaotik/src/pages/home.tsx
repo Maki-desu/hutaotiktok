@@ -27,6 +27,7 @@ import {
   Package,
   FolderPlus,
   FolderCheck,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
@@ -918,7 +919,7 @@ export default function Home() {
               <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] space-y-0.5">
+          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] space-y-0.5 p-1.5">
             <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Choose downloader
             </DropdownMenuLabel>
@@ -928,43 +929,37 @@ export default function Home() {
                   id: "tiktok" as const,
                   label: "TikTok",
                   subtitle: "HD no-watermark video, photos & MP3",
-                  icon: <SiTiktok className="h-4 w-4 text-primary" />,
-                  badgeBg: "bg-primary/15 border-primary/35",
+                  icon: <SiTiktok className="h-[18px] w-[18px] text-primary" />,
                 },
                 {
                   id: "facebook" as const,
                   label: "Facebook",
                   subtitle: "Reels, Watch & public video posts",
-                  icon: <SiFacebook className="h-4 w-4 text-blue-500" />,
-                  badgeBg: "bg-blue-500/15 border-blue-500/35",
+                  icon: <SiFacebook className="h-[18px] w-[18px] text-blue-500" />,
                 },
                 {
                   id: "youtube" as const,
                   label: "YouTube",
                   subtitle: "Videos, Shorts & audio streams",
-                  icon: <SiYoutube className="h-4 w-4 text-red-500" />,
-                  badgeBg: "bg-red-500/15 border-red-500/35",
+                  icon: <SiYoutube className="h-[18px] w-[18px] text-red-500" />,
                 },
                 {
                   id: "twitter" as const,
                   label: "X / Twitter",
                   subtitle: "Post videos, GIFs & clips",
                   icon: <SiX className="h-4 w-4 text-foreground" />,
-                  badgeBg: "bg-foreground/10 border-border",
                 },
                 {
                   id: "pinterest" as const,
                   label: "Pinterest",
                   subtitle: "Video pins & idea boards",
-                  icon: <SiPinterest className="h-4 w-4 text-red-600" />,
-                  badgeBg: "bg-red-600/15 border-red-600/35",
+                  icon: <SiPinterest className="h-[18px] w-[18px] text-red-600" />,
                 },
                 {
                   id: "instagram" as const,
                   label: "Instagram",
                   subtitle: "Reels, clips & public posts",
-                  icon: <SiInstagram className="h-4 w-4 text-pink-500" />,
-                  badgeBg: "bg-pink-500/15 border-pink-500/35",
+                  icon: <SiInstagram className="h-[18px] w-[18px] text-pink-500" />,
                 },
               ]
             ).map((item) => {
@@ -974,14 +969,12 @@ export default function Home() {
                   key={item.id}
                   onSelect={() => selectPlatform(item.id)}
                   aria-selected={isSelected}
-                  className={`flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 ${
+                  className={`flex min-h-[44px] items-center justify-between gap-3 rounded-xl px-3 py-2 ${
                     isSelected ? "bg-primary/14 font-semibold" : ""
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${item.badgeBg}`}
-                    >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
                       {item.icon}
                     </span>
                     <span className="min-w-0">
@@ -994,7 +987,7 @@ export default function Home() {
                     </span>
                   </span>
                   {isSelected && (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-primary animate-pill-pop" />
+                    <Check className="h-4 w-4 shrink-0 text-primary" />
                   )}
                 </DropdownMenuItem>
               );
