@@ -41,6 +41,7 @@ import {
   type AdminUpdateDevice,
   type AdminUpdateRequest,
 } from "@/lib/app-updates";
+import { ReportImageGallery } from "@/components/report-image-gallery";
 import { isBugReportContent } from "@/pages/suggestions";
 import {
   cancelNativeApkUpload,
@@ -3144,6 +3145,10 @@ export default function AdminPublisher() {
                                 <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
                                   {item.content}
                                 </p>
+
+                                {Array.isArray(item.imageUrls) && item.imageUrls.length > 0 && (
+                                  <ReportImageGallery imageUrls={item.imageUrls} compact />
+                                )}
 
                                 <Input
                                   value={noteValue}

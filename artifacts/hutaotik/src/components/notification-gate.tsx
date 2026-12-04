@@ -19,7 +19,7 @@ export function NotificationGate({ children }: { children: ReactNode }) {
   const autoPromptedRef = useRef(false);
 
   const isNative = hasNativeNotificationBridge();
-  const isLocked = shouldRequireNotificationGate(status);
+  const isLocked = isNative && shouldRequireNotificationGate(status);
 
   const refreshStatus = useCallback(() => {
     const next = getNotificationStatus();

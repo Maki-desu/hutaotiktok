@@ -42,7 +42,7 @@ export function onBounceAnimationChanged(listener: (enabled: boolean) => void): 
 
 const TAP_BOUNCE_CLASS = "btn-tap-bouncing";
 const TAP_BOUNCE_SELECTOR =
-  "button, [role='button'], [role='combobox'], [role='switch'], [role='tab'], summary, .interactive-element";
+  "button, [role='button'], [role='combobox'], [role='switch'], [role='tab'], .interactive-element";
 
 let tapBounceInstalled = false;
 
@@ -86,7 +86,7 @@ export function installGlobalTapBounce(): void {
     };
 
     el.addEventListener("animationend", clear, { once: true });
-    cleanupTimers.set(el, window.setTimeout(clear, 460));
+    cleanupTimers.set(el, window.setTimeout(clear, 300));
   };
 
   document.addEventListener(

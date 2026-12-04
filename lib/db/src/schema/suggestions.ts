@@ -4,6 +4,7 @@ export const suggestionsTable = pgTable("suggestions", {
   id: serial("id").primaryKey(),
   authorName: text("author_name").notNull().default("Anonymous"),
   content: text("content").notNull(),
+  imageUrls: text("image_urls"),
   status: text("status").notNull().default("reviewing"), // "reviewing" | "approved" | "rejected" | "archived"
   upvotes: integer("upvotes").notNull().default(0),
   adminNote: text("admin_note"),

@@ -10,6 +10,7 @@ function makeItem(overrides: Partial<SuggestionItem> = {}): SuggestionItem {
     id: 1,
     authorName: "Tester",
     content: "[Bug] Download button freezes on 404",
+    imageUrls: [],
     status: "reviewing",
     upvotes: 3,
     hasUpvoted: false,
@@ -34,14 +35,18 @@ describe("Bug Report & Suggestions SSR and Layout navigation", () => {
     expect(isBugReportContent("Add playlist batch download")).toBe(false);
   });
 
-  it("renders Bug Report & Suggestions copy without Suggestion Box or Carbon styling", () => {
+  it("renders Bug Report & Suggestions copy and attached images cleanly", () => {
     const html = renderToStaticMarkup(
       <Suggestions
         initialState={{
           loading: false,
           entryType: "bug",
           suggestions: [
-            makeItem({ id: 1, content: "[Bug] Download button freezes on 404" }),
+            makeItem({
+              id: 1,
+              content: "[Bug] Download button freezes on 404",
+              imageUrls: ["/api/uploads/suggestions/0123456789abcdef0123456789abcdef.png"],
+            }),
             makeItem({ id: 2, content: "Add dark OLED theme preset" }),
           ],
           counts: { total: 2, reviewing: 2, approved: 0, rejected: 0, archived: 0 },
@@ -55,6 +60,8 @@ describe("Bug Report & Suggestions SSR and Layout navigation", () => {
     expect(html).not.toContain("carbon-bug-badge");
     expect(html).not.toContain("Carbon");
     expect(html).toContain("Send Bug Report");
+    expect(html).toContain("Attach Image");
+    expect(html).toContain("0123456789abcdef0123456789abcdef.png");
     expect(html).not.toContain("Suggestion Box");
   });
 

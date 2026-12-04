@@ -4,10 +4,22 @@ import { getOrCreateInstallId } from "@/lib/app-updates";
 export type SuggestionStatus = "reviewing" | "approved" | "rejected" | "archived";
 export type SuggestionSort = "newest" | "top";
 
+export const MAX_REPORT_IMAGES = 3;
+export const MAX_REPORT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_REPORT_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+]);
+const SAFE_SUGGESTION_IMAGE_PATTERN = /^\/api\/uploads\/suggestions\/[a-f0-9]{16,64}\.(png|jpg|webp|gif)$/i;
+
 export interface SuggestionItem {
   id: number;
   authorName: string;
   content: string;
+  imageUrls: string[];
   status: SuggestionStatus;
   upvotes: number;
   hasUpvoted: boolean;
@@ -31,6 +43,58 @@ export interface SuggestionsResponse {
   suggestions: SuggestionItem[];
   counts: SuggestionCounts;
   autoArchiveDays: number;
+}
+
+export function isSafeSuggestionImagePath(value: unknown): value is string {
+  return typeof value === "string" && SAFE_SUGGESTION_IMAGE_PATTERN.test(value);
+}
+
+export function resolveSuggestionImageUrl(value: string): string | null {
+  if (!isSafeSuggestionImagePath(value)) return null;
+  return apiUrl(value);
+}
+
+export function stripBugTagPrefix(content: string): string {
+  const cleaned = content.replace(/^\s*\[bug\]\s*[:-]?\s*/i, "").trim();
+  return cleaned.length > 0 ? cleaned : content.trim();
+}
+
+export function formatImageSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function validateReportImages(
+  existingCount: number,
+  incoming: ReadonlyArray<{ name: string; type: string; size: number }>,
+): { acceptedIndices: number[]; errors: string[] } {
+  const acceptedIndices: number[] = [];
+  const errors: string[] = [];
+  let slotsLeft = Math.max(0, MAX_REPORT_IMAGES - existingCount);
+
+  for (let i = 0; i < incoming.length; i += 1) {
+    const file = incoming[i];
+    const mime = (file.type || "").toLowerCase();
+    if (!ALLOWED_REPORT_IMAGE_TYPES.has(mime)) {
+      errors.push(`"${file.name}" is not a PNG, JPEG, WebP, or GIF image.`);
+      continue;
+    }
+    if (file.size > MAX_REPORT_IMAGE_BYTES) {
+      errors.push(`"${file.name}" exceeds the 5 MB limit.`);
+      continue;
+    }
+    if (slotsLeft <= 0) {
+      errors.push(`You can attach up to ${MAX_REPORT_IMAGES} images per report.`);
+      break;
+    }
+    acceptedIndices.push(i);
+    slotsLeft -= 1;
+  }
+
+  return { acceptedIndices, errors };
 }
 
 export function getSuggestionStatusLabel(status: SuggestionStatus): string {
@@ -93,10 +157,14 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
 
 function normalizeSuggestion(raw: Record<string, unknown>): SuggestionItem {
   const item = raw as unknown as Partial<SuggestionItem>;
+  const imageUrls = Array.isArray(item.imageUrls)
+    ? item.imageUrls.filter(isSafeSuggestionImagePath).slice(0, MAX_REPORT_IMAGES)
+    : [];
   return {
     id: typeof item.id === "number" ? item.id : 0,
     authorName: typeof item.authorName === "string" && item.authorName ? item.authorName : "Anonymous",
     content: typeof item.content === "string" ? item.content : "",
+    imageUrls,
     status:
       item.status === "approved" ||
       item.status === "rejected" ||
@@ -143,17 +211,36 @@ export async function fetchSuggestions(sort: SuggestionSort = "newest"): Promise
 export async function submitSuggestion(input: {
   authorName: string;
   content: string;
+  images?: File[];
 }): Promise<SuggestionItem> {
   const voterId = getOrCreateInstallId();
-  const res = await fetch(apiUrl("/api/suggestions"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      authorName: input.authorName.trim(),
-      content: input.content.trim(),
-      voterId,
-    }),
-  });
+  const images = (input.images ?? []).slice(0, MAX_REPORT_IMAGES);
+
+  let res: Response;
+  if (images.length > 0) {
+    const formData = new FormData();
+    formData.append("authorName", input.authorName.trim());
+    formData.append("content", input.content.trim());
+    formData.append("voterId", voterId);
+    for (const file of images) {
+      formData.append("images", file);
+    }
+    res = await fetch(apiUrl("/api/suggestions"), {
+      method: "POST",
+      body: formData,
+    });
+  } else {
+    res = await fetch(apiUrl("/api/suggestions"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        authorName: input.authorName.trim(),
+        content: input.content.trim(),
+        voterId,
+      }),
+    });
+  }
+
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.suggestion) {
     throw new Error(

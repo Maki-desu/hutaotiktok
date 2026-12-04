@@ -146,8 +146,14 @@ export function applyThemeCustomization(theme: ThemeCustomization): void {
   root.style.setProperty("--sidebar-accent", adjustedHsl(theme.background, isLight ? -6 : 8));
   root.style.setProperty("--sidebar-accent-foreground", foreground);
 
+  const gradientEnd = toHsl(theme.gradientEnd);
+  root.dataset.themeTone = isLight ? "light" : "dark";
+  root.style.setProperty(
+    "--theme-gradient-end",
+    theme.gradientEnabled ? gradientEnd.value : accent.value,
+  );
+
   if (theme.gradientEnabled) {
-    const gradientEnd = toHsl(theme.gradientEnd);
     root.style.setProperty(
       "--app-surface-gradient",
       [
@@ -166,12 +172,14 @@ export function applyThemeCustomization(theme: ThemeCustomization): void {
 export function clearThemeCustomization(): void {
   const root = document.documentElement;
   playThemeTransition();
+  delete root.dataset.themeTone;
   const properties = [
     "--primary", "--primary-foreground", "--ring", "--sidebar-primary", "--sidebar-ring", "--chart-1",
     "--background", "--foreground", "--card", "--card-foreground", "--popover", "--popover-foreground",
     "--secondary", "--secondary-foreground", "--muted", "--muted-foreground", "--accent", "--accent-foreground",
     "--border", "--card-border", "--popover-border", "--input", "--sidebar", "--sidebar-foreground",
     "--sidebar-border", "--sidebar-accent", "--sidebar-accent-foreground", "--app-surface-gradient",
+    "--theme-gradient-end",
   ];
   properties.forEach((property) => root.style.removeProperty(property));
   localStorage.removeItem(STORAGE_KEY);

@@ -221,7 +221,7 @@ const UI_STYLE_PREVIEW_SWATCHES: Record<UiStyle, string> = {
   normal:
     "border-white/15 bg-zinc-900/90 shadow-[0_6px_14px_-4px_rgba(0,0,0,0.65)]",
   "liquid-glass":
-    "border-white/40 bg-gradient-to-br from-white/25 via-slate-400/15 to-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]",
+    "border-white/40 bg-gradient-to-br from-white/25 via-primary/20 to-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]",
   "soft-glow":
     "border-primary/50 bg-gradient-to-br from-primary/20 via-zinc-900/90 to-primary/10 shadow-[0_0_16px_-2px_hsl(var(--primary)/0.45)]",
   minimal:
@@ -620,7 +620,6 @@ export default function Settings() {
       <div className="space-y-3">
         {/* 1. Interface Style */}
         <details
-          open
           className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
           style={{ animationDelay: "0ms" }}
         >

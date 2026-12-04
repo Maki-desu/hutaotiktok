@@ -1,8 +1,21 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type RequestHandler } from "express";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import multer from "multer";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { db, suggestionsTable, suggestionVotesTable, type Suggestion } from "@workspace/db";
 import { requireAdmin } from "../middlewares/admin";
 import { logger } from "../lib/logger";
+import {
+  inspectUploadedImageFormat,
+  MAX_SUGGESTION_IMAGE_BYTES,
+  MAX_SUGGESTION_IMAGES,
+  parseStoredImageUrls,
+  resolveConfinedSuggestionFile,
+  serializeImageUrls,
+  SUGGESTION_UPLOAD_URL_PREFIX,
+} from "../lib/suggestion-images";
 
 const router: IRouter = Router();
 
@@ -10,6 +23,111 @@ export const SUGGESTION_AUTO_ARCHIVE_DAYS = 3;
 export const SUGGESTION_AUTO_ARCHIVE_MS = SUGGESTION_AUTO_ARCHIVE_DAYS * 24 * 60 * 60 * 1000;
 const ALLOWED_STATUSES = new Set(["reviewing", "approved", "rejected", "archived"] as const);
 type SuggestionStatus = "reviewing" | "approved" | "rejected" | "archived";
+
+const SUGGESTION_UPLOAD_DIR = path.resolve(process.cwd(), "uploads", "suggestions");
+if (!fs.existsSync(SUGGESTION_UPLOAD_DIR)) {
+  fs.mkdirSync(SUGGESTION_UPLOAD_DIR, { recursive: true });
+}
+
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
+
+let suggestionsSchemaEnsured = false;
+let suggestionsSchemaPromise: Promise<void> | null = null;
+
+export async function ensureSuggestionsSchema(): Promise<void> {
+  if (suggestionsSchemaEnsured) return;
+  if (suggestionsSchemaPromise) return suggestionsSchemaPromise;
+
+  suggestionsSchemaPromise = (async () => {
+    try {
+      if (typeof db?.execute === "function") {
+        await db.execute(sql`
+          ALTER TABLE suggestions
+            ADD COLUMN IF NOT EXISTS image_urls text
+        `);
+      }
+      suggestionsSchemaEnsured = true;
+    } catch (err) {
+      logger.warn({ err }, "Could not auto-ensure suggestions.image_urls column.");
+    } finally {
+      suggestionsSchemaPromise = null;
+    }
+  })();
+
+  return suggestionsSchemaPromise;
+}
+
+const suggestionImageStorage = multer.diskStorage({
+  destination(_req, _file, cb) {
+    try {
+      if (!fs.existsSync(SUGGESTION_UPLOAD_DIR)) {
+        fs.mkdirSync(SUGGESTION_UPLOAD_DIR, { recursive: true });
+      }
+      cb(null, SUGGESTION_UPLOAD_DIR);
+    } catch (err) {
+      cb(err instanceof Error ? err : new Error("Could not prepare upload folder."), SUGGESTION_UPLOAD_DIR);
+    }
+  },
+  filename(_req, _file, cb) {
+    cb(null, `tmp-${crypto.randomBytes(16).toString("hex")}`);
+  },
+});
+
+const suggestionImageUpload = multer({
+  storage: suggestionImageStorage,
+  limits: {
+    fileSize: MAX_SUGGESTION_IMAGE_BYTES,
+    files: MAX_SUGGESTION_IMAGES,
+  },
+  fileFilter(_req, file, cb) {
+    const mime = (file.mimetype || "").toLowerCase();
+    if (!ALLOWED_IMAGE_MIMES.has(mime)) {
+      cb(new Error("Only PNG, JPEG, WebP, or GIF images are supported."));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const handleOptionalSuggestionImages: RequestHandler = (req, res, next) => {
+  if (!req.is("multipart/form-data")) {
+    next();
+    return;
+  }
+  suggestionImageUpload.array("images", MAX_SUGGESTION_IMAGES)(req, res, (err: unknown) => {
+    if (!err) {
+      next();
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        res.status(413).json({ error: "Each image must be 5 MB or smaller." });
+        return;
+      }
+      if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+        res.status(400).json({ error: `You can attach up to ${MAX_SUGGESTION_IMAGES} images per report.` });
+        return;
+      }
+      res.status(400).json({ error: `Image upload error: ${err.message}` });
+      return;
+    }
+    res.status(400).json({
+      error: err instanceof Error ? err.message : "Could not process uploaded images.",
+    });
+  });
+};
+
+async function cleanupFiles(paths: string[]): Promise<void> {
+  await Promise.all(
+    paths.map(async (filePath) => {
+      try {
+        await fs.promises.unlink(filePath);
+      } catch {
+        /* ignore missing file */
+      }
+    }),
+  );
+}
 
 // Lightweight per-IP rate limiter to prevent spam (max 6 submissions per 5 minutes)
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -80,6 +198,7 @@ function serializeSuggestion(row: Suggestion, votedIds?: Set<number>) {
     id: row.id,
     authorName: row.authorName || "Anonymous",
     content: row.content,
+    imageUrls: parseStoredImageUrls(row.imageUrls),
     status,
     upvotes: Math.max(0, row.upvotes ?? 0),
     hasUpvoted: votedIds ? votedIds.has(row.id) : false,
@@ -117,6 +236,7 @@ function buildCounts(rows: Suggestion[]) {
 /* ── Public Suggestion Endpoints (hutaotik.apk) ────────────── */
 
 router.get("/suggestions", async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
   await archiveStaleSuggestions();
 
   const sortByTop = req.query.sort === "top";
@@ -149,7 +269,17 @@ router.get("/suggestions", async (req, res): Promise<void> => {
   });
 });
 
-router.post("/suggestions", async (req, res): Promise<void> => {
+router.post("/suggestions", handleOptionalSuggestionImages, async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
+
+  const uploadedFiles = Array.isArray(req.files) ? (req.files as Express.Multer.File[]) : [];
+  const tempPaths = uploadedFiles.map((f) => f.path);
+  const finalizedPaths: string[] = [];
+
+  const rollbackFiles = async () => {
+    await cleanupFiles([...tempPaths, ...finalizedPaths]);
+  };
+
   const clientIp =
     (typeof req.headers["x-forwarded-for"] === "string"
       ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
@@ -158,8 +288,9 @@ router.post("/suggestions", async (req, res): Promise<void> => {
     "unknown";
 
   if (isRateLimited(clientIp)) {
+    await rollbackFiles();
     res.status(429).json({
-      error: "You have sent too many suggestions recently. Please wait a few minutes and try again.",
+      error: "You have sent too many reports recently. Please wait a few minutes and try again.",
     });
     return;
   }
@@ -169,31 +300,72 @@ router.post("/suggestions", async (req, res): Promise<void> => {
   const voterId = isValidVoterId(req.body?.voterId) ? req.body.voterId : null;
 
   if (rawContent.length < 3 || rawContent.length > 1000) {
+    await rollbackFiles();
     res.status(400).json({
-      error: "Please write a suggestion between 3 and 1,000 characters.",
+      error: "Please write a report or suggestion between 3 and 1,000 characters.",
     });
     return;
   }
 
   if (rawAuthor.length > 40) {
+    await rollbackFiles();
     res.status(400).json({
       error: "Name must be 40 characters or fewer.",
     });
     return;
   }
 
+  const storedImageUrls: string[] = [];
+  try {
+    for (const file of uploadedFiles) {
+      const verified = await inspectUploadedImageFormat(file.path);
+      if (!verified) {
+        await rollbackFiles();
+        res.status(400).json({
+          error: "One of the uploaded files is not a valid PNG, JPEG, WebP, or GIF image.",
+        });
+        return;
+      }
+      const finalName = `${crypto.randomBytes(16).toString("hex")}${verified.ext}`;
+      const finalPath = path.resolve(SUGGESTION_UPLOAD_DIR, finalName);
+      if (!finalPath.startsWith(SUGGESTION_UPLOAD_DIR + path.sep)) {
+        await rollbackFiles();
+        res.status(400).json({ error: "Invalid image filename." });
+        return;
+      }
+      await fs.promises.rename(file.path, finalPath);
+      finalizedPaths.push(finalPath);
+      storedImageUrls.push(`${SUGGESTION_UPLOAD_URL_PREFIX}${finalName}`);
+    }
+  } catch (err) {
+    await rollbackFiles();
+    logger.error({ err }, "Failed to process uploaded suggestion images.");
+    res.status(500).json({ error: "Could not save attached images. Please try again." });
+    return;
+  }
+
   const now = new Date();
-  const [created] = await db
-    .insert(suggestionsTable)
-    .values({
-      authorName: rawAuthor || "Anonymous",
-      content: rawContent,
-      status: "reviewing",
-      upvotes: voterId ? 1 : 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
+  let created: Suggestion | undefined;
+  try {
+    const [row] = await db
+      .insert(suggestionsTable)
+      .values({
+        authorName: rawAuthor || "Anonymous",
+        content: rawContent,
+        imageUrls: serializeImageUrls(storedImageUrls),
+        status: "reviewing",
+        upvotes: voterId ? 1 : 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    created = row;
+  } catch (err) {
+    await rollbackFiles();
+    logger.error({ err }, "Failed to save suggestion.");
+    res.status(500).json({ error: "Could not save submission. Please try again." });
+    return;
+  }
 
   const votedIds = new Set<number>();
   if (voterId && created) {
@@ -278,6 +450,7 @@ router.post("/suggestions/:id/upvote", async (req, res): Promise<void> => {
 /* ── Admin Suggestion Box Endpoints (Hutaotik-Admin.apk) ───── */
 
 router.get("/admin/suggestions", requireAdmin, async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
   await archiveStaleSuggestions();
 
   const sortByTop = req.query.sort === "top";
@@ -368,11 +541,19 @@ router.delete("/admin/suggestions/:id", requireAdmin, async (req, res): Promise<
   const [deleted] = await db
     .delete(suggestionsTable)
     .where(eq(suggestionsTable.id, id))
-    .returning({ id: suggestionsTable.id });
+    .returning({ id: suggestionsTable.id, imageUrls: suggestionsTable.imageUrls });
 
   if (!deleted) {
     res.status(404).json({ error: "Suggestion not found." });
     return;
+  }
+
+  const storedUrls = parseStoredImageUrls(deleted.imageUrls);
+  const pathsToRemove = storedUrls
+    .map((url) => resolveConfinedSuggestionFile(SUGGESTION_UPLOAD_DIR, url))
+    .filter((filePath): filePath is string => Boolean(filePath));
+  if (pathsToRemove.length > 0) {
+    await cleanupFiles(pathsToRemove);
   }
 
   res.json({ success: true, id: deleted.id });

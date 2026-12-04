@@ -2,19 +2,31 @@
   "name": "workspace",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {
-    "preinstall": "node ./scripts/preinstall.mjs",
-    "build": "pnpm run typecheck && pnpm -r --if-present run build",
-    "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --if-present run typecheck"
-  },
+  "type": "module",
   "private": true,
+  "workspaces": [
+    "artifacts/api-server",
+    "artifacts/hutaotik",
+    "lib/api-client-react",
+    "lib/api-zod",
+    "lib/db"
+  ],
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production tsx server.ts",
+    "build": "npm run build --workspace=@workspace/hutaotik && npm run build --workspace=@workspace/api-server",
+    "lint": "npm run typecheck:libs && npm run typecheck --workspace=@workspace/hutaotik && npm run typecheck --workspace=@workspace/api-server",
+    "typecheck:libs": "tsc --build",
+    "typecheck": "npm run lint"
+  },
   "devDependencies": {
-    "@esbuild/win32-x64": "0.27.3",
-    "@rollup/rollup-win32-x64-msvc": "4.60.3",
-    "@tailwindcss/oxide-win32-x64-msvc": "4.3.0",
-    "lightningcss-win32-x64-msvc": "1.32.0",
     "prettier": "^3.8.3",
+    "tsx": "^4.21.0",
     "typescript": "~5.9.3"
+  },
+  "dependencies": {
+    "@types/express": "^5.0.6",
+    "express": "^5.3.0",
+    "vite": "^7.3.2"
   }
 }
