@@ -3,6 +3,17 @@ import { Loader2 } from "lucide-react";
 import { SiDiscord } from "react-icons/si";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import { loadBrandingImages, onBrandingChanged } from "@/lib/app-branding";
+import {
+  getCompanionDisplayTitle,
+  loadCompanionCharacter,
+  onCompanionCharacterChanged,
+  type CompanionCharacterId,
+} from "@/lib/companion-character";
+import {
+  loadCustomCompanionBrandingAssets,
+  onCompanionBrandingChanged,
+  resolveEffectiveCompanionBranding,
+} from "@/lib/companion-branding";
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.2.42";
 const DISCORD_INVITE_URL = "https://discord.gg/wu6ndP3Qgf";
@@ -11,6 +22,12 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
   const [isVisible, setIsVisible] = useState(true);
   const [isFading, setIsFading] = useState(false);
   const [customLogo, setCustomLogo] = useState<string | null>(null);
+  const [activeCompanionId, setActiveCompanionId] = useState<CompanionCharacterId>(() =>
+    loadCompanionCharacter(),
+  );
+  const [companionIcon, setCompanionIcon] = useState<string | null>(
+    () => resolveEffectiveCompanionBranding().iconSrc,
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -23,11 +40,30 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
           console.error("Could not load the saved app logo.", error);
         });
     };
+    const refreshCompanion = () => {
+      if (!mounted) return;
+      const nextChar = loadCompanionCharacter();
+      setActiveCompanionId(nextChar);
+      setCompanionIcon(resolveEffectiveCompanionBranding(nextChar).iconSrc);
+      void loadCustomCompanionBrandingAssets().then((customAssets) => {
+        if (!mounted) return;
+        const latestChar = loadCompanionCharacter();
+        setActiveCompanionId(latestChar);
+        setCompanionIcon(
+          resolveEffectiveCompanionBranding(latestChar, undefined, undefined, customAssets).iconSrc,
+        );
+      });
+    };
     refreshLogo();
+    refreshCompanion();
     const unsubscribe = onBrandingChanged(refreshLogo);
+    const unsubChar = onCompanionCharacterChanged(refreshCompanion);
+    const unsubBrand = onCompanionBrandingChanged(refreshCompanion);
     return () => {
       mounted = false;
       unsubscribe();
+      unsubChar();
+      unsubBrand();
     };
   }, []);
 
@@ -65,17 +101,28 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
           {/* Main Icon Frame with Flashing Red-Brown Border */}
           <div className="relative w-24 h-24 rounded-2xl overflow-hidden border-2 border-primary/90 shadow-[0_0_25px_rgba(249,115,22,0.45)] bg-black/80 flex items-center justify-center ring-2 ring-red-900/60">
             <img
-              src={customLogo || logoFallback}
-              alt="HutaoTik Logo"
+              src={companionIcon || customLogo || logoFallback}
+              alt={`${getCompanionDisplayTitle(activeCompanionId)} Logo`}
               className="w-full h-full object-cover scale-105"
             />
           </div>
         </div>
 
-        {/* HutaoTik Text */}
+        {/* Brand / Companion Text */}
         <div className="text-center pt-2 animate-bounce-pop" style={{ animationDelay: "180ms" }}>
-          <h1 className="text-3xl font-extrabold font-syne tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
-            Hutao<span className="text-primary">Tik</span>
+          <h1
+            data-testid="splash-brand-title"
+            className="text-3xl font-extrabold font-syne tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]"
+          >
+            {activeCompanionId === "off" ? (
+              <>
+                Hutao<span className="text-primary">Tik</span>
+              </>
+            ) : (
+              <span className="text-primary">
+                {getCompanionDisplayTitle(activeCompanionId)}
+              </span>
+            )}
           </h1>
           <p className="text-[11px] font-medium tracking-widest text-white/50 uppercase mt-0.5">
             Video & Audio Downloader

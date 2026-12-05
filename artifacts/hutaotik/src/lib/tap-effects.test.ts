@@ -48,6 +48,7 @@ describe("tap-effects", () => {
     storage.set(TAP_EFFECT_STORAGE_KEY, "invalid-fx");
     expect(loadTapEffect()).toBe("ember");
     expect(isTapEffectId("ember")).toBe(true);
+    expect(isTapEffectId("azure")).toBe(true);
     expect(isTapEffectId("butterfly")).toBe(true);
     expect(isTapEffectId("sakura")).toBe(true);
     expect(isTapEffectId("sparkles")).toBe(true);
@@ -92,16 +93,25 @@ describe("tap-effects", () => {
     expect(sakura.length).toBe(7);
     expect(sakura.every((p) => p.shape === "petal")).toBe(true);
 
+    const azureHigh = buildTapBurstParticles("azure", false, 4);
+    const azureLite = buildTapBurstParticles("azure", true, 4);
+    expect(azureHigh.length).toBe(7);
+    expect(azureLite.length).toBe(4);
+    expect(azureHigh.every((p) => p.shape === "droplet")).toBe(true);
+
     const sparkles = buildTapBurstParticles("sparkles", false, 7);
     expect(sparkles.length).toBe(7);
     expect(sparkles.every((p) => p.shape === "star")).toBe(true);
   });
 
-  it("ships GPU-composited tap effect CSS without filter blur or box-shadow animations", () => {
+  it("ships GPU-composited tap-only CSS without drag trail rules", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../index.css"), "utf8");
     expect(css).toContain(".tap-fx-layer");
+    expect(css).not.toContain(".tap-fx-trail-canvas");
     expect(css).toContain(".tap-fx-ring");
+    expect(css).toContain(".tap-fx-burst--azure .tap-fx-ring");
     expect(css).toContain(".tap-fx-particle");
+    expect(css).toContain(".tap-fx-particle--droplet");
     expect(css).toContain("@keyframes tap-fx-ring-out");
     expect(css).toContain("@keyframes tap-fx-particle-fly");
   });

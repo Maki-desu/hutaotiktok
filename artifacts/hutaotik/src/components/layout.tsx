@@ -37,6 +37,19 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiUrl } from "@/lib/api-url";
 import { loadBrandingImages, onBrandingChanged } from "@/lib/app-branding";
+import {
+  getCompanionDisplayTitle,
+  loadCompanionCharacter,
+  onCompanionCharacterChanged,
+  type CompanionCharacterId,
+} from "@/lib/companion-character";
+import {
+  loadCustomCompanionBrandingAssets,
+  onCompanionBrandingChanged,
+  resolveEffectiveCompanionBranding,
+  type CustomCompanionBrandingMap,
+  type EffectiveCompanionBranding,
+} from "@/lib/companion-branding";
 import { CompanionFooterPair, CompanionMascot } from "@/components/companion-mascot";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
@@ -104,6 +117,7 @@ const GhostOrbit = memo(function GhostOrbit({ logoSrc }: { logoSrc: string }) {
       <img
         src={logoSrc}
         alt="logo"
+        data-testid="app-header-logo"
         decoding="async"
         className="relative z-10 w-9 h-9 rounded-lg object-cover border border-white/20 shadow transition-transform duration-300 ease-[var(--spring-bounce)] group-hover:scale-110 group-active:scale-95"
       />
@@ -288,8 +302,51 @@ export function Layout({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const logoSrc = brandingImages.logo || publicSettings?.logoUrl || logoFallback;
-  const bannerSrc = brandingImages.banner || publicSettings?.bannerUrl || bannerFallback;
+  const [activeCompanionId, setActiveCompanionId] = useState<CompanionCharacterId>(() =>
+    loadCompanionCharacter(),
+  );
+  const [companionBranding, setCompanionBranding] = useState<EffectiveCompanionBranding>(() =>
+    resolveEffectiveCompanionBranding(),
+  );
+  useEffect(() => {
+    let mounted = true;
+    const syncCompanionBranding = (customAssets?: CustomCompanionBrandingMap) => {
+      const nextChar = loadCompanionCharacter();
+      setActiveCompanionId(nextChar);
+      setCompanionBranding(
+        resolveEffectiveCompanionBranding(nextChar, undefined, undefined, customAssets),
+      );
+    };
+    const refreshWithCustom = () => {
+      syncCompanionBranding();
+      void loadCustomCompanionBrandingAssets().then((customAssets) => {
+        if (mounted) syncCompanionBranding(customAssets);
+      });
+    };
+    refreshWithCustom();
+    const unsubChar = onCompanionCharacterChanged(refreshWithCustom);
+    const unsubBrand = onCompanionBrandingChanged(refreshWithCustom);
+    return () => {
+      mounted = false;
+      unsubChar();
+      unsubBrand();
+    };
+  }, []);
+
+  const brandTitle = getCompanionDisplayTitle(
+    activeCompanionId,
+    publicSettings?.siteTitle || "HutaoTik",
+  );
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = brandTitle;
+    }
+  }, [brandTitle]);
+
+  const logoSrc =
+    companionBranding.iconSrc || brandingImages.logo || publicSettings?.logoUrl || logoFallback;
+  const bannerSrc =
+    companionBranding.bannerSrc || brandingImages.banner || publicSettings?.bannerUrl || bannerFallback;
 
   const profileUrl = normalizeUrl(publicSettings?.tiktokProfileUrl);
 
@@ -385,7 +442,13 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* ── Hero / Banner ──────────────────────────────── */}
       <div className="relative w-full min-h-[13.75rem]" style={{ overflow: "visible" }}>
         <div className="hero-banner-frame absolute inset-0 overflow-hidden">
-          <img src={bannerSrc} alt="banner" decoding="async" className="w-full h-full object-cover object-center" />
+          <img
+            src={bannerSrc}
+            alt="banner"
+            data-testid="app-hero-banner"
+            decoding="async"
+            className="w-full h-full object-cover object-center"
+          />
           <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
           <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />
         </div>
@@ -403,8 +466,11 @@ export function Layout({ children }: { children: ReactNode }) {
               className="flex items-center gap-3 group bg-transparent border-none cursor-pointer text-left shrink-0"
             >
               <GhostOrbit logoSrc={logoSrc} />
-              <span className="hero-text-shadow text-white font-bold text-lg font-syne tracking-tight leading-none transition-colors duration-200 group-hover:text-primary">
-                {publicSettings?.siteTitle || "HutaoTik"}
+              <span
+                data-testid="app-brand-title"
+                className="hero-text-shadow text-white font-bold text-lg font-syne tracking-tight leading-none transition-colors duration-200 group-hover:text-primary"
+              >
+                {brandTitle}
               </span>
             </button>
 

@@ -42,10 +42,29 @@ import {
   COMPANION_POSES,
   getCompanionCharacterMeta,
   getCompanionPoseAsset,
+  getCompanionTheme,
   loadCompanionCharacter,
+  loadCompanionThemeSync,
   saveCompanionCharacter,
+  saveCompanionThemeSync,
   type CompanionCharacterId,
 } from "@/lib/companion-character";
+import {
+  addCustomCompanionBrandingAsset,
+  getCompanionBrandingPack,
+  getSelectedCompanionAsset,
+  isActiveCompanionCharacterId,
+  loadCompanionBrandingSelections,
+  loadCompanionBrandingSync,
+  loadCustomCompanionBrandingAssets,
+  onCompanionBrandingChanged,
+  removeCustomCompanionBrandingAsset,
+  saveCompanionBrandingSelection,
+  saveCompanionBrandingSync,
+  type CompanionBrandingKind,
+  type CompanionBrandingSelections,
+  type CustomCompanionBrandingMap,
+} from "@/lib/companion-branding";
 import {
   clampDisplayScale,
   clampTopBarOffset,
@@ -266,6 +285,18 @@ export default function Settings() {
   const [companionCharacter, setCompanionCharacter] = useState<CompanionCharacterId>(() =>
     loadCompanionCharacter(),
   );
+  const [companionThemeSync, setCompanionThemeSync] = useState<boolean>(() =>
+    loadCompanionThemeSync(),
+  );
+  const [companionBrandingSync, setCompanionBrandingSync] = useState<boolean>(() =>
+    loadCompanionBrandingSync(),
+  );
+  const [companionBrandingSelections, setCompanionBrandingSelections] =
+    useState<CompanionBrandingSelections>(() => loadCompanionBrandingSelections());
+  const [customCompanionAssets, setCustomCompanionAssets] =
+    useState<CustomCompanionBrandingMap>({});
+  const [savingCompanionAssetKind, setSavingCompanionAssetKind] =
+    useState<CompanionBrandingKind | null>(null);
   const [bounceEnabled, setBounceEnabled] = useState<boolean>(() =>
     loadBounceAnimationEnabled(),
   );
@@ -366,6 +397,23 @@ export default function Settings() {
       });
     return () => {
       mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const refreshCustomCompanionAssets = () => {
+      void loadCustomCompanionBrandingAssets().then((assets) => {
+        if (!mounted) return;
+        setCustomCompanionAssets(assets);
+        setCompanionBrandingSelections(loadCompanionBrandingSelections(assets));
+      });
+    };
+    refreshCustomCompanionAssets();
+    const unsub = onCompanionBrandingChanged(refreshCustomCompanionAssets);
+    return () => {
+      mounted = false;
+      unsub();
     };
   }, []);
 
@@ -605,7 +653,120 @@ export default function Settings() {
   const updateCompanionCharacter = (nextId: CompanionCharacterId) => {
     saveCompanionCharacter(nextId);
     setCompanionCharacter(nextId);
+    if (companionThemeSync) {
+      const companionTheme = getCompanionTheme(nextId);
+      if (companionTheme) {
+        updateCustomization(companionTheme);
+      } else {
+        clearThemeCustomization();
+        setCustomization(null);
+        setSaveError(null);
+      }
+    }
   };
+  const toggleCompanionThemeSync = (enabled: boolean) => {
+    const saved = saveCompanionThemeSync(enabled);
+    setCompanionThemeSync(saved);
+    if (saved) {
+      const companionTheme = getCompanionTheme(companionCharacter);
+      if (companionTheme) {
+        updateCustomization(companionTheme);
+      }
+    }
+  };
+  const toggleCompanionBrandingSync = (enabled: boolean) => {
+    const saved = saveCompanionBrandingSync(enabled);
+    setCompanionBrandingSync(saved);
+  };
+  const selectCompanionBrandingAsset = (
+    kind: CompanionBrandingKind,
+    assetId: string,
+  ) => {
+    if (!isActiveCompanionCharacterId(companionCharacter)) return;
+    if (!companionBrandingSync) {
+      const savedSync = saveCompanionBrandingSync(true);
+      setCompanionBrandingSync(savedSync);
+    }
+    const nextSelections = saveCompanionBrandingSelection(
+      companionCharacter,
+      kind,
+      assetId,
+      customCompanionAssets,
+    );
+    setCompanionBrandingSelections(nextSelections);
+  };
+  const handleAddCustomCompanionAsset = async (
+    kind: CompanionBrandingKind,
+    file: File,
+  ) => {
+    if (!isActiveCompanionCharacterId(companionCharacter)) return;
+    setSavingCompanionAssetKind(kind);
+    try {
+      const { customAssets, selections } = await addCustomCompanionBrandingAsset(
+        companionCharacter,
+        kind,
+        file,
+      );
+      setCustomCompanionAssets(customAssets);
+      setCompanionBrandingSelections(selections);
+      setCompanionBrandingSync(true);
+      toast({
+        title: `Added ${activeCompanionMeta.name} ${kind === "banner" ? "banner" : "icon"}`,
+      });
+    } catch (error) {
+      toast({
+        title: `Could not add ${kind}`,
+        description: error instanceof Error ? error.message : "Please choose a valid image.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingCompanionAssetKind(null);
+    }
+  };
+  const handleRemoveCustomCompanionAsset = async (
+    kind: CompanionBrandingKind,
+    assetId: string,
+  ) => {
+    if (!isActiveCompanionCharacterId(companionCharacter)) return;
+    try {
+      const { customAssets, selections } = await removeCustomCompanionBrandingAsset(
+        companionCharacter,
+        kind,
+        assetId,
+      );
+      setCustomCompanionAssets(customAssets);
+      setCompanionBrandingSelections(selections);
+      toast({
+        title: `Removed custom ${kind}`,
+      });
+    } catch (error) {
+      toast({
+        title: `Could not remove custom ${kind}`,
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+  const activeCompanionBrandingPack = getCompanionBrandingPack(
+    companionCharacter,
+    customCompanionAssets,
+  );
+  const activeCompanionBanner = isActiveCompanionCharacterId(companionCharacter)
+    ? getSelectedCompanionAsset(
+        companionCharacter,
+        "banner",
+        companionBrandingSelections,
+        customCompanionAssets,
+      )
+    : null;
+  const activeCompanionIcon = isActiveCompanionCharacterId(companionCharacter)
+    ? getSelectedCompanionAsset(
+        companionCharacter,
+        "icon",
+        companionBrandingSelections,
+        customCompanionAssets,
+      )
+    : null;
   const updateTapEffect = (
     nextId: TapEffectId,
     event: React.MouseEvent<HTMLButtonElement>,
@@ -734,8 +895,50 @@ export default function Settings() {
               />
             </span>
           </summary>
-          <div className="pb-4 pt-1">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="space-y-3 pb-4 pt-1">
+            <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
+              <label
+                htmlFor="companion-theme-sync-switch"
+                className="cursor-pointer space-y-0.5"
+              >
+                <span className="block text-xs font-medium text-foreground">
+                  Match theme to companion color
+                </span>
+                <span className="block text-[11px] leading-tight text-muted-foreground">
+                  Switch app accent &amp; glow when picking a character
+                </span>
+              </label>
+              <Switch
+                id="companion-theme-sync-switch"
+                data-testid="companion-theme-sync-switch"
+                checked={companionThemeSync}
+                onCheckedChange={toggleCompanionThemeSync}
+                aria-label="Match theme to companion color"
+              />
+            </div>
+
+            <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
+              <label
+                htmlFor="companion-branding-sync-switch"
+                className="cursor-pointer space-y-0.5"
+              >
+                <span className="block text-xs font-medium text-foreground">
+                  Match banner &amp; icon to companion
+                </span>
+                <span className="block text-[11px] leading-tight text-muted-foreground">
+                  Sync app banner (16:9) &amp; icon (1:1) with your character
+                </span>
+              </label>
+              <Switch
+                id="companion-branding-sync-switch"
+                data-testid="companion-branding-sync-switch"
+                checked={companionBrandingSync}
+                onCheckedChange={toggleCompanionBrandingSync}
+                aria-label="Match banner and icon to companion"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
               {COMPANION_CHARACTER_OPTIONS.map((option) => {
                 const selected = companionCharacter === option.id;
                 const previewSrc = selected ? option.gifPath : option.staticPath;
@@ -746,7 +949,7 @@ export default function Settings() {
                     data-testid={`companion-option-${option.id}`}
                     aria-pressed={selected}
                     onClick={() => updateCompanionCharacter(option.id)}
-                    className={`group flex flex-col items-center justify-between gap-2 rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
+                    className={`group flex flex-col items-center justify-between gap-2 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
                       selected
                         ? "border-primary bg-primary/12"
                         : "border-border bg-background/70 hover:border-primary/45"
@@ -765,12 +968,19 @@ export default function Settings() {
                           className="companion-pixel-art h-12 w-12 object-contain object-bottom"
                         />
                       ) : (
-                        <span className="m-auto text-[11px] font-semibold text-muted-foreground">
-                          None
+                        <span className="m-auto text-[10px] font-bold tracking-tight text-muted-foreground">
+                          HutaoTik
                         </span>
                       )}
                     </div>
                     <div className="flex w-full items-center justify-center gap-1">
+                      {option.swatchColor && (
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 shrink-0 rounded-full border border-white/25"
+                          style={{ backgroundColor: option.swatchColor }}
+                        />
+                      )}
                       <span className="truncate text-xs font-semibold text-foreground">
                         {option.name}
                       </span>
@@ -816,6 +1026,217 @@ export default function Settings() {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {activeCompanionBrandingPack && (
+              <div
+                data-testid="companion-branding-pickers"
+                className={`space-y-3 rounded-xl border border-border/70 bg-background/55 px-3 py-3 transition-opacity ${
+                  companionBrandingSync ? "opacity-100" : "opacity-65"
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {activeCompanionMeta.name} Banners (16:9)
+                      </p>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {activeCompanionBrandingPack.banners.length}
+                      </span>
+                    </div>
+                    <label
+                      data-testid="add-companion-banner-button"
+                      className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary ${
+                        savingCompanionAssetKind === "banner" ? "pointer-events-none opacity-60" : ""
+                      }`}
+                    >
+                      {savingCompanionAssetKind === "banner" ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                      ) : (
+                        <ImagePlus className="h-3 w-3 text-primary" />
+                      )}
+                      <span>{savingCompanionAssetKind === "banner" ? "Adding…" : "Add Banner"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        data-testid="add-companion-banner-input"
+                        aria-label={`Add custom banner for ${activeCompanionMeta.name}`}
+                        className="sr-only"
+                        disabled={savingCompanionAssetKind === "banner"}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          if (file) void handleAddCustomCompanionAsset("banner", file);
+                          event.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div
+                    data-testid="companion-banner-picker"
+                    className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+                  >
+                    {activeCompanionBrandingPack.banners.map((banner) => {
+                      const isSelected = activeCompanionBanner?.id === banner.id;
+                      return (
+                        <div key={banner.id} className="relative">
+                          <button
+                            type="button"
+                            data-testid={`companion-banner-${banner.id}`}
+                            aria-pressed={isSelected}
+                            aria-label={`${activeCompanionMeta.name} ${banner.label}`}
+                            onClick={() =>
+                              selectCompanionBrandingAsset("banner", banner.id)
+                            }
+                            className={`group relative block w-full aspect-video overflow-hidden rounded-lg border-2 bg-card/80 text-left transition-all cursor-pointer ${
+                              isSelected
+                                ? "border-primary ring-2 ring-primary/35"
+                                : "border-border/70 hover:border-primary/50"
+                            }`}
+                          >
+                            <img
+                              src={banner.src}
+                              alt={`${activeCompanionMeta.name} ${banner.label}`}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            />
+                            {banner.isDefault && (
+                              <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/95 backdrop-blur-sm">
+                                Default
+                              </span>
+                            )}
+                            {banner.isCustom && (
+                              <span className="absolute bottom-1 left-1 rounded bg-primary/90 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary-foreground shadow">
+                                Custom
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
+                                <Check className="h-3 w-3" />
+                              </span>
+                            )}
+                          </button>
+                          {banner.isCustom && (
+                            <button
+                              type="button"
+                              data-testid={`remove-companion-banner-${banner.id}`}
+                              aria-label={`Remove ${activeCompanionMeta.name} ${banner.label}`}
+                              onClick={() =>
+                                void handleRemoveCustomCompanionAsset("banner", banner.id)
+                              }
+                              className="absolute bottom-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-white/20 bg-black/75 text-white/90 shadow transition-colors hover:border-destructive/70 hover:bg-destructive hover:text-destructive-foreground cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2 border-t border-border/50 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {activeCompanionMeta.name} Icons (1:1)
+                      </p>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {activeCompanionBrandingPack.icons.length}
+                      </span>
+                    </div>
+                    <label
+                      data-testid="add-companion-icon-button"
+                      className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary ${
+                        savingCompanionAssetKind === "icon" ? "pointer-events-none opacity-60" : ""
+                      }`}
+                    >
+                      {savingCompanionAssetKind === "icon" ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                      ) : (
+                        <ImagePlus className="h-3 w-3 text-primary" />
+                      )}
+                      <span>{savingCompanionAssetKind === "icon" ? "Adding…" : "Add Icon"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        data-testid="add-companion-icon-input"
+                        aria-label={`Add custom icon for ${activeCompanionMeta.name}`}
+                        className="sr-only"
+                        disabled={savingCompanionAssetKind === "icon"}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          if (file) void handleAddCustomCompanionAsset("icon", file);
+                          event.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div
+                    data-testid="companion-icon-picker"
+                    className="grid grid-cols-4 sm:grid-cols-5 gap-2"
+                  >
+                    {activeCompanionBrandingPack.icons.map((icon) => {
+                      const isSelected = activeCompanionIcon?.id === icon.id;
+                      return (
+                        <div key={icon.id} className="relative">
+                          <button
+                            type="button"
+                            data-testid={`companion-icon-${icon.id}`}
+                            aria-pressed={isSelected}
+                            aria-label={`${activeCompanionMeta.name} ${icon.label}`}
+                            onClick={() =>
+                              selectCompanionBrandingAsset("icon", icon.id)
+                            }
+                            className={`group relative block w-full aspect-square overflow-hidden rounded-xl border-2 bg-card/80 transition-all cursor-pointer ${
+                              isSelected
+                                ? "border-primary ring-2 ring-primary/35"
+                                : "border-border/70 hover:border-primary/50"
+                            }`}
+                          >
+                            <img
+                              src={icon.src}
+                              alt={`${activeCompanionMeta.name} ${icon.label}`}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            />
+                            {icon.isDefault && (
+                              <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-white/95 backdrop-blur-sm">
+                                Def
+                              </span>
+                            )}
+                            {icon.isCustom && (
+                              <span className="absolute bottom-1 left-1 rounded bg-primary/90 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-primary-foreground shadow">
+                                Custom
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
+                                <Check className="h-2.5 w-2.5" />
+                              </span>
+                            )}
+                          </button>
+                          {icon.isCustom && (
+                            <button
+                              type="button"
+                              data-testid={`remove-companion-icon-${icon.id}`}
+                              aria-label={`Remove ${activeCompanionMeta.name} ${icon.label}`}
+                              onClick={() =>
+                                void handleRemoveCustomCompanionAsset("icon", icon.id)
+                              }
+                              className="absolute bottom-1 right-1 z-10 flex h-5 w-5 items-center justify-center rounded-md border border-white/20 bg-black/75 text-white/90 shadow transition-colors hover:border-destructive/70 hover:bg-destructive hover:text-destructive-foreground cursor-pointer"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}

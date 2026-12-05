@@ -1,5 +1,6 @@
 export const TAP_EFFECT_IDS = [
   "ember",
+  "azure",
   "butterfly",
   "sakura",
   "sparkles",
@@ -17,6 +18,7 @@ export interface TapEffectOption {
 
 export const TAP_EFFECT_OPTIONS: readonly TapEffectOption[] = [
   { id: "ember", name: "Ember Sparks", subtitle: "Glowing sparks & ring" },
+  { id: "azure", name: "Azure Wave", subtitle: "Electric blue glow & drops" },
   { id: "butterfly", name: "Butterflies", subtitle: "Crimson spirit flutter" },
   { id: "sakura", name: "Sakura", subtitle: "Drifting blossom petals" },
   { id: "sparkles", name: "Sparkles", subtitle: "Starlight twinkle burst" },
@@ -35,7 +37,7 @@ export interface TapParticleSpec {
   scale: number;
   delayMs: number;
   color: string;
-  shape: "spark" | "butterfly" | "petal" | "star";
+  shape: "spark" | "droplet" | "butterfly" | "petal" | "star";
 }
 
 export function isTapEffectId(value: unknown): value is TapEffectId {
@@ -111,6 +113,13 @@ const PALETTES: Record<Exclude<TapEffectId, "off" | "ripple">, readonly string[]
     "#f97316",
     "#fde047",
   ],
+  azure: [
+    "#38bdf8",
+    "#0ea5e9",
+    "#60a5fa",
+    "#7dd3fc",
+    "#bae6fd",
+  ],
   butterfly: [
     "#f97316",
     "#ef4444",
@@ -134,6 +143,14 @@ const PALETTES: Record<Exclude<TapEffectId, "off" | "ripple">, readonly string[]
   ],
 };
 
+function shapeForEffect(effect: Exclude<TapEffectId, "off" | "ripple">): TapParticleSpec["shape"] {
+  if (effect === "butterfly") return "butterfly";
+  if (effect === "sakura") return "petal";
+  if (effect === "sparkles") return "star";
+  if (effect === "azure") return "droplet";
+  return "spark";
+}
+
 /**
  * Pure deterministic/seeded particle layout generator for tap bursts.
  * Lite mode cuts particle counts to keep lower-end devices locked at 60fps.
@@ -155,14 +172,7 @@ export function buildTapBurstParticles(
         : 7;
 
   const palette = PALETTES[effect];
-  const shape: TapParticleSpec["shape"] =
-    effect === "butterfly"
-      ? "butterfly"
-      : effect === "sakura"
-        ? "petal"
-        : effect === "sparkles"
-          ? "star"
-          : "spark";
+  const shape = shapeForEffect(effect);
 
   const particles: TapParticleSpec[] = [];
   const baseAngleOffset = ((seed * 37) % 360) * (Math.PI / 180);
@@ -171,7 +181,7 @@ export function buildTapBurstParticles(
     const jitter = (((seed + i * 19) % 17) - 8) * 0.04;
     const angle = baseAngleOffset + (i / count) * Math.PI * 2 + jitter;
     const baseDist =
-      effect === "butterfly" ? 42 : effect === "sakura" ? 38 : 34;
+      effect === "butterfly" ? 42 : effect === "sakura" ? 38 : 35;
     const dist = baseDist + ((seed + i * 13) % 18);
     // Butterflies & sakura gently float slightly upward
     const liftY = effect === "butterfly" ? -14 : effect === "sakura" ? -6 : 0;
@@ -179,7 +189,7 @@ export function buildTapBurstParticles(
     const dx = Math.round(Math.cos(angle) * dist);
     const dy = Math.round(Math.sin(angle) * dist + liftY);
     const rotateDeg =
-      effect === "butterfly"
+      effect === "butterfly" || effect === "azure"
         ? Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 90)
         : Math.round(((seed + i * 53) % 180) - 90);
     const scale = Number((0.78 + (((seed + i * 7) % 5) * 0.1)).toFixed(2));
@@ -216,6 +226,12 @@ function createShapeSvg(shape: TapParticleSpec["shape"], color: string): SVGSVGE
       "d",
       "M12 1.5L14.4 9.6L22.5 12L14.4 14.4L12 22.5L9.6 14.4L1.5 12L9.6 9.6L12 1.5Z",
     );
+  } else if (shape === "droplet") {
+    // Hydro water droplet / azure crystal
+    path.setAttribute(
+      "d",
+      "M12 2.2C12 2.2 5.5 10.1 5.5 14.8C5.5 18.5 8.4 21.5 12 21.5C15.6 21.5 18.5 18.5 18.5 14.8C18.5 10.1 12 2.2 12 2.2Z",
+    );
   } else {
     // Ember diamond spark
     path.setAttribute("d", "M12 2L16.2 12L12 22L7.8 12L12 2Z");
@@ -225,6 +241,7 @@ function createShapeSvg(shape: TapParticleSpec["shape"], color: string): SVGSVGE
 }
 
 const LAYER_ID = "hutaotik-tap-effects-layer";
+const BURST_CONTAINER_CLASS = "tap-fx-bursts";
 const MAX_ACTIVE_BURSTS = 6;
 const MIN_BURST_INTERVAL_MS = 45;
 
@@ -245,6 +262,23 @@ function getOrCreateLayer(): HTMLDivElement | null {
   return layer;
 }
 
+function getOrCreateSubContainer(className: string): HTMLDivElement | null {
+  const layer = getOrCreateLayer();
+  if (!layer) return null;
+  let container = layer.querySelector(`.${className}`) as HTMLDivElement | null;
+  if (!container) {
+    container = document.createElement("div");
+    container.className = className;
+    layer.appendChild(container);
+  }
+  return container;
+}
+
+function getActiveEffect(): TapEffectId {
+  const attr = document.documentElement?.dataset?.tapEffect;
+  return isTapEffectId(attr) ? attr : loadTapEffect();
+}
+
 export function spawnTapEffectAt(
   x: number,
   y: number,
@@ -253,15 +287,15 @@ export function spawnTapEffectAt(
   if (typeof window === "undefined" || typeof document === "undefined") return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
 
-  const effect = overrideEffect ?? (document.documentElement?.dataset?.tapEffect as TapEffectId | undefined) ?? loadTapEffect();
+  const effect = overrideEffect ?? getActiveEffect();
   if (!isTapEffectId(effect) || effect === "off") return;
 
-  const layer = getOrCreateLayer();
-  if (!layer) return;
+  const burstsContainer = getOrCreateSubContainer(BURST_CONTAINER_CLASS);
+  if (!burstsContainer) return;
 
   // Enforce strict active burst cap for smooth mobile performance
-  while (layer.childElementCount >= MAX_ACTIVE_BURSTS) {
-    layer.firstElementChild?.remove();
+  while (burstsContainer.childElementCount >= MAX_ACTIVE_BURSTS) {
+    burstsContainer.firstElementChild?.remove();
   }
 
   const liteMode = document.documentElement?.dataset?.effectivePerformance === "lite";
@@ -295,7 +329,7 @@ export function spawnTapEffectAt(
     burst.appendChild(node);
   }
 
-  layer.appendChild(burst);
+  burstsContainer.appendChild(burst);
 
   const lifetimeMs = effect === "butterfly" || effect === "sakura" ? 760 : 620;
   window.setTimeout(() => {
@@ -305,7 +339,7 @@ export function spawnTapEffectAt(
 
 /**
  * Installs a single passive global pointerdown listener that spawns
- * GPU-accelerated tap effects wherever the user taps or clicks.
+ * GPU-accelerated tap bursts on press (without drag trails).
  */
 export function installGlobalTapEffects(): void {
   if (tapEffectsInstalled) return;
@@ -323,12 +357,14 @@ export function installGlobalTapEffects(): void {
     "pointerdown",
     (event: PointerEvent) => {
       if (event.button > 0) return; // Ignore right/middle clicks
+
       if (
         event.target instanceof Element &&
         event.target.closest("[data-tap-effect-picker]")
       ) {
         return;
       }
+
       const now = performance.now();
       if (now - lastBurstAt < MIN_BURST_INTERVAL_MS) return;
       lastBurstAt = now;

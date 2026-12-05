@@ -1873,6 +1873,12 @@ summary:active {
   pointer-events: none;
 }
 
+.tap-fx-bursts {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
 .tap-fx-ring {
   position: absolute;
   left: -24px;
@@ -1885,6 +1891,10 @@ summary:active {
   opacity: 0;
   animation: tap-fx-ring-out 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
+}
+
+.tap-fx-burst--azure .tap-fx-ring {
+  border-color: rgba(56, 189, 248, 0.84);
 }
 
 .tap-fx-burst--butterfly .tap-fx-ring {
@@ -1963,6 +1973,13 @@ summary:active {
   top: -7.5px;
   width: 15px;
   height: 15px;
+}
+
+.tap-fx-particle--droplet {
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
 }
 
 @keyframes tap-fx-ring-out {
