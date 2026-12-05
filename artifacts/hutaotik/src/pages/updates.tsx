@@ -31,6 +31,7 @@ import {
   type AvailableRelease,
 } from "@/lib/app-updates";
 import { DownloadProgressCard } from "@/components/download-progress-card";
+import { CompanionMascot } from "@/components/companion-mascot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -219,7 +220,8 @@ export default function Updates({ initialState }: { initialState?: UpdatesInitia
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {/* App Version & Live Update Checker Card */}
-      <section className="animate-card-bounce-in rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+      <section className="relative mt-6 animate-card-bounce-in rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+        <CompanionMascot pose="bell" variant="card-top" slot="updates" />
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary border border-primary/25">

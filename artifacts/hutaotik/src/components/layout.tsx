@@ -37,7 +37,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiUrl } from "@/lib/api-url";
 import { loadBrandingImages, onBrandingChanged } from "@/lib/app-branding";
-import { CompanionMascot } from "@/components/companion-mascot";
+import { CompanionFooterPair, CompanionMascot } from "@/components/companion-mascot";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
 
@@ -219,7 +219,7 @@ export const USER_NAV_ITEMS = [
   {
     path: "/taotools",
     label: "Taotools",
-    description: "Convert, crop & compress video, audio & images",
+    description: "Convert, crop, compress & edit audio tags/metadata",
     icon: Wand2,
     testId: "nav-taotools",
   },
@@ -516,7 +516,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </nav>
         </header>
 
-        <CompanionMascot />
+        <CompanionMascot pose="peek" variant="hero" slot="hero" />
       </div>
 
       {/* Admin TikTok profile card */}
@@ -566,7 +566,8 @@ export function Layout({ children }: { children: ReactNode }) {
       </Dialog>
 
       {/* ── Footer ───────────────────────────────────── */}
-      <footer className="py-6 border-t border-border space-y-5">
+      <footer className="relative py-6 border-t border-border space-y-5">
+        <CompanionFooterPair />
         <div className="max-w-2xl mx-auto px-4 text-center">
           <Dialog>
             <DialogTrigger asChild>

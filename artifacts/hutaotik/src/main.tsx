@@ -19,6 +19,7 @@ import {
   installInteractivePolish,
   loadVisualEffects,
 } from "@/lib/visual-effects";
+import { installGlobalTapEffects } from "@/lib/tap-effects";
 
 // Prevent benign Chromium "ResizeObserver loop completed with undelivered notifications."
 // errors triggered when Radix poppers/sliders measure inside animated or hidden-tab layouts.
@@ -54,6 +55,7 @@ applyBounceAnimation(loadBounceAnimationEnabled());
 applyVisualEffects(loadVisualEffects());
 installGlobalTapBounce();
 installInteractivePolish();
+installGlobalTapEffects();
 applyDisplayScale(loadDisplayScale());
 applyTopBarOffset(loadTopBarOffset());
 applyFontStyle(loadFontStyle());

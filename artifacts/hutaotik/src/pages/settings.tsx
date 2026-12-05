@@ -39,7 +39,9 @@ import {
 } from "@/lib/font-style";
 import {
   COMPANION_CHARACTER_OPTIONS,
+  COMPANION_POSES,
   getCompanionCharacterMeta,
+  getCompanionPoseAsset,
   loadCompanionCharacter,
   saveCompanionCharacter,
   type CompanionCharacterId,
@@ -89,6 +91,14 @@ import {
   loadBounceAnimationEnabled,
   saveBounceAnimationEnabled,
 } from "@/lib/bounce-animation";
+import {
+  getTapEffectOption,
+  loadTapEffect,
+  saveTapEffect,
+  spawnTapEffectAt,
+  TAP_EFFECT_OPTIONS,
+  type TapEffectId,
+} from "@/lib/tap-effects";
 import {
   getScreenTransitionMeta,
   isScreenTransition,
@@ -262,6 +272,7 @@ export default function Settings() {
   const [visualEffects, setVisualEffects] = useState<VisualEffectsPreferences>(
     () => loadVisualEffects(),
   );
+  const [tapEffect, setTapEffect] = useState<TapEffectId>(() => loadTapEffect());
   const [dropdownAnimation, setDropdownAnimation] = useState<DropdownAnimation>(
     () => loadDropdownAnimation(),
   );
@@ -586,12 +597,26 @@ export default function Settings() {
   );
   const activeStyleMeta = getUiStyleMeta(uiStyle);
   const activeCompanionMeta = getCompanionCharacterMeta(companionCharacter);
+  const activeTapEffectMeta = getTapEffectOption(tapEffect);
   const activeDropdownMeta = getDropdownAnimationMeta(dropdownAnimation);
   const activeTransitionMeta = getScreenTransitionMeta(screenTransition);
   const activeThemeName = selectedPresetObj ? selectedPresetObj.name : "Custom";
   const updateCompanionCharacter = (nextId: CompanionCharacterId) => {
     saveCompanionCharacter(nextId);
     setCompanionCharacter(nextId);
+  };
+  const updateTapEffect = (
+    nextId: TapEffectId,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    const nextOption = saveTapEffect(nextId);
+    setTapEffect(nextOption.id);
+    if (nextOption.id !== "off") {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX > 0 ? event.clientX : rect.left + rect.width / 2;
+      const y = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2;
+      spawnTapEffectAt(x, y, nextOption.id);
+    }
   };
   const perfSummaryLabel =
     visualEffects.performanceMode === "auto"
@@ -756,6 +781,43 @@ export default function Settings() {
                 );
               })}
             </div>
+
+            {companionCharacter !== "off" && (
+              <div
+                data-testid="companion-poses-preview"
+                className="rounded-xl border border-border/70 bg-background/55 px-3 py-2.5 space-y-2"
+              >
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Included poses around the app
+                </p>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {COMPANION_POSES.map((pose) => {
+                    const poseAsset = getCompanionPoseAsset(companionCharacter, pose);
+                    if (!poseAsset) return null;
+                    return (
+                      <div
+                        key={pose}
+                        className="flex flex-col items-center gap-1 rounded-lg border border-border/50 bg-card/70 py-1.5 px-1"
+                      >
+                        <img
+                          src={poseAsset.staticPath}
+                          alt={`${activeCompanionMeta.name} ${poseAsset.label}`}
+                          width={36}
+                          height={36}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="companion-pixel-art h-9 w-9 object-contain object-bottom"
+                        />
+                        <span className="text-[10px] font-medium text-muted-foreground leading-none">
+                          {poseAsset.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </details>
 
@@ -1009,6 +1071,47 @@ export default function Settings() {
                   }
                   aria-label="Ambient backdrop orbs"
                 />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border bg-background/70 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  Tap Effects
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {activeTapEffectMeta.name}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {TAP_EFFECT_OPTIONS.map((option) => {
+                  const selected = tapEffect === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      data-tap-effect-picker="true"
+                      data-testid={`tap-effect-option-${option.id}`}
+                      aria-pressed={selected}
+                      onClick={(event) => updateTapEffect(option.id, event)}
+                      className={`group flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-all cursor-pointer ${
+                        selected
+                          ? "border-primary bg-primary/10 text-foreground shadow-xs"
+                          : "border-border/70 bg-card/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      }`}
+                    >
+                      <span className="flex w-full items-center justify-between gap-1 text-xs font-semibold">
+                        <span className="truncate">{option.name}</span>
+                        {selected && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        )}
+                      </span>
+                      <span className="mt-0.5 line-clamp-1 text-[10px] leading-tight text-muted-foreground">
+                        {option.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -39,6 +39,7 @@ import { FacebookSection, seedFacebookInfoCache } from "@/components/facebook-se
 import { SocialVideoSection, seedSocialInfoCache } from "@/components/social-video-section";
 import { YoutubeSection, seedYouTubeInfoCache } from "@/components/youtube-section";
 import { TwitterSection, seedTwitterInfoCache } from "@/components/twitter-section";
+import { CompanionMascot } from "@/components/companion-mascot";
 import { isTwitterUrl } from "@/lib/twitter-url";
 import { extractFirstHttpUrl, isPinterestUrl } from "@/lib/pinterest-url";
 import { isInstagramUrl } from "@/lib/instagram-url";
@@ -1133,7 +1134,8 @@ export default function Home() {
       </div>
 
       {/* ── DOWNLOAD LOCATION CARD ─────────────────── */}
-      <div className="animate-card-bounce-in bg-card rounded-2xl border border-border p-4 shadow-sm space-y-3" style={{ animationDelay: "75ms" }}>
+      <div className="relative !mt-14 animate-card-bounce-in bg-card rounded-2xl border border-border p-4 shadow-sm space-y-3" style={{ animationDelay: "75ms" }}>
+        <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0 border border-primary/30">
@@ -1322,14 +1324,15 @@ export default function Home() {
         <>
           {/* How-to hint */}
           {!video && !isLoading && (
-            <div key="tt-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "140ms" }}>
+            <div key="tt-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-center gap-3 shadow-sm" style={{ animationDelay: "140ms" }}>
               <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0">
                 <Copy className="w-4 h-4 text-primary" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-foreground leading-tight">Copy TikTok Link</p>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">Grab any video or photo carousel URL from TikTok, paste it above, or share directly to HutaoTik.</p>
               </div>
+              <CompanionMascot pose="curious" variant="inline" slot="home-hint" className="shrink-0 self-end -mb-1" />
             </div>
           )}
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ArrowRightLeft, Check, ChevronDown, Crop, FolderCheck, Wand2 } from "lucide-react";
+import { Archive, ArrowRightLeft, Check, ChevronDown, Crop, FolderCheck, Tags, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +11,8 @@ import {
 import { TaoCompressorSection } from "@/components/tao-compressor";
 import { TaoConverterSection } from "@/components/tao-converter";
 import { TaoCropperSection } from "@/components/tao-cropper";
+import { TaoMetadataSection } from "@/components/tao-metadata";
+import { CompanionMascot } from "@/components/companion-mascot";
 import {
   createAndSetDeviceFolder,
   getStoredFolderName,
@@ -18,7 +20,7 @@ import {
 } from "@/lib/download-folder";
 import { useToast } from "@/hooks/use-toast";
 
-export type TaotoolsTab = "converter" | "cropper" | "compressor";
+export type TaotoolsTab = "converter" | "cropper" | "compressor" | "metadata";
 
 const TAOTOOLS_OPTIONS: Array<{
   id: TaotoolsTab;
@@ -47,6 +49,13 @@ const TAOTOOLS_OPTIONS: Array<{
     summary: "Shrink video file size (H.264 MP4)",
     icon: Archive,
     testId: "taotools-tab-compressor",
+  },
+  {
+    id: "metadata",
+    label: "TaoMetadata",
+    summary: "Metadata viewer & lossless audio tag changer",
+    icon: Tags,
+    testId: "taotools-tab-metadata",
   },
 ];
 
@@ -145,40 +154,55 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
       </div>
 
       {/* Keep all tool panels mounted so active conversions, crops & compressions never abort */}
-      <div
-        data-testid="taotools-panel-converter"
-        hidden={activeTab !== "converter"}
-        aria-hidden={activeTab !== "converter"}
-        className={activeTab === "converter" ? "animate-card-bounce-in" : "hidden"}
-      >
-        <TaoConverterSection
-          folderName={folderName}
-          onOpenFolderPicker={handleOpenFolderPicker}
-        />
-      </div>
+      <div className="relative !mt-14">
+        <CompanionMascot pose="thinking" variant="card-top" slot="taotools" />
+        <div
+          data-testid="taotools-panel-converter"
+          hidden={activeTab !== "converter"}
+          aria-hidden={activeTab !== "converter"}
+          className={activeTab === "converter" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoConverterSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
 
-      <div
-        data-testid="taotools-panel-cropper"
-        hidden={activeTab !== "cropper"}
-        aria-hidden={activeTab !== "cropper"}
-        className={activeTab === "cropper" ? "animate-card-bounce-in" : "hidden"}
-      >
-        <TaoCropperSection
-          folderName={folderName}
-          onOpenFolderPicker={handleOpenFolderPicker}
-        />
-      </div>
+        <div
+          data-testid="taotools-panel-cropper"
+          hidden={activeTab !== "cropper"}
+          aria-hidden={activeTab !== "cropper"}
+          className={activeTab === "cropper" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoCropperSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
 
-      <div
-        data-testid="taotools-panel-compressor"
-        hidden={activeTab !== "compressor"}
-        aria-hidden={activeTab !== "compressor"}
-        className={activeTab === "compressor" ? "animate-card-bounce-in" : "hidden"}
-      >
-        <TaoCompressorSection
-          folderName={folderName}
-          onOpenFolderPicker={handleOpenFolderPicker}
-        />
+        <div
+          data-testid="taotools-panel-compressor"
+          hidden={activeTab !== "compressor"}
+          aria-hidden={activeTab !== "compressor"}
+          className={activeTab === "compressor" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoCompressorSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+
+        <div
+          data-testid="taotools-panel-metadata"
+          hidden={activeTab !== "metadata"}
+          aria-hidden={activeTab !== "metadata"}
+          className={activeTab === "metadata" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoMetadataSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
       </div>
     </div>
   );

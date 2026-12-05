@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COMPANION_CHARACTER_IDS,
   COMPANION_CHARACTER_OPTIONS,
+  COMPANION_POSES,
   COMPANION_STORAGE_KEY,
   DEFAULT_COMPANION_CHARACTER,
   getCompanionCharacterMeta,
+  getCompanionPoseAsset,
   isCompanionCharacterId,
   loadCompanionCharacter,
   onCompanionCharacterChanged,
@@ -65,21 +67,31 @@ describe("companion-character", () => {
     const offMeta = getCompanionCharacterMeta("off");
     expect(offMeta.gifPath).toBeNull();
     expect(offMeta.staticPath).toBeNull();
+    expect(offMeta.poses).toBeNull();
+    expect(getCompanionPoseAsset("off", "bell")).toBeNull();
   });
 
-  it("ships lightweight extracted GIF and static PNG assets for Lily, Robin, and Yangyang", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for Lily, Robin, and Yangyang", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
+    expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
+
     for (const option of COMPANION_CHARACTER_OPTIONS) {
       if (option.id === "off") continue;
-      expect(option.gifPath).toBeTruthy();
-      expect(option.staticPath).toBeTruthy();
-      const gifAbs = path.join(publicDir, option.gifPath!.replace(/^\/+/, ""));
-      const pngAbs = path.join(publicDir, option.staticPath!.replace(/^\/+/, ""));
-      expect(fs.existsSync(gifAbs)).toBe(true);
-      expect(fs.existsSync(pngAbs)).toBe(true);
-      // Keep assets lightweight (< 50 KB each) for fast low-end device performance
-      expect(fs.statSync(gifAbs).size).toBeLessThan(50 * 1024);
-      expect(fs.statSync(pngAbs).size).toBeLessThan(10 * 1024);
+      expect(option.poses).not.toBeNull();
+
+      for (const pose of COMPANION_POSES) {
+        const asset = getCompanionPoseAsset(option.id, pose);
+        expect(asset).not.toBeNull();
+        expect(asset!.pose).toBe(pose);
+
+        const gifAbs = path.join(publicDir, asset!.gifPath.replace(/^\/+/, ""));
+        const pngAbs = path.join(publicDir, asset!.staticPath.replace(/^\/+/, ""));
+        expect(fs.existsSync(gifAbs)).toBe(true);
+        expect(fs.existsSync(pngAbs)).toBe(true);
+        // Keep assets lightweight (< 50 KB GIF / < 10 KB PNG) for fast low-end device performance
+        expect(fs.statSync(gifAbs).size).toBeLessThan(50 * 1024);
+        expect(fs.statSync(pngAbs).size).toBeLessThan(10 * 1024);
+      }
     }
   });
 });

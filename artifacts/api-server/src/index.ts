@@ -1,3 +1,4 @@
+import { isUsingMockDb, pool } from "@workspace/db";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startMonitor } from "./lib/monitor";
@@ -18,10 +19,20 @@ app.listen(port, "0.0.0.0", (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  if (process.env.DATABASE_URL) {
-    void ensureAppUpdatesSchema();
-    startMonitor();
-    // Re-download any existing thumbnails that still point to expiring CDN URLs
-    void recacheThumbnails();
+  if (process.env.DATABASE_URL && !isUsingMockDb && pool) {
+    void pool
+      .query("SELECT 1")
+      .then(() => {
+        void ensureAppUpdatesSchema();
+        startMonitor();
+        // Re-download any existing thumbnails that still point to expiring CDN URLs
+        void recacheThumbnails();
+      })
+      .catch((dbErr) => {
+        logger.warn(
+          { err: dbErr },
+          "Database unreachable on startup; skipping background schema/monitor/thumbnail tasks.",
+        );
+      });
   }
 });

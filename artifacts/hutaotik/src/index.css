@@ -1856,7 +1856,191 @@ summary:active {
   }
 }
 
+/* ── Global Interactive Tap Effects (GPU-composited transform + opacity only) ── */
+.tap-fx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.tap-fx-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.tap-fx-ring {
+  position: absolute;
+  left: -24px;
+  top: -24px;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  border: 2px solid hsl(var(--primary) / 0.78);
+  transform: translate3d(0, 0, 0) scale(0.18);
+  opacity: 0;
+  animation: tap-fx-ring-out 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.tap-fx-burst--butterfly .tap-fx-ring {
+  border-color: rgba(251, 146, 60, 0.72);
+}
+
+.tap-fx-burst--sakura .tap-fx-ring {
+  border-color: rgba(244, 114, 182, 0.68);
+}
+
+.tap-fx-burst--sparkles .tap-fx-ring {
+  border-color: rgba(253, 224, 71, 0.72);
+}
+
+.tap-fx-burst--ripple .tap-fx-ring {
+  left: -30px;
+  top: -30px;
+  width: 60px;
+  height: 60px;
+  border-width: 1.75px;
+  border-color: hsl(var(--primary) / 0.85);
+  background: radial-gradient(circle, hsl(var(--primary) / 0.18) 0%, transparent 72%);
+  animation-duration: 540ms;
+}
+
+.tap-fx-ring--outer {
+  left: -36px !important;
+  top: -36px !important;
+  width: 72px !important;
+  height: 72px !important;
+  border-width: 1.25px !important;
+  background: none !important;
+  border-color: hsl(var(--primary) / 0.45) !important;
+  animation-delay: 80ms;
+  animation-duration: 580ms !important;
+}
+
+.tap-fx-particle {
+  position: absolute;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  opacity: 0;
+  animation: tap-fx-particle-fly 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.tap-fx-particle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tap-fx-particle--butterfly {
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  animation-name: tap-fx-flutter;
+  animation-duration: 700ms;
+}
+
+.tap-fx-particle--petal {
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  animation-name: tap-fx-drift;
+  animation-duration: 680ms;
+}
+
+.tap-fx-particle--star {
+  left: -7.5px;
+  top: -7.5px;
+  width: 15px;
+  height: 15px;
+}
+
+@keyframes tap-fx-ring-out {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.18);
+    opacity: 0.92;
+  }
+  70% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes tap-fx-particle-fly {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.42) rotate(0deg);
+    opacity: 0.98;
+  }
+  30% {
+    transform: translate3d(calc(var(--fx-x, 0px) * 0.45), calc(var(--fx-y, 0px) * 0.45), 0)
+      scale(var(--fx-scale, 1))
+      rotate(calc(var(--fx-rot, 45deg) * 0.45));
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--fx-x, 0px), var(--fx-y, 0px), 0)
+      scale(calc(var(--fx-scale, 1) * 0.32))
+      rotate(var(--fx-rot, 45deg));
+    opacity: 0;
+  }
+}
+
+@keyframes tap-fx-flutter {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+    opacity: 0.96;
+  }
+  40% {
+    transform: translate3d(calc(var(--fx-x, 0px) * 0.55), calc(var(--fx-y, 0px) * 0.5), 0)
+      scale(var(--fx-scale, 1))
+      rotate(calc(var(--fx-rot, 0deg) * 0.6));
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--fx-x, 0px), calc(var(--fx-y, 0px) - 10px), 0)
+      scale(0.45)
+      rotate(var(--fx-rot, 0deg));
+    opacity: 0;
+  }
+}
+
+@keyframes tap-fx-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+    opacity: 0.95;
+  }
+  45% {
+    transform: translate3d(calc(var(--fx-x, 0px) * 0.65), calc(var(--fx-y, 0px) * 0.55), 0)
+      scale(var(--fx-scale, 1))
+      rotate(calc(var(--fx-rot, 45deg) * 0.7));
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(var(--fx-x, 0px), calc(var(--fx-y, 0px) + 12px), 0)
+      scale(0.5)
+      rotate(calc(var(--fx-rot, 45deg) * 1.6));
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .tap-fx-layer {
+    display: none !important;
+  }
+
   html.theme-transition::after,
   .theme-preset-swatch,
   .liquid-glass-orb,

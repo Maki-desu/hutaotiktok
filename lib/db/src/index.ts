@@ -434,18 +434,37 @@ export function createInMemoryMockDb(): DrizzleDb {
   return mockDb as unknown as DrizzleDb;
 }
 
+function isUnreachableRenderInternalDbUrl(rawUrl: string): boolean {
+  if (process.env.RENDER === "true" || Boolean(process.env.RENDER_SERVICE_ID)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    // Render private internal DB hostnames (e.g. dpg-xxxx-a) have no TLD/dots
+    // and only resolve inside Render's private network.
+    return /^dpg-[a-z0-9-]+$/i.test(host) && !host.includes(".");
+  } catch {
+    return false;
+  }
+}
+
 let pool: pg.Pool | null = null;
 let db: DrizzleDb;
+let isUsingMockDb = false;
 
-if (process.env.DATABASE_URL) {
+if (process.env.DATABASE_URL && !isUnreachableRenderInternalDbUrl(process.env.DATABASE_URL)) {
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
   db = drizzle(pool, { schema });
 } else {
+  isUsingMockDb = true;
   console.warn(
-    "[AI Studio] DATABASE_URL not set — using in-memory mock database (data will reset on restart).",
+    process.env.DATABASE_URL
+      ? "[AI Studio] DATABASE_URL points to a Render-internal host unreachable in this environment — using in-memory mock database."
+      : "[AI Studio] DATABASE_URL not set — using in-memory mock database (data will reset on restart).",
   );
   db = createInMemoryMockDb();
 }
 
-export { pool, db };
+export { pool, db, isUsingMockDb };
 export * from "./schema";

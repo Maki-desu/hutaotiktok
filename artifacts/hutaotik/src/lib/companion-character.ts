@@ -2,16 +2,36 @@ export const COMPANION_CHARACTER_IDS = ["lily", "robin", "yangyang", "off"] as c
 
 export type CompanionCharacterId = (typeof COMPANION_CHARACTER_IDS)[number];
 
+export const COMPANION_POSES = ["peek", "curious", "blush", "thinking", "bell"] as const;
+
+export type CompanionPose = (typeof COMPANION_POSES)[number];
+
+export interface CompanionPoseAsset {
+  pose: CompanionPose;
+  label: string;
+  gifPath: string;
+  staticPath: string;
+}
+
 export interface CompanionCharacterMeta {
   id: CompanionCharacterId;
   name: string;
   gifPath: string | null;
   staticPath: string | null;
+  poses: Record<CompanionPose, CompanionPoseAsset> | null;
 }
 
 export const DEFAULT_COMPANION_CHARACTER: CompanionCharacterId = "lily";
 export const COMPANION_STORAGE_KEY = "hutaotik-companion-character-v1";
 export const COMPANION_CHANGED_EVENT = "hutaotik:companion-character-changed";
+
+const POSE_LABELS: Record<CompanionPose, string> = {
+  peek: "Peek",
+  curious: "Curious",
+  blush: "Blush",
+  thinking: "Thinking",
+  bell: "Bell",
+};
 
 function resolvePublicAssetPath(relPath: string): string {
   const rawBase =
@@ -24,30 +44,65 @@ function resolvePublicAssetPath(relPath: string): string {
   return `${normalizedBase}${relPath.replace(/^\/+/, "")}`;
 }
 
+function buildPoseMap(id: Exclude<CompanionCharacterId, "off">): Record<CompanionPose, CompanionPoseAsset> {
+  return {
+    peek: {
+      pose: "peek",
+      label: POSE_LABELS.peek,
+      gifPath: resolvePublicAssetPath(`companions/${id}-peek.gif`),
+      staticPath: resolvePublicAssetPath(`companions/${id}-peek-static.png`),
+    },
+    curious: {
+      pose: "curious",
+      label: POSE_LABELS.curious,
+      gifPath: resolvePublicAssetPath(`companions/${id}-curious.gif`),
+      staticPath: resolvePublicAssetPath(`companions/${id}-curious-static.png`),
+    },
+    blush: {
+      pose: "blush",
+      label: POSE_LABELS.blush,
+      gifPath: resolvePublicAssetPath(`companions/${id}-blush.gif`),
+      staticPath: resolvePublicAssetPath(`companions/${id}-blush-static.png`),
+    },
+    thinking: {
+      pose: "thinking",
+      label: POSE_LABELS.thinking,
+      gifPath: resolvePublicAssetPath(`companions/${id}-thinking.gif`),
+      staticPath: resolvePublicAssetPath(`companions/${id}-thinking-static.png`),
+    },
+    bell: {
+      pose: "bell",
+      label: POSE_LABELS.bell,
+      gifPath: resolvePublicAssetPath(`companions/${id}-bell.gif`),
+      staticPath: resolvePublicAssetPath(`companions/${id}-bell-static.png`),
+    },
+  };
+}
+
+function createCharacterOption(
+  id: Exclude<CompanionCharacterId, "off">,
+  name: string,
+): CompanionCharacterMeta {
+  const poses = buildPoseMap(id);
+  return {
+    id,
+    name,
+    gifPath: poses.peek.gifPath,
+    staticPath: poses.peek.staticPath,
+    poses,
+  };
+}
+
 export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
-  {
-    id: "lily",
-    name: "Lily",
-    gifPath: resolvePublicAssetPath("companions/lily.gif"),
-    staticPath: resolvePublicAssetPath("companions/lily-static.png"),
-  },
-  {
-    id: "robin",
-    name: "Robin",
-    gifPath: resolvePublicAssetPath("companions/robin.gif"),
-    staticPath: resolvePublicAssetPath("companions/robin-static.png"),
-  },
-  {
-    id: "yangyang",
-    name: "Yangyang",
-    gifPath: resolvePublicAssetPath("companions/yangyang.gif"),
-    staticPath: resolvePublicAssetPath("companions/yangyang-static.png"),
-  },
+  createCharacterOption("lily", "Lily"),
+  createCharacterOption("robin", "Robin"),
+  createCharacterOption("yangyang", "Yangyang"),
   {
     id: "off",
     name: "Off",
     gifPath: null,
     staticPath: null,
+    poses: null,
   },
 ] as const;
 
@@ -65,6 +120,15 @@ export function getCompanionCharacterMeta(
     COMPANION_CHARACTER_OPTIONS.find((option) => option.id === id) ??
     COMPANION_CHARACTER_OPTIONS[0]
   );
+}
+
+export function getCompanionPoseAsset(
+  id: string | null | undefined,
+  pose: CompanionPose = "peek",
+): CompanionPoseAsset | null {
+  const meta = getCompanionCharacterMeta(id);
+  if (!meta.poses) return null;
+  return meta.poses[pose] ?? meta.poses.peek;
 }
 
 export function loadCompanionCharacter(): CompanionCharacterId {
