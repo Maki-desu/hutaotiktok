@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import {
+  clearDatabaseAuthToken,
+  hasDatabaseAuthToken,
+  maskDatabaseLinkPreview,
+  setDatabaseAuthToken,
+  validateDatabaseLinkInput,
+} from "./database-connection";
+
+describe("database-connection client helpers", () => {
+  it("accepts valid external PostgreSQL URLs and masks credentials", () => {
+    const url = "postgresql://hutaoadmin:superSecret99@db.example.com:5432/hutaotik?sslmode=require";
+    expect(validateDatabaseLinkInput(url)).toBeNull();
+
+    const masked = maskDatabaseLinkPreview(url);
+    expect(masked).toBe("postgresql://hutaoadmin:****@db.example.com:5432/hutaotik");
+    expect(masked).not.toContain("superSecret99");
+  });
+
+  it("rejects non-postgres schemes, Render internal hosts, localhost, and whitespace", () => {
+    expect(validateDatabaseLinkInput("")).toMatch(/paste/i);
+    expect(validateDatabaseLinkInput("https://example.com/db")).toMatch(/postgresql/i);
+    expect(validateDatabaseLinkInput("postgres://u:p@dpg-dbpa6um1egvs73bhkq0g-a/app")).toMatch(/External Database URL/i);
+    expect(validateDatabaseLinkInput("postgres://u:p@localhost:5432/app")).toMatch(/Local or internal/i);
+    expect(validateDatabaseLinkInput("postgres://u:p@db.example.com/app with spaces")).toMatch(/spaces/i);
+  });
+
+  it("holds admin session tokens only in JS memory without requiring localStorage", () => {
+    clearDatabaseAuthToken();
+    expect(hasDatabaseAuthToken()).toBe(false);
+
+    setDatabaseAuthToken("mem-token-abc");
+    expect(hasDatabaseAuthToken()).toBe(true);
+    if (typeof globalThis.localStorage !== "undefined") {
+      expect(Object.keys(globalThis.localStorage).join(",")).not.toContain("mem-token-abc");
+    }
+
+    clearDatabaseAuthToken();
+    expect(hasDatabaseAuthToken()).toBe(false);
+  });
+});

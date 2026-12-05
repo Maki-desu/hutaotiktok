@@ -87,6 +87,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { DatabaseSettingsPanel } from "@/components/database-settings-panel";
 import {
   loadBounceAnimationEnabled,
   saveBounceAnimationEnabled,
@@ -1731,6 +1732,9 @@ export default function Settings() {
             </button>
           </div>
         </details>
+
+        {/* 10. Database Connection */}
+        <DatabaseSettingsPanel />
       </div>
     </div>
   );

@@ -1,6 +1,11 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
+import {
+  maskDatabaseUrl,
+  sanitizeDatabaseError,
+  validateDatabaseUrl,
+} from "./connection-url";
 
 const { Pool } = pg;
 
@@ -449,22 +454,341 @@ function isUnreachableRenderInternalDbUrl(rawUrl: string): boolean {
   }
 }
 
+export type DatabaseConnectionMode = "connected" | "fallback" | "removed";
+export type DatabaseConnectionSource = "env" | "custom" | "none";
+export type DatabaseLastAction = "initial" | "connected" | "removed" | "restored" | "redone";
+
+export interface DatabaseConnectionSummary {
+  mode: DatabaseConnectionMode;
+  source: DatabaseConnectionSource;
+  maskedUrl: string | null;
+  host: string | null;
+  databaseName: string | null;
+}
+
+export interface DatabaseConnectionStatus extends DatabaseConnectionSummary {
+  connected: boolean;
+  isUsingMockDb: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  previousSummary: DatabaseConnectionSummary | null;
+  redoSummary: DatabaseConnectionSummary | null;
+  lastAction: DatabaseLastAction;
+  lastChangedAt: string | null;
+}
+
+interface DatabaseSnapshot extends DatabaseConnectionSummary {
+  connectionUrl: string | null;
+  mockDbInstance: DrizzleDb | null;
+}
+
+function buildPgPoolConfig(connectionUrl: string, useSsl: boolean): pg.PoolConfig {
+  return {
+    connectionString: connectionUrl,
+    connectionTimeoutMillis: 6000,
+    idleTimeoutMillis: 30000,
+    max: 10,
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  };
+}
+
+function toSummary(snapshot: DatabaseSnapshot | null): DatabaseConnectionSummary | null {
+  if (!snapshot) return null;
+  return {
+    mode: snapshot.mode,
+    source: snapshot.source,
+    maskedUrl: snapshot.maskedUrl,
+    host: snapshot.host,
+    databaseName: snapshot.databaseName,
+  };
+}
+
 let pool: pg.Pool | null = null;
-let db: DrizzleDb;
+let activeDb: DrizzleDb;
 let isUsingMockDb = false;
 
-if (process.env.DATABASE_URL && !isUnreachableRenderInternalDbUrl(process.env.DATABASE_URL)) {
-  pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  db = drizzle(pool, { schema });
-} else {
+let currentSnapshot: DatabaseSnapshot;
+let undoSnapshot: DatabaseSnapshot | null = null;
+let redoSnapshot: DatabaseSnapshot | null = null;
+let lastAction: DatabaseLastAction = "initial";
+let lastChangedAt: string | null = null;
+
+function createInitialSnapshot(): DatabaseSnapshot {
+  const envUrl = process.env.DATABASE_URL?.trim();
+  if (envUrl && !isUnreachableRenderInternalDbUrl(envUrl)) {
+    const parsedMeta = (() => {
+      try {
+        const u = new URL(envUrl);
+        return {
+          maskedUrl: maskDatabaseUrl(envUrl),
+          host: u.hostname,
+          databaseName: u.pathname.replace(/^\/+/, "").split("/")[0] || "postgres",
+          useSsl: (u.searchParams.get("sslmode") ?? "").toLowerCase() !== "disable",
+        };
+      } catch {
+        return {
+          maskedUrl: maskDatabaseUrl(envUrl),
+          host: null,
+          databaseName: null,
+          useSsl: true,
+        };
+      }
+    })();
+
+    pool = new Pool(buildPgPoolConfig(envUrl, parsedMeta.useSsl));
+    activeDb = drizzle(pool, { schema });
+    isUsingMockDb = false;
+    return {
+      mode: "connected",
+      source: "env",
+      connectionUrl: envUrl,
+      maskedUrl: parsedMeta.maskedUrl,
+      host: parsedMeta.host,
+      databaseName: parsedMeta.databaseName,
+      mockDbInstance: null,
+    };
+  }
+
   isUsingMockDb = true;
   console.warn(
-    process.env.DATABASE_URL
+    envUrl
       ? "[AI Studio] DATABASE_URL points to a Render-internal host unreachable in this environment — using in-memory mock database."
       : "[AI Studio] DATABASE_URL not set — using in-memory mock database (data will reset on restart).",
   );
-  db = createInMemoryMockDb();
+  const initialMock = createInMemoryMockDb();
+  activeDb = initialMock;
+  return {
+    mode: "fallback",
+    source: "none",
+    connectionUrl: null,
+    maskedUrl: null,
+    host: null,
+    databaseName: null,
+    mockDbInstance: initialMock,
+  };
 }
 
-export { pool, db, isUsingMockDb };
+currentSnapshot = createInitialSnapshot();
+
+async function closePoolQuietly(targetPool: pg.Pool | null): Promise<void> {
+  if (!targetPool) return;
+  try {
+    await targetPool.end();
+  } catch {
+    /* ignore pool teardown errors */
+  }
+}
+
+export async function testDatabaseConnection(
+  rawUrl: string,
+): Promise<{
+  ok: true;
+  latencyMs: number;
+  maskedUrl: string;
+  host: string;
+  databaseName: string;
+} | { ok: false; error: string }> {
+  const validated = validateDatabaseUrl(rawUrl);
+  if (!validated.ok) {
+    return validated;
+  }
+
+  const probePool = new Pool({
+    ...buildPgPoolConfig(validated.parsed.normalizedUrl, validated.parsed.useSsl),
+    max: 1,
+  });
+  const startedAt = Date.now();
+  try {
+    await probePool.query("SELECT 1");
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    return {
+      ok: true,
+      latencyMs,
+      maskedUrl: validated.parsed.maskedUrl,
+      host: validated.parsed.host,
+      databaseName: validated.parsed.databaseName,
+    };
+  } catch (err) {
+    return { ok: false, error: sanitizeDatabaseError(err) };
+  } finally {
+    await closePoolQuietly(probePool);
+  }
+}
+
+async function applySnapshot(target: DatabaseSnapshot): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (target.connectionUrl) {
+    const sslMode = (() => {
+      try {
+        return (new URL(target.connectionUrl).searchParams.get("sslmode") ?? "").toLowerCase();
+      } catch {
+        return "";
+      }
+    })();
+    const nextPool = new Pool(buildPgPoolConfig(target.connectionUrl, sslMode !== "disable"));
+    try {
+      await nextPool.query("SELECT 1");
+    } catch (err) {
+      await closePoolQuietly(nextPool);
+      return { ok: false, error: sanitizeDatabaseError(err) };
+    }
+    const previousPool = pool;
+    pool = nextPool;
+    activeDb = drizzle(nextPool, { schema });
+    isUsingMockDb = false;
+    await closePoolQuietly(previousPool);
+    return { ok: true };
+  }
+
+  const previousPool = pool;
+  pool = null;
+  const mockInstance = target.mockDbInstance ?? createInMemoryMockDb();
+  target.mockDbInstance = mockInstance;
+  activeDb = mockInstance;
+  isUsingMockDb = true;
+  await closePoolQuietly(previousPool);
+  return { ok: true };
+}
+
+export async function connectDatabaseUrl(
+  rawUrl: string,
+): Promise<{ ok: true; status: DatabaseConnectionStatus } | { ok: false; error: string }> {
+  const validated = validateDatabaseUrl(rawUrl);
+  if (!validated.ok) {
+    return validated;
+  }
+
+  const nextSnapshot: DatabaseSnapshot = {
+    mode: "connected",
+    source: "custom",
+    connectionUrl: validated.parsed.normalizedUrl,
+    maskedUrl: validated.parsed.maskedUrl,
+    host: validated.parsed.host,
+    databaseName: validated.parsed.databaseName,
+    mockDbInstance: null,
+  };
+
+  const applied = await applySnapshot(nextSnapshot);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  undoSnapshot = currentSnapshot;
+  redoSnapshot = null;
+  currentSnapshot = nextSnapshot;
+  lastAction = "connected";
+  lastChangedAt = new Date().toISOString();
+
+  return { ok: true, status: getDatabaseConnectionStatus() };
+}
+
+export async function removeDatabaseConnection(): Promise<DatabaseConnectionStatus> {
+  const emptyFallback = createInMemoryMockDb();
+  const nextSnapshot: DatabaseSnapshot = {
+    mode: "removed",
+    source: "none",
+    connectionUrl: null,
+    maskedUrl: null,
+    host: null,
+    databaseName: null,
+    mockDbInstance: emptyFallback,
+  };
+
+  await applySnapshot(nextSnapshot);
+
+  undoSnapshot = currentSnapshot;
+  redoSnapshot = null;
+  currentSnapshot = nextSnapshot;
+  lastAction = "removed";
+  lastChangedAt = new Date().toISOString();
+
+  return getDatabaseConnectionStatus();
+}
+
+export async function restorePreviousDatabaseConnection(): Promise<
+  { ok: true; status: DatabaseConnectionStatus } | { ok: false; error: string }
+> {
+  if (!undoSnapshot) {
+    return { ok: false, error: "No previous database connection is available to restore." };
+  }
+
+  const target = undoSnapshot;
+  const applied = await applySnapshot(target);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  redoSnapshot = currentSnapshot;
+  currentSnapshot = target;
+  undoSnapshot = null;
+  lastAction = "restored";
+  lastChangedAt = new Date().toISOString();
+
+  return { ok: true, status: getDatabaseConnectionStatus() };
+}
+
+export async function redoDatabaseConnection(): Promise<
+  { ok: true; status: DatabaseConnectionStatus } | { ok: false; error: string }
+> {
+  if (!redoSnapshot) {
+    return { ok: false, error: "No undone database change is available to re-apply." };
+  }
+
+  const target = redoSnapshot;
+  const applied = await applySnapshot(target);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  undoSnapshot = currentSnapshot;
+  currentSnapshot = target;
+  redoSnapshot = null;
+  lastAction = "redone";
+  lastChangedAt = new Date().toISOString();
+
+  return { ok: true, status: getDatabaseConnectionStatus() };
+}
+
+export function getActivePool(): pg.Pool | null {
+  return pool;
+}
+
+export function getDatabaseConnectionStatus(): DatabaseConnectionStatus {
+  return {
+    mode: currentSnapshot.mode,
+    source: currentSnapshot.source,
+    maskedUrl: currentSnapshot.maskedUrl,
+    host: currentSnapshot.host,
+    databaseName: currentSnapshot.databaseName,
+    connected: currentSnapshot.mode === "connected",
+    isUsingMockDb,
+    canUndo: undoSnapshot !== null,
+    canRedo: redoSnapshot !== null,
+    previousSummary: toSummary(undoSnapshot),
+    redoSummary: toSummary(redoSnapshot),
+    lastAction,
+    lastChangedAt,
+  };
+}
+
+/**
+ * Live proxy that always delegates every Drizzle operation to the active
+ * database instance so hot-swapping or restoring a DB takes effect immediately
+ * across every route without restarting the server.
+ */
+const db: DrizzleDb = new Proxy({} as DrizzleDb, {
+  get(_target, prop, receiver) {
+    const value = Reflect.get(activeDb as object, prop, receiver);
+    return typeof value === "function" ? value.bind(activeDb) : value;
+  },
+});
+
+export {
+  pool,
+  db,
+  isUsingMockDb,
+  maskDatabaseUrl,
+  sanitizeDatabaseError,
+  validateDatabaseUrl,
+};
 export * from "./schema";
+

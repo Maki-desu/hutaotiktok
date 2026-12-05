@@ -18,6 +18,7 @@ import pinterestRouter from "./pinterest";
 import instagramRouter from "./instagram";
 import suggestionsRouter from "./suggestions";
 import customPushRouter from "./custom-push";
+import databaseRouter from "./database";
 
 const router: IRouter = Router();
 
@@ -40,5 +41,6 @@ router.use(pinterestRouter);
 router.use(instagramRouter);
 router.use(suggestionsRouter);
 router.use(customPushRouter);
+router.use(databaseRouter);
 
 export default router;

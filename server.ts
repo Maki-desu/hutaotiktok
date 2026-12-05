@@ -2,6 +2,7 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getActivePool, isUsingMockDb } from "./lib/db/src/index";
 import app from "./artifacts/api-server/src/app";
 import { logger } from "./artifacts/api-server/src/lib/logger";
 import { startMonitor } from "./artifacts/api-server/src/lib/monitor";
@@ -53,10 +54,21 @@ async function startServer() {
 
   app.listen(port, "0.0.0.0", () => {
     logger.info({ port, mode: isProduction ? "production" : "development" }, "HutaoTik server listening");
-    if (process.env.DATABASE_URL) {
-      void ensureAppUpdatesSchema();
-      startMonitor();
-      void recacheThumbnails();
+    const activePool = getActivePool();
+    if (process.env.DATABASE_URL && !isUsingMockDb && activePool) {
+      void activePool
+        .query("SELECT 1")
+        .then(() => {
+          void ensureAppUpdatesSchema();
+          startMonitor();
+          void recacheThumbnails();
+        })
+        .catch((dbErr) => {
+          logger.warn(
+            { err: dbErr },
+            "Database unreachable on startup; skipping background schema/monitor/thumbnail tasks.",
+          );
+        });
     }
   });
 }
