@@ -42,7 +42,11 @@ import {
   type DatabaseStatusResponse,
 } from "@/lib/database-connection";
 
-export function DatabaseSettingsPanel() {
+export function DatabaseSettingsPanel({
+  defaultOpen = false,
+}: {
+  defaultOpen?: boolean;
+} = {}) {
   const { toast } = useToast();
   const [status, setStatus] = useState<DatabaseStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
@@ -277,9 +281,10 @@ export function DatabaseSettingsPanel() {
   return (
     <>
       <details
+        open={defaultOpen || undefined}
         data-testid="database-settings-disclosure"
         className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-        style={{ animationDelay: "225ms" }}
+        style={{ animationDelay: "120ms" }}
       >
         <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
@@ -703,7 +708,7 @@ export function DatabaseSettingsPanel() {
             <span>
               <strong>Safe recovery included:</strong> If you do this by
               accident, you can click <strong>Restore Previous DB</strong> right
-              away in Settings to bring your previous connection and data back.
+              away on this page to bring your previous connection and data back.
             </span>
           </div>
 

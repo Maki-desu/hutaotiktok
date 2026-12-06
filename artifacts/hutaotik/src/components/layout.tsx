@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Coffee,
   Copy,
+  Database,
   ExternalLink,
   History as HistoryIcon,
   Home as HomeIcon,
@@ -250,6 +251,13 @@ export const USER_NAV_ITEMS = [
     description: "Report bugs & upvote ideas",
     icon: Lightbulb,
     testId: "nav-suggestions",
+  },
+  {
+    path: "/database",
+    label: "Database Connection",
+    description: "Switch or recover your database link",
+    icon: Database,
+    testId: "nav-database",
   },
 ] as const;
 

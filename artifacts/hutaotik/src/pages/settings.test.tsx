@@ -29,6 +29,8 @@ describe("Settings page SSR", () => {
     expect(html).not.toContain("notif-updates-switch");
     expect(html).not.toContain("notif-announcements-switch");
 
+    expect(html).not.toContain("database-settings-disclosure");
+    expect(html).not.toContain("Database Connection");
     expect(html).toContain("Settings");
     expect(html).toContain("Font Style");
     expect(html).toContain("Themes");

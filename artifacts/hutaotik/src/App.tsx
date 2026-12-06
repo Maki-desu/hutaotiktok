@@ -31,6 +31,7 @@ const History = lazy(() => import("@/pages/history"));
 const Updates = lazy(() => import("@/pages/updates"));
 const Suggestions = lazy(() => import("@/pages/suggestions"));
 const Settings = lazy(() => import("@/pages/settings"));
+const DatabaseConnection = lazy(() => import("@/pages/database-connection"));
 const TaotoolsPage = lazy(() => import("@/pages/taotools"));
 const Admin = lazy(() => import("@/pages/admin"));
 const Showcase = lazy(() => import("@/pages/showcase"));
@@ -184,6 +185,9 @@ export function Router() {
         break;
       case "/settings":
         transientScreen = <Settings />;
+        break;
+      case "/database":
+        transientScreen = <DatabaseConnection />;
         break;
       case "/showcase":
         transientScreen = <Showcase />;
