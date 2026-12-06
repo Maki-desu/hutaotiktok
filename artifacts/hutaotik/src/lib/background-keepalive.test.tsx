@@ -114,6 +114,9 @@ describe("Background Notifications & Menu Navigation Keep-Alive", () => {
     expect(homeSrc).toContain("keepalive-section-twitter");
     expect(homeSrc).toContain("keepalive-section-pinterest");
     expect(homeSrc).toContain("keepalive-section-instagram");
+    expect(homeSrc).toContain("keepalive-section-reddit");
+    expect(homeSrc).toContain("keepalive-section-threads");
+    expect(homeSrc).toContain("keepalive-section-terabox");
     expect(homeSrc).toContain("keepalive-section-tiktok");
 
     const selectPlatformMatch = homeSrc.match(/const selectPlatform =[\s\S]*?;\n/);

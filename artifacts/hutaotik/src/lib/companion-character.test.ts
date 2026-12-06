@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  COMPANION_CATEGORIES,
+  COMPANION_CATEGORY_OPTIONS,
   COMPANION_CHARACTER_IDS,
   COMPANION_CHARACTER_OPTIONS,
   COMPANION_POSES,
@@ -12,6 +14,7 @@ import {
   getCompanionCharacterMeta,
   getCompanionDisplayTitle,
   getCompanionPoseAsset,
+  getCompanionsByCategory,
   getCompanionTheme,
   isCompanionCharacterId,
   loadCompanionCharacter,
@@ -55,6 +58,10 @@ describe("companion-character", () => {
     expect(getCompanionDisplayTitle("yaemiko")).toBe("Yae Miko");
     expect(getCompanionDisplayTitle("zibai")).toBe("Zibai");
     expect(getCompanionDisplayTitle("linnea")).toBe("Linnea");
+    expect(getCompanionDisplayTitle("kurumi")).toBe("Kurumi");
+    expect(getCompanionDisplayTitle("eula")).toBe("Eula");
+    expect(getCompanionDisplayTitle("yoimiya")).toBe("Yoimiya");
+    expect(getCompanionDisplayTitle("shorekeeper")).toBe("Shorekeeper");
 
     storage.set(COMPANION_STORAGE_KEY, "unknown-character");
     expect(loadCompanionCharacter()).toBe("hutao");
@@ -74,12 +81,51 @@ describe("companion-character", () => {
       "yaemiko",
       "zibai",
       "linnea",
+      "kurumi",
+      "eula",
+      "yoimiya",
+      "shorekeeper",
       "off",
     ]);
     for (const id of COMPANION_CHARACTER_IDS) {
       expect(isCompanionCharacterId(id)).toBe(true);
     }
     expect(isCompanionCharacterId("cursor")).toBe(false);
+  });
+
+  it("groups every active companion under its franchise category", () => {
+    expect(COMPANION_CATEGORIES).toEqual(["genshin", "wuwa", "hsr", "endfield", "anime"]);
+    expect(COMPANION_CATEGORY_OPTIONS).toHaveLength(5);
+
+    const activeCount = COMPANION_CHARACTER_OPTIONS.filter((o) => o.id !== "off").length;
+    const groupedTotal = COMPANION_CATEGORIES.reduce(
+      (sum, category) => sum + getCompanionsByCategory(category).length,
+      0,
+    );
+    expect(groupedTotal).toBe(activeCount);
+    expect(getCompanionCharacterMeta("off").category).toBeNull();
+
+    expect(getCompanionsByCategory("genshin").map((c) => c.id)).toEqual(
+      expect.arrayContaining([
+        "hutao",
+        "yaemiko",
+        "furina",
+        "sandrone",
+        "columbina",
+        "zibai",
+        "linnea",
+        "eula",
+        "yoimiya",
+      ]),
+    );
+    expect(getCompanionsByCategory("wuwa").map((c) => c.id)).toEqual(
+      expect.arrayContaining(["lily", "yangyang", "phrolova", "denia", "shorekeeper"]),
+    );
+    expect(getCompanionsByCategory("hsr").map((c) => c.id)).toEqual(["robin"]);
+    expect(getCompanionsByCategory("endfield").map((c) => c.id)).toEqual(["perlica"]);
+    expect(getCompanionsByCategory("anime").map((c) => c.id)).toEqual(
+      expect.arrayContaining(["frieren", "kurumi"]),
+    );
   });
 
   it("persists selections, broadcasts changes, and supports disabling", () => {
@@ -129,7 +175,7 @@ describe("companion-character", () => {
       expect(theme!.gradientEnd).toMatch(/^#[0-9a-f]{6}$/i);
       accents.add(theme!.accent.toLowerCase());
     }
-    expect(accents.size).toBe(14);
+    expect(accents.size).toBe(18);
     expect(getCompanionTheme("frieren")?.accent).toBe("#e2e8f0");
     expect(getCompanionTheme("perlica")?.accent).toBe("#facc15");
     expect(getCompanionTheme("sandrone")?.accent).toBe("#c98a5b");
@@ -143,9 +189,13 @@ describe("companion-character", () => {
     expect(getCompanionTheme("yaemiko")?.accent).toBe("#fb7185");
     expect(getCompanionTheme("zibai")?.accent).toBe("#34d399");
     expect(getCompanionTheme("linnea")?.accent).toBe("#fda4af");
+    expect(getCompanionTheme("kurumi")?.accent).toBe("#dc2626");
+    expect(getCompanionTheme("eula")?.accent).toBe("#67e8f9");
+    expect(getCompanionTheme("yoimiya")?.accent).toBe("#fb923c");
+    expect(getCompanionTheme("shorekeeper")?.accent).toBe("#60a5fa");
   });
 
-  it("ships all 5 lightweight animated GIF and static PNG poses for all 14 companions", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for all 18 companions", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
     expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
 

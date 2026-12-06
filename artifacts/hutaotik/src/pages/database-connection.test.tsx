@@ -15,6 +15,7 @@ describe("DatabaseConnectionPage SSR", () => {
     expect(html).toContain("Join Discord for New Database Link");
     expect(html).toContain("Do not change if everything works:");
     expect(html).toContain("database-settings-disclosure");
-    expect(html).toContain("open=\"\"");
+    expect(html).toContain('data-open="true"');
+    expect(html).toContain('aria-expanded="true"');
   });
 });

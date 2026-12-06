@@ -33,6 +33,21 @@ describe("detectSupportedClipboardLink", () => {
       platform: "pinterest",
       label: "Pinterest",
     });
+    expect(detectSupportedClipboardLink("https://www.reddit.com/r/videos/comments/abc123/test/"))?.toEqual({
+      url: "https://www.reddit.com/r/videos/comments/abc123/test/",
+      platform: "reddit",
+      label: "Reddit",
+    });
+    expect(detectSupportedClipboardLink("https://www.threads.net/@creator/post/C8AbCdEf"))?.toEqual({
+      url: "https://www.threads.net/@creator/post/C8AbCdEf",
+      platform: "threads",
+      label: "Threads",
+    });
+    expect(detectSupportedClipboardLink("Download APK https://1024terabox.com/s/1AbCdEfGhIj"))?.toEqual({
+      url: "https://1024terabox.com/s/1AbCdEfGhIj",
+      platform: "terabox",
+      label: "TeraBox",
+    });
   });
 
   it("returns null for unsupported URLs or plain text", () => {

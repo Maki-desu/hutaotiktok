@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clearDatabaseAuthToken,
+  formatDatabaseHttpError,
   hasDatabaseAuthToken,
   maskDatabaseLinkPreview,
   setDatabaseAuthToken,
@@ -23,6 +24,13 @@ describe("database-connection client helpers", () => {
     expect(validateDatabaseLinkInput("postgres://u:p@dpg-dbpa6um1egvs73bhkq0g-a/app")).toMatch(/External Database URL/i);
     expect(validateDatabaseLinkInput("postgres://u:p@localhost:5432/app")).toMatch(/Local or internal/i);
     expect(validateDatabaseLinkInput("postgres://u:p@db.example.com/app with spaces")).toMatch(/spaces/i);
+  });
+
+  it("formats actionable HTTP errors for 404, 503, 401, and explicit server JSON errors", () => {
+    expect(formatDatabaseHttpError(404)).toMatch(/not available on this server yet \(404\)/i);
+    expect(formatDatabaseHttpError(503)).toMatch(/waking up or temporarily unavailable \(503\)/i);
+    expect(formatDatabaseHttpError(401)).toMatch(/admin passcode/i);
+    expect(formatDatabaseHttpError(400, "Custom validation error")).toBe("Custom validation error");
   });
 
   it("holds admin session tokens only in JS memory without requiring localStorage", () => {

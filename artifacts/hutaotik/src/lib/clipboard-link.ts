@@ -2,6 +2,9 @@ import { extractFirstHttpUrl, isPinterestUrl } from "@/lib/pinterest-url";
 import { isInstagramUrl } from "@/lib/instagram-url";
 import { isTwitterUrl } from "@/lib/twitter-url";
 import { isYouTubeUrl } from "@/lib/youtube-url";
+import { isRedditUrl } from "@/lib/reddit-url";
+import { isThreadsUrl } from "@/lib/threads-url";
+import { isTeraboxUrl } from "@/lib/terabox-url";
 
 export type DetectedPlatform =
   | "tiktok"
@@ -9,7 +12,10 @@ export type DetectedPlatform =
   | "twitter"
   | "instagram"
   | "facebook"
-  | "pinterest";
+  | "pinterest"
+  | "reddit"
+  | "threads"
+  | "terabox";
 
 export interface DetectedClipboardLink {
   url: string;
@@ -56,6 +62,9 @@ export function detectSupportedClipboardLink(rawText: string): DetectedClipboard
   if (isInstagramUrl(url)) return { url, platform: "instagram", label: "Instagram" };
   if (isFacebookUrl(url)) return { url, platform: "facebook", label: "Facebook" };
   if (isPinterestUrl(url)) return { url, platform: "pinterest", label: "Pinterest" };
+  if (isRedditUrl(url)) return { url, platform: "reddit", label: "Reddit" };
+  if (isThreadsUrl(url)) return { url, platform: "threads", label: "Threads" };
+  if (isTeraboxUrl(url)) return { url, platform: "terabox", label: "TeraBox" };
   return null;
 }
 

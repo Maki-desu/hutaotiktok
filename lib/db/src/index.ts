@@ -485,11 +485,20 @@ interface DatabaseSnapshot extends DatabaseConnectionSummary {
 function buildPgPoolConfig(connectionUrl: string, useSsl: boolean): pg.PoolConfig {
   return {
     connectionString: connectionUrl,
-    connectionTimeoutMillis: 6000,
+    connectionTimeoutMillis: 15000,
     idleTimeoutMillis: 30000,
     max: 10,
     ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   };
+}
+
+function createManagedPool(config: pg.PoolConfig): pg.Pool {
+  const created = new Pool(config);
+  // Prevent unhandled EventEmitter errors if an idle cloud PostgreSQL socket drops
+  created.on("error", (err) => {
+    console.warn("[db] Idle PostgreSQL client error:", sanitizeDatabaseError(err));
+  });
+  return created;
 }
 
 function toSummary(snapshot: DatabaseSnapshot | null): DatabaseConnectionSummary | null {
@@ -535,7 +544,7 @@ function createInitialSnapshot(): DatabaseSnapshot {
       }
     })();
 
-    pool = new Pool(buildPgPoolConfig(envUrl, parsedMeta.useSsl));
+    pool = createManagedPool(buildPgPoolConfig(envUrl, parsedMeta.useSsl));
     activeDb = drizzle(pool, { schema });
     isUsingMockDb = false;
     return {
@@ -593,7 +602,7 @@ export async function testDatabaseConnection(
     return validated;
   }
 
-  const probePool = new Pool({
+  const probePool = createManagedPool({
     ...buildPgPoolConfig(validated.parsed.normalizedUrl, validated.parsed.useSsl),
     max: 1,
   });
@@ -624,7 +633,9 @@ async function applySnapshot(target: DatabaseSnapshot): Promise<{ ok: true } | {
         return "";
       }
     })();
-    const nextPool = new Pool(buildPgPoolConfig(target.connectionUrl, sslMode !== "disable"));
+    const nextPool = createManagedPool(
+      buildPgPoolConfig(target.connectionUrl, sslMode !== "disable"),
+    );
     try {
       await nextPool.query("SELECT 1");
     } catch (err) {

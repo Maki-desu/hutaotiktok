@@ -295,7 +295,7 @@
 
 /* Modern elevated shadows on cards & panels in default/normal style */
 :root:not([data-ui-style="liquid-glass"]):not([data-ui-style="minimal"]):not([data-ui-style="soft-glow"]):not([data-ui-style="cyber-neon"]):not([data-ui-style="velvet-matte"]):not([data-ui-style="frosted-aurora"]) .app-shell main .bg-card,
-:root:not([data-ui-style="liquid-glass"]):not([data-ui-style="minimal"]):not([data-ui-style="soft-glow"]):not([data-ui-style="cyber-neon"]):not([data-ui-style="velvet-matte"]):not([data-ui-style="frosted-aurora"]) .app-shell main details.settings-disclosure {
+:root:not([data-ui-style="liquid-glass"]):not([data-ui-style="minimal"]):not([data-ui-style="soft-glow"]):not([data-ui-style="cyber-neon"]):not([data-ui-style="velvet-matte"]):not([data-ui-style="frosted-aurora"]) .app-shell main .settings-disclosure {
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
     0 10px 28px -10px rgba(0, 0, 0, 0.60),
@@ -509,7 +509,7 @@ html.theme-transition::after {
 /* Authentic iOS 26 Control Center Frosted Glass Tiles (Blended with Active Theme & Background) */
 :root[data-ui-style="liquid-glass"] .app-shell main section,
 :root[data-ui-style="liquid-glass"] .app-shell main .bg-card,
-:root[data-ui-style="liquid-glass"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="liquid-glass"] .app-shell main .settings-disclosure,
 :root[data-ui-style="liquid-glass"] [data-testid="link-admin-profile"] {
   position: relative;
   border-radius: 1.5rem;
@@ -532,7 +532,7 @@ html.theme-transition::after {
 /* Avoid double GPU backdrop-filter inside already-blurred parent cards */
 :root[data-ui-style="liquid-glass"] .app-shell main .bg-card .bg-card,
 :root[data-ui-style="liquid-glass"] .app-shell main section .bg-card,
-:root[data-ui-style="liquid-glass"] .app-shell main details.settings-disclosure .bg-card {
+:root[data-ui-style="liquid-glass"] .app-shell main .settings-disclosure .bg-card {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background-color: hsl(var(--background) / 0.28) !important;
@@ -548,7 +548,7 @@ html.theme-transition::after {
 /* Light Mode Frosted Pearl Liquid Glass (Blended with Light Themes & Background) */
 :root[data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main section,
 :root[data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main .bg-card,
-:root[data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main details.settings-disclosure,
+:root[data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main .settings-disclosure,
 :root[data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) [data-testid="link-admin-profile"] {
   background-color: hsl(var(--card) / 0.54) !important;
   background-image: linear-gradient(
@@ -765,7 +765,7 @@ html.theme-transition::after {
 
 :root[data-ui-style="soft-glow"] .app-shell main section,
 :root[data-ui-style="soft-glow"] .app-shell main .bg-card,
-:root[data-ui-style="soft-glow"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="soft-glow"] .app-shell main .settings-disclosure,
 :root[data-ui-style="soft-glow"] [data-testid="link-admin-profile"] {
   border-color: hsl(var(--primary) / 0.36) !important;
   background-image: linear-gradient(
@@ -783,7 +783,7 @@ html.theme-transition::after {
 
 :root[data-ui-style="soft-glow"] .app-shell main .bg-card .bg-card,
 :root[data-ui-style="soft-glow"] .app-shell main section .bg-card,
-:root[data-ui-style="soft-glow"] .app-shell main details.settings-disclosure .bg-card {
+:root[data-ui-style="soft-glow"] .app-shell main .settings-disclosure .bg-card {
   box-shadow: inset 0 1px 0 0 hsl(var(--primary) / 0.14) !important;
 }
 
@@ -817,7 +817,7 @@ html.theme-transition::after {
 
 :root[data-ui-style="minimal"] .app-shell main section,
 :root[data-ui-style="minimal"] .app-shell main .bg-card,
-:root[data-ui-style="minimal"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="minimal"] .app-shell main .settings-disclosure,
 :root[data-ui-style="minimal"] [data-testid="link-admin-profile"] {
   border-radius: 1rem;
   border-color: hsl(var(--border) / 0.92) !important;
@@ -861,7 +861,7 @@ html.theme-transition::after {
 
 :root[data-ui-style="cyber-neon"] .app-shell main section,
 :root[data-ui-style="cyber-neon"] .app-shell main .bg-card,
-:root[data-ui-style="cyber-neon"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="cyber-neon"] .app-shell main .settings-disclosure,
 :root[data-ui-style="cyber-neon"] [data-testid="link-admin-profile"] {
   border-color: hsl(var(--primary) / 0.48) !important;
   background-image: linear-gradient(
@@ -891,7 +891,7 @@ html.theme-transition::after {
 /* ── Velvet Clay Interface Style (Soft Tactile Cushion & Recessed Wells) ── */
 :root[data-ui-style="velvet-matte"] .app-shell main section,
 :root[data-ui-style="velvet-matte"] .app-shell main .bg-card,
-:root[data-ui-style="velvet-matte"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="velvet-matte"] .app-shell main .settings-disclosure,
 :root[data-ui-style="velvet-matte"] [data-testid="link-admin-profile"] {
   border-radius: 1.6rem;
   border-color: rgba(255, 255, 255, 0.08) !important;
@@ -935,7 +935,7 @@ html.theme-transition::after {
 
 :root[data-ui-style="frosted-aurora"] .app-shell main section,
 :root[data-ui-style="frosted-aurora"] .app-shell main .bg-card,
-:root[data-ui-style="frosted-aurora"] .app-shell main details.settings-disclosure,
+:root[data-ui-style="frosted-aurora"] .app-shell main .settings-disclosure,
 :root[data-ui-style="frosted-aurora"] [data-testid="link-admin-profile"] {
   border-radius: 1.4rem;
   border-color: rgba(255, 255, 255, 0.20) !important;
@@ -1028,6 +1028,24 @@ html.theme-transition::after {
   animation: dropdown-glass-out var(--dropdown-close-duration, 150ms) cubic-bezier(0.4, 0, 1, 1) both;
 }
 
+/* Liquid Horizontal Expand (pill unfold + horizontal icon glide) */
+:root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="open"] {
+  animation: dropdown-liquid-expand-in var(--dropdown-open-duration, 380ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+:root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="closed"] {
+  animation: dropdown-liquid-expand-out var(--dropdown-close-duration, 160ms) cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Floating Stack Menu (spring-up staggered menu out of trigger) */
+:root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="open"] {
+  animation: dropdown-fab-spring-in var(--dropdown-open-duration, 360ms) var(--spring-bounce) backwards;
+}
+
+:root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="closed"] {
+  animation: dropdown-fab-spring-out var(--dropdown-close-duration, 150ms) cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 :root[data-dropdown-animation="pop-cascade"] .dropdown-motion[data-state="open"] {
   animation: dropdown-cascade-in var(--dropdown-open-duration, 320ms) var(--ease-smooth) backwards;
 }
@@ -1074,6 +1092,16 @@ html.theme-transition::after {
 :root[data-dropdown-animation="liquid"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
   animation: dropdown-item-liquid var(--dropdown-item-duration, 260ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 18ms));
+}
+
+:root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
+  animation: dropdown-item-liquid-expand var(--dropdown-item-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 26ms));
+}
+
+:root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
+  animation: dropdown-item-fab-spring var(--dropdown-item-duration, 320ms) var(--spring-bounce) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 28ms));
 }
 
 :root[data-dropdown-animation="pop-cascade"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
@@ -1133,6 +1161,28 @@ html.theme-transition::after {
   0%   { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.76, 0.68); }
   58%  { opacity: 1; transform: translate3d(0, 2px, 0) scale(1.025, 1.03); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
+}
+
+@keyframes dropdown-liquid-expand-in {
+  0%   { opacity: 0; transform: translate3d(10px, -4px, 0) scaleX(0.36) scaleY(0.84); }
+  62%  { opacity: 1; transform: translate3d(-1px, 0, 0) scaleX(1.02) scaleY(1.005); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
+}
+
+@keyframes dropdown-liquid-expand-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
+  to   { opacity: 0; transform: translate3d(8px, -3px, 0) scaleX(0.48) scaleY(0.88); }
+}
+
+@keyframes dropdown-fab-spring-in {
+  0%   { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.82); }
+  64%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.02); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes dropdown-fab-spring-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.86); }
 }
 
 @keyframes dropdown-cascade-in {
@@ -1198,6 +1248,18 @@ html.theme-transition::after {
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
+@keyframes dropdown-item-liquid-expand {
+  0%   { opacity: 0; transform: translate3d(-14px, 0, 0) scale(0.88); }
+  70%  { opacity: 1; transform: translate3d(2px, 0, 0) scale(1.015); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes dropdown-item-fab-spring {
+  0%   { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.68); }
+  68%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.025); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
 @keyframes dropdown-item-cascade {
   0%   { opacity: 0; transform: translate3d(-10px, -4px, 0) scale(0.95); }
   65%  { opacity: 1; transform: translate3d(2px, 0, 0) scale(1.015); }
@@ -1215,33 +1277,167 @@ html.theme-transition::after {
 }
 
 .settings-disclosure {
-  transition: border-color 200ms ease;
+  animation: settings-card-smooth-in 260ms var(--ease-smooth) backwards;
+  transition: border-color 220ms var(--ease-smooth);
 }
 
+.settings-disclosure[data-open="true"],
 .settings-disclosure[open] {
-  border-color: hsl(var(--primary) / 0.34);
+  border-color: hsl(var(--primary) / 0.36);
+}
+
+@keyframes settings-card-smooth-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Settings accordion trigger: completely smooth, zero bounce on hover or press */
+.app-shell main button.settings-accordion-trigger,
+button.settings-accordion-trigger {
+  transition: color 180ms ease;
+  transform: none !important;
+}
+
+.app-shell main button.settings-accordion-trigger:hover,
+.app-shell main button.settings-accordion-trigger:active,
+button.settings-accordion-trigger:hover,
+button.settings-accordion-trigger:active {
+  transform: none !important;
+}
+
+.app-shell main button.settings-accordion-trigger svg,
+button.settings-accordion-trigger svg {
+  transition: none;
+  transform: none;
+}
+
+/* Smooth side-icon micro-motion (no bounce, critically damped ease-out) */
+.settings-accordion-icon {
+  transition:
+    transform 280ms var(--ease-smooth),
+    color 200ms ease;
+  transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  transform-origin: center center;
+}
+
+.settings-accordion-chevron {
+  transition:
+    transform 280ms var(--ease-smooth),
+    color 200ms ease !important;
+  transform: rotate(0deg);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-chevron {
+  transform: rotate(180deg);
+  color: hsl(var(--primary));
+}
+
+@media (hover: hover) {
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="lift"] {
+    transform: translate3d(0, -1.5px, 0) scale(1.04);
+  }
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="tilt"] {
+    transform: rotate(-8deg) scale(1.04);
+  }
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="spin"] {
+    transform: rotate(22deg) scale(1.05);
+  }
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="dial"] {
+    transform: rotate(12deg) scale(1.04);
+  }
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="slide"] {
+    transform: translate3d(2px, 0, 0) scale(1.04);
+  }
+  .settings-accordion-trigger:hover .settings-accordion-icon[data-icon-motion="nod"] {
+    transform: rotate(7deg) scale(1.04);
+  }
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="lift"] {
+  transform: translate3d(0, -2.5px, 0) scale(1.08);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="tilt"] {
+  transform: rotate(-14deg) translate3d(0, -1px, 0) scale(1.08);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="spin"] {
+  transform: rotate(45deg) scale(1.1);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="dial"] {
+  transform: rotate(24deg) scale(1.08);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="slide"] {
+  transform: translate3d(3px, 0, 0) scale(1.06);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-icon[data-icon-motion="nod"] {
+  transform: rotate(12deg) translate3d(1px, -1px, 0) scale(1.08);
+}
+
+/* Smooth GPU-friendly dropdown expand & collapse (0fr <-> 1fr, zero bounce) */
+.settings-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 300ms var(--ease-smooth),
+    opacity 220ms var(--ease-smooth),
+    visibility 0ms linear 300ms;
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-panel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 300ms var(--ease-smooth),
+    opacity 240ms var(--ease-smooth),
+    visibility 0ms linear 0ms;
+}
+
+.settings-accordion-panel-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.settings-accordion-content {
+  transform: translate3d(0, -6px, 0);
+  transition: transform 300ms var(--ease-smooth);
+}
+
+.settings-disclosure[data-open="true"] .settings-accordion-content {
+  transform: translate3d(0, 0, 0);
+}
+
+/* Top nav dropdown trigger icon subtle smooth tilt when menu opens */
+.nav-menu-trigger-icon {
+  transition: transform 240ms var(--ease-smooth) !important;
+}
+
+.nav-pill-btn[data-state="open"] .nav-menu-trigger-icon {
+  transform: rotate(-12deg) scale(1.08);
+}
+
+.nav-menu-trigger-chevron {
+  transition: transform 240ms var(--ease-smooth) !important;
+}
+
+.nav-pill-btn[data-state="open"] .nav-menu-trigger-chevron {
+  transform: rotate(180deg);
 }
 
 .settings-disclosure > summary::-webkit-details-marker {
   display: none;
-}
-
-.settings-disclosure[open] > summary > svg {
-  transform: rotate(180deg);
-}
-
-.settings-disclosure > summary > svg {
-  transition: transform 280ms var(--spring-bounce);
-}
-
-.settings-disclosure[open] > :not(summary) {
-  animation: disclosure-bounce-in 240ms var(--ease-smooth) backwards;
-  transform-origin: top center;
-}
-
-@keyframes disclosure-bounce-in {
-  from { opacity: 0; transform: translate3d(0, -6px, 0); }
-  to   { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .screen-transition {
@@ -1719,8 +1915,7 @@ summary:active {
 :root[data-bounce-animation="off"] .animate-pill-pop,
 :root[data-bounce-animation="off"] .animate-bounce,
 :root[data-bounce-animation="off"] .animate-float-gentle,
-:root[data-bounce-animation="off"] .btn-tap-bouncing,
-:root[data-bounce-animation="off"] .settings-disclosure[open] > :not(summary) {
+:root[data-bounce-animation="off"] .btn-tap-bouncing {
   animation: none !important;
   will-change: auto;
 }
@@ -1804,7 +1999,7 @@ summary:active {
 
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"] .app-shell main section,
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"] .app-shell main .bg-card,
-:root[data-effective-performance="lite"][data-ui-style="liquid-glass"] .app-shell main details.settings-disclosure,
+:root[data-effective-performance="lite"][data-ui-style="liquid-glass"] .app-shell main .settings-disclosure,
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"] [data-testid="link-admin-profile"],
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"] .app-shell footer {
   -webkit-backdrop-filter: none !important;
@@ -1814,7 +2009,7 @@ summary:active {
 
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main section,
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main .bg-card,
-:root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main details.settings-disclosure,
+:root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell main .settings-disclosure,
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) [data-testid="link-admin-profile"],
 :root[data-effective-performance="lite"][data-ui-style="liquid-glass"]:is(.light, [data-theme-tone="light"]) .app-shell footer {
   background-color: hsl(var(--card) / 0.94) !important;
@@ -2053,6 +2248,182 @@ summary:active {
   }
 }
 
+/* ── Bidirectional Scroll Reveal (Scale + Fade, Compositor-Only) ── */
+@keyframes scroll-reveal-enter-up {
+  0% {
+    opacity: 0.08;
+    transform: translate3d(0, 18px, 0) scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes scroll-reveal-enter-down {
+  0% {
+    opacity: 0.08;
+    transform: translate3d(0, -18px, 0) scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+:root:not([data-scroll-reveal="off"]) .scroll-reveal-from-bottom {
+  animation: scroll-reveal-enter-up 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
+  animation-delay: 0ms !important;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+:root:not([data-scroll-reveal="off"]) .scroll-reveal-from-top {
+  animation: scroll-reveal-enter-down 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
+  animation-delay: 0ms !important;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+:root[data-scroll-reveal="off"] .scroll-reveal-from-bottom,
+:root[data-scroll-reveal="off"] .scroll-reveal-from-top {
+  animation: none !important;
+}
+
+/* ── Elastic Stretch-and-Snap Toggle Switch Motion ─────────────── */
+.switch-track-motion {
+  transition:
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease;
+}
+
+.switch-track-motion:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.switch-thumb-motion {
+  transform-origin: center center;
+  transition:
+    transform 260ms var(--spring-bounce),
+    box-shadow 220ms ease;
+}
+
+@keyframes switch-thumb-stretch-on {
+  0%   { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
+  38%  { transform: translate3d(7px, 0, 0) scaleX(1.32) scaleY(0.86); }
+  74%  { transform: translate3d(17px, 0, 0) scaleX(0.93) scaleY(1.04); }
+  100% { transform: translate3d(16px, 0, 0) scaleX(1) scaleY(1); }
+}
+
+@keyframes switch-thumb-stretch-off {
+  0%   { transform: translate3d(16px, 0, 0) scaleX(1) scaleY(1); }
+  38%  { transform: translate3d(9px, 0, 0) scaleX(1.32) scaleY(0.86); }
+  74%  { transform: translate3d(-1px, 0, 0) scaleX(0.93) scaleY(1.04); }
+  100% { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
+}
+
+.switch-track-motion[data-animated="true"] .switch-thumb-motion[data-state="checked"] {
+  animation: switch-thumb-stretch-on 310ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.switch-track-motion[data-animated="true"] .switch-thumb-motion[data-state="unchecked"] {
+  animation: switch-thumb-stretch-off 310ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+:root[data-bounce-animation="off"] .switch-track-motion[data-animated="true"] .switch-thumb-motion {
+  animation: none !important;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── Navigation Bar Active Icon Glide & Focus Pop ──────────────── */
+@keyframes nav-active-icon-pop {
+  0%   { opacity: 0.25; transform: translate3d(-6px, 0, 0) scale(0.68); }
+  62%  { opacity: 1; transform: translate3d(1px, 0, 0) scale(1.12); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes nav-active-label-glide {
+  0%   { opacity: 0; transform: translate3d(8px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.nav-active-icon-swap {
+  animation: nav-active-icon-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.nav-active-label-swap {
+  animation: nav-active-label-glide 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.nav-item-icon-badge {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease;
+}
+
+[role="menuitem"][data-highlighted] .nav-item-icon-badge,
+[role="menuitem"]:focus .nav-item-icon-badge {
+  transform: scale(1.1) translate3d(0, -1px, 0);
+}
+
+/* ── Social Media Icons Coordinated Domino Cascade ─────────────── */
+@keyframes social-icon-domino-in {
+  0%   { opacity: 0; transform: translate3d(-10px, 0, 0) scale(0.35); }
+  65%  { opacity: 1; transform: translate3d(1.5px, 0, 0) scale(1.14); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes social-icon-select-pop {
+  0%   { opacity: 0.2; transform: scale(0.45) rotate(-14deg); }
+  66%  { opacity: 1; transform: scale(1.14) rotate(3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+.dropdown-motion[data-state="open"] .social-icon-cascade {
+  animation: social-icon-domino-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--social-index, 0) * 34ms + 40ms);
+}
+
+.social-icon-select-pop {
+  display: inline-flex;
+  animation: social-icon-select-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* ── Stacked Card Conveyor Entrance (Banking App Card Flow) ────── */
+@keyframes card-stack-conveyor-in {
+  0%   { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.92); }
+  68%  { opacity: 1; transform: translate3d(0, -1.5px, 0) scale(1.006); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.animate-card-stack-in {
+  animation: card-stack-conveyor-in 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--stack-index, 0) * 52ms);
+  transform-origin: center top;
+}
+
+/* ── Floating Action Button Micro-Spin & Spring Reveal ─────────── */
+.coffee-fab .fab-icon-motion {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .coffee-fab:hover .fab-icon-motion {
+    transform: rotate(-14deg) scale(1.14);
+  }
+}
+
+.coffee-fab[data-state="open"] .fab-icon-motion {
+  transform: rotate(18deg) scale(1.12);
+}
+
+:root[data-bounce-animation="off"] .animate-card-stack-in,
+:root[data-bounce-animation="off"] .social-icon-cascade,
+:root[data-bounce-animation="off"] .social-icon-select-pop,
+:root[data-bounce-animation="off"] .nav-active-icon-swap,
+:root[data-bounce-animation="off"] .nav-active-label-swap {
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tap-fx-layer {
     display: none !important;
@@ -2069,17 +2440,35 @@ summary:active {
   .toast-bounce,
   .animate-bounce-pop,
   .animate-card-bounce-in,
+  .animate-card-stack-in,
   .animate-success-pop,
   .animate-error-shake,
   .animate-splash-logo,
   .animate-pill-pop,
   .animate-float-gentle,
   .btn-tap-bouncing,
-  .settings-disclosure[open] > :not(summary) {
+  .settings-disclosure,
+  .scroll-reveal-from-bottom,
+  .scroll-reveal-from-top,
+  .switch-thumb-motion,
+  .nav-active-icon-swap,
+  .nav-active-label-swap,
+  .social-icon-cascade,
+  .social-icon-select-pop {
     animation: none !important;
     will-change: auto;
   }
 
+  .settings-accordion-panel,
+  .settings-accordion-content,
+  .settings-accordion-icon,
+  .settings-accordion-chevron,
+  .nav-menu-trigger-icon,
+  .nav-menu-trigger-chevron,
+  .nav-item-icon-badge,
+  .switch-track-motion,
+  .switch-thumb-motion,
+  .coffee-fab .fab-icon-motion,
   .app-shell,
   .app-shell main,
   .app-shell main section,

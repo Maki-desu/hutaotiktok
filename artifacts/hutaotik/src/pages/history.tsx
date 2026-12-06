@@ -12,11 +12,21 @@ import {
   Loader2,
   History as HistoryIcon,
   Download,
+  HardDrive,
   LockKeyhole,
   Trash2,
   X,
 } from "lucide-react";
-import { SiTiktok, SiYoutube, SiFacebook, SiX, SiPinterest, SiInstagram } from "react-icons/si";
+import {
+  SiTiktok,
+  SiYoutube,
+  SiFacebook,
+  SiX,
+  SiPinterest,
+  SiInstagram,
+  SiReddit,
+  SiThreads,
+} from "react-icons/si";
 import {
   getLocalHistory,
   clearLocalHistory,
@@ -132,7 +142,10 @@ export default function History() {
       const isYouTubeAudio =
         record.platform === "youtube" && /(m4a|mp3|audio)/i.test(record.quality);
       const isSocialImage =
-        (record.platform === "pinterest" || record.platform === "instagram") &&
+        (record.platform === "pinterest" ||
+          record.platform === "instagram" ||
+          record.platform === "reddit" ||
+          record.platform === "threads") &&
         /image|photo/i.test(record.quality);
       const isTwitterGif = record.platform === "twitter" && /^gif$/i.test(record.quality.trim());
       const isTikTokPhotos =
@@ -158,7 +171,14 @@ export default function History() {
       const safeAuthor = (record.authorUsername || record.author || "media")
         .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
         .trim();
-      const filename = `${safeAuthor}_${safeTitle}.${ext}`;
+      const teraboxCleanName =
+        record.platform === "terabox"
+          ? (record.title || "terabox_file")
+              .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+              .trim()
+              .substring(0, 100) || "terabox_file"
+          : null;
+      const filename = teraboxCleanName ?? `${safeAuthor}_${safeTitle}.${ext}`;
 
       // 1. TikTok (fresh URL + photo ZIP or background native video/audio)
       if (record.platform === "tiktok" && record.sourceUrl) {
@@ -298,9 +318,18 @@ export default function History() {
         }
       }
 
-      // 3. Pinterest & Instagram
-      if ((record.platform === "pinterest" || record.platform === "instagram") && record.sourceUrl) {
-        if (isNativeSocialVideoAvailable()) {
+      // 3. Pinterest, Instagram, Reddit & Threads
+      if (
+        (record.platform === "pinterest" ||
+          record.platform === "instagram" ||
+          record.platform === "reddit" ||
+          record.platform === "threads") &&
+        record.sourceUrl
+      ) {
+        if (
+          (record.platform === "pinterest" || record.platform === "instagram") &&
+          isNativeSocialVideoAvailable()
+        ) {
           try {
             const nativeResult = await downloadSocialVideoOnDevice(
               record.platform,
@@ -324,6 +353,15 @@ export default function History() {
           `/api/${record.platform}/download?${new URLSearchParams({
             url: record.sourceUrl,
             title: safeTitle,
+          }).toString()}`,
+        );
+      }
+
+      // 3b. TeraBox (supports videos, APKs, ZIPs, PDFs & arbitrary files)
+      if (record.platform === "terabox" && record.sourceUrl) {
+        downloadUrl = apiUrl(
+          `/api/terabox/download?${new URLSearchParams({
+            url: record.sourceUrl,
           }).toString()}`,
         );
       }
@@ -482,7 +520,7 @@ export default function History() {
                   : "border-border bg-card text-muted-foreground hover:text-foreground"
               }`}
             >
-              {plat === "twitter" ? "X / Twitter" : plat}
+              {plat === "twitter" ? "X / Twitter" : plat === "terabox" ? "TeraBox" : plat}
             </button>
           ))}
         </div>
@@ -513,13 +551,22 @@ export default function History() {
                       ? SiPinterest
                       : record.platform === "instagram"
                         ? SiInstagram
-                        : SiTiktok;
+                        : record.platform === "reddit"
+                          ? SiReddit
+                          : record.platform === "threads"
+                            ? SiThreads
+                            : record.platform === "terabox"
+                              ? HardDrive
+                              : SiTiktok;
 
             return (
               <Card
-                key={record.id}
-                style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
-                className="animate-card-bounce-in border-border bg-card overflow-hidden hover:border-primary/40 transition-all duration-200 shadow-sm rounded-2xl"
+                key={`${platformFilter}-${record.id}`}
+                data-scroll-reveal=""
+                style={
+                  { "--stack-index": Math.min(index, 8) } as React.CSSProperties
+                }
+                className="animate-card-stack-in border-border bg-card overflow-hidden hover:border-primary/40 transition-all duration-200 shadow-sm rounded-2xl"
               >
                 <CardContent className="p-3 space-y-2.5">
                   <div className="flex gap-3 items-center">

@@ -20,6 +20,11 @@ import {
   loadVisualEffects,
 } from "@/lib/visual-effects";
 import { installGlobalTapEffects } from "@/lib/tap-effects";
+import {
+  applyScrollReveal,
+  installGlobalScrollReveal,
+  loadScrollRevealEnabled,
+} from "@/lib/scroll-reveal";
 
 // Prevent benign Chromium "ResizeObserver loop completed with undelivered notifications."
 // errors triggered when Radix poppers/sliders measure inside animated or hidden-tab layouts.
@@ -52,8 +57,10 @@ if (typeof window !== "undefined" && typeof window.ResizeObserver === "function"
 }
 
 applyBounceAnimation(loadBounceAnimationEnabled());
+applyScrollReveal(loadScrollRevealEnabled());
 applyVisualEffects(loadVisualEffects());
 installGlobalTapBounce();
+installGlobalScrollReveal();
 installInteractivePolish();
 installGlobalTapEffects();
 applyDisplayScale(loadDisplayScale());

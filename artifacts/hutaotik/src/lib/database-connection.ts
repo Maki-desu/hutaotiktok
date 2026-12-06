@@ -111,19 +111,47 @@ export function validateDatabaseLinkInput(rawInput: string): string | null {
   return null;
 }
 
+export function formatDatabaseHttpError(
+  status: number,
+  serverError?: string | null,
+): string {
+  const trimmed = typeof serverError === "string" ? serverError.trim() : "";
+  if (trimmed) return trimmed;
+  if (status === 404) {
+    return "Database Connection API is not available on this server yet (404). Deploy the latest API server update to Render and try again.";
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return `The API server is waking up or temporarily unavailable (${status}). Wait a few seconds and try again.`;
+  }
+  if (status === 401) {
+    return "Unlock Database Controls with your admin passcode first.";
+  }
+  return `Server returned an unexpected error (${status}). Please try again.`;
+}
+
+async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new Error(
+      "Could not reach the API server. Check your internet connection or wait for the server to wake up.",
+    );
+  }
+}
+
 async function parseJsonResponse<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     if (res.status === 401) {
       memoryDbAdminToken = null;
     }
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(formatDatabaseHttpError(res.status, data.error));
   }
   return data;
 }
 
 export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
-  const res = await fetch(apiUrl("/api/database/status"), {
+  const res = await safeFetch(apiUrl("/api/database/status"), {
     headers: memoryDbAdminToken
       ? { Authorization: `Bearer ${memoryDbAdminToken}` }
       : undefined,
@@ -134,7 +162,7 @@ export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
 export async function setupDatabaseAdminPasscode(
   passcode: string,
 ): Promise<{ token: string; authMode: DatabaseAuthMode }> {
-  const res = await fetch(apiUrl("/api/database/auth/setup"), {
+  const res = await safeFetch(apiUrl("/api/database/auth/setup"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ passcode }),
@@ -147,7 +175,7 @@ export async function setupDatabaseAdminPasscode(
 export async function unlockDatabaseAdmin(
   passcode: string,
 ): Promise<{ token: string; authMode: DatabaseAuthMode }> {
-  const res = await fetch(apiUrl("/api/database/auth/unlock"), {
+  const res = await safeFetch(apiUrl("/api/database/auth/unlock"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ passcode }),
@@ -158,7 +186,7 @@ export async function unlockDatabaseAdmin(
 }
 
 export async function testDatabaseLink(url: string): Promise<TestDatabaseResponse> {
-  const res = await fetch(apiUrl("/api/database/test"), {
+  const res = await safeFetch(apiUrl("/api/database/test"), {
     method: "POST",
     headers: buildAuthHeaders(),
     body: JSON.stringify({ url: url.trim() }),
@@ -169,7 +197,7 @@ export async function testDatabaseLink(url: string): Promise<TestDatabaseRespons
 export async function connectDatabaseLink(
   url: string,
 ): Promise<DatabaseStatusResponse> {
-  const res = await fetch(apiUrl("/api/database/connect"), {
+  const res = await safeFetch(apiUrl("/api/database/connect"), {
     method: "POST",
     headers: buildAuthHeaders(),
     body: JSON.stringify({ url: url.trim(), confirmDataLoss: true }),
@@ -179,7 +207,7 @@ export async function connectDatabaseLink(
 }
 
 export async function removeDatabaseLink(): Promise<DatabaseStatusResponse> {
-  const res = await fetch(apiUrl("/api/database/remove"), {
+  const res = await safeFetch(apiUrl("/api/database/remove"), {
     method: "POST",
     headers: buildAuthHeaders(),
     body: JSON.stringify({ confirmDataLoss: true }),
@@ -189,7 +217,7 @@ export async function removeDatabaseLink(): Promise<DatabaseStatusResponse> {
 }
 
 export async function restorePreviousDatabase(): Promise<DatabaseStatusResponse> {
-  const res = await fetch(apiUrl("/api/database/restore"), {
+  const res = await safeFetch(apiUrl("/api/database/restore"), {
     method: "POST",
     headers: buildAuthHeaders(),
   });
@@ -198,7 +226,7 @@ export async function restorePreviousDatabase(): Promise<DatabaseStatusResponse>
 }
 
 export async function redoDatabaseChange(): Promise<DatabaseStatusResponse> {
-  const res = await fetch(apiUrl("/api/database/redo"), {
+  const res = await safeFetch(apiUrl("/api/database/redo"), {
     method: "POST",
     headers: buildAuthHeaders(),
   });

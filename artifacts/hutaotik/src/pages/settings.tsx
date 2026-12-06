@@ -38,16 +38,20 @@ import {
   type FontStyleId,
 } from "@/lib/font-style";
 import {
+  COMPANION_CATEGORY_OPTIONS,
   COMPANION_CHARACTER_OPTIONS,
   COMPANION_POSES,
   getCompanionCharacterMeta,
   getCompanionPoseAsset,
+  getCompanionsByCategory,
   getCompanionTheme,
   loadCompanionCharacter,
   loadCompanionThemeSync,
   saveCompanionCharacter,
   saveCompanionThemeSync,
+  type CompanionCategoryId,
   type CompanionCharacterId,
+  type CompanionCharacterMeta,
 } from "@/lib/companion-character";
 import {
   addCustomCompanionBrandingAsset,
@@ -104,12 +108,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SettingsAccordion } from "@/components/settings-accordion";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
   loadBounceAnimationEnabled,
   saveBounceAnimationEnabled,
 } from "@/lib/bounce-animation";
+import {
+  loadScrollRevealEnabled,
+  saveScrollRevealEnabled,
+} from "@/lib/scroll-reveal";
 import {
   getTapEffectOption,
   loadTapEffect,
@@ -284,6 +293,9 @@ export default function Settings() {
   const [companionCharacter, setCompanionCharacter] = useState<CompanionCharacterId>(() =>
     loadCompanionCharacter(),
   );
+  const [companionCategoryFilter, setCompanionCategoryFilter] = useState<
+    CompanionCategoryId | "all"
+  >("all");
   const [companionThemeSync, setCompanionThemeSync] = useState<boolean>(() =>
     loadCompanionThemeSync(),
   );
@@ -298,6 +310,9 @@ export default function Settings() {
     useState<CompanionBrandingKind | null>(null);
   const [bounceEnabled, setBounceEnabled] = useState<boolean>(() =>
     loadBounceAnimationEnabled(),
+  );
+  const [scrollRevealEnabled, setScrollRevealEnabled] = useState<boolean>(() =>
+    loadScrollRevealEnabled(),
   );
   const [bounceError, setBounceError] = useState<string | null>(null);
   const [visualEffects, setVisualEffects] = useState<VisualEffectsPreferences>(
@@ -508,6 +523,17 @@ export default function Settings() {
       setBounceError(null);
     } catch (error) {
       console.error("Could not save the bounce animation setting.", error);
+      setBounceError("Could not save setting.");
+    }
+  };
+
+  const updateScrollReveal = (enabled: boolean) => {
+    try {
+      saveScrollRevealEnabled(enabled);
+      setScrollRevealEnabled(enabled);
+      setBounceError(null);
+    } catch (error) {
+      console.error("Could not save the scroll reveal setting.", error);
       setBounceError("Could not save setting.");
     }
   };
@@ -808,25 +834,17 @@ export default function Settings() {
 
       <div className="space-y-2.5">
         {/* 1. Interface Style */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "0ms" }}
+        <SettingsAccordion
+          title="Interface Style"
+          icon={<Layers className="h-4 w-4" />}
+          iconMotion="lift"
+          animationDelay="0ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {activeStyleMeta.shortLabel}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Layers className="h-4 w-4 shrink-0 text-primary" />
-              Interface Style
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {activeStyleMeta.shortLabel}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {UI_STYLE_OPTIONS.map((option) => {
@@ -871,29 +889,21 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 1b. Companion Character */}
-        <details
-          data-testid="settings-companion-section"
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "15ms" }}
+        <SettingsAccordion
+          testId="settings-companion-section"
+          title="Character Companion"
+          icon={<Smile className="h-4 w-4" />}
+          iconMotion="tilt"
+          animationDelay="15ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {activeCompanionMeta.name}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Smile className="h-4 w-4 shrink-0 text-primary" />
-              Character Companion
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {activeCompanionMeta.name}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
               <label
@@ -937,59 +947,166 @@ export default function Settings() {
               />
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {COMPANION_CHARACTER_OPTIONS.map((option) => {
-                const selected = companionCharacter === option.id;
-                const previewSrc = selected ? option.gifPath : option.staticPath;
+            <div
+              role="tablist"
+              aria-label="Companion categories"
+              data-testid="companion-category-tabs"
+              className="flex flex-wrap gap-1.5"
+            >
+              {(
+                [
+                  {
+                    id: "all" as const,
+                    label: "All",
+                    count: COMPANION_CHARACTER_OPTIONS.filter((o) => o.id !== "off").length,
+                  },
+                  ...COMPANION_CATEGORY_OPTIONS.map((cat) => ({
+                    id: cat.id,
+                    label: cat.shortLabel,
+                    count: getCompanionsByCategory(cat.id).length,
+                  })),
+                ] as const
+              ).map((tab) => {
+                const isActive = companionCategoryFilter === tab.id;
                 return (
                   <button
-                    key={option.id}
+                    key={tab.id}
                     type="button"
-                    data-testid={`companion-option-${option.id}`}
+                    role="tab"
+                    aria-selected={isActive}
+                    data-testid={`companion-category-tab-${tab.id}`}
+                    onClick={() => setCompanionCategoryFilter(tab.id)}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      isActive
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-background/70 text-muted-foreground hover:border-primary/45 hover:text-foreground"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[10px] font-medium tabular-nums ${
+                        isActive ? "text-primary/90" : "text-muted-foreground/75"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-3.5">
+              {(companionCategoryFilter === "all"
+                ? COMPANION_CATEGORY_OPTIONS
+                : COMPANION_CATEGORY_OPTIONS.filter(
+                    (cat) => cat.id === companionCategoryFilter,
+                  )
+              ).map((cat) => {
+                const items: readonly CompanionCharacterMeta[] = getCompanionsByCategory(
+                  cat.id,
+                );
+                if (items.length === 0) return null;
+                return (
+                  <div
+                    key={cat.id}
+                    data-testid={`companion-category-section-${cat.id}`}
+                    className="space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {cat.label}
+                      </span>
+                      <span className="h-px flex-1 bg-border/60" aria-hidden="true" />
+                      <span className="text-[10px] font-medium tabular-nums text-muted-foreground/80">
+                        {items.length}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                      {items.map((option) => {
+                        const selected = companionCharacter === option.id;
+                        const previewSrc = selected ? option.gifPath : option.staticPath;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            data-testid={`companion-option-${option.id}`}
+                            aria-pressed={selected}
+                            onClick={() => updateCompanionCharacter(option.id)}
+                            className={`group flex flex-col items-center justify-between gap-2 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
+                              selected
+                                ? "border-primary bg-primary/12"
+                                : "border-border bg-background/70 hover:border-primary/45"
+                            }`}
+                          >
+                            <div className="flex h-14 w-14 items-end justify-center overflow-hidden rounded-lg bg-background/60 border border-border/60">
+                              {previewSrc && (
+                                <img
+                                  src={previewSrc}
+                                  alt={option.name}
+                                  width={56}
+                                  height={56}
+                                  loading="lazy"
+                                  decoding="async"
+                                  draggable={false}
+                                  className="companion-pixel-art h-12 w-12 object-contain object-bottom"
+                                />
+                              )}
+                            </div>
+                            <div className="flex w-full items-center justify-center gap-1">
+                              {option.swatchColor && (
+                                <span
+                                  aria-hidden="true"
+                                  className="h-2 w-2 shrink-0 rounded-full border border-white/25"
+                                  style={{ backgroundColor: option.swatchColor }}
+                                />
+                              )}
+                              <span className="truncate text-xs font-semibold text-foreground">
+                                {option.name}
+                              </span>
+                              {selected && (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {(() => {
+                const offOption = getCompanionCharacterMeta("off");
+                const selected = companionCharacter === "off";
+                return (
+                  <button
+                    type="button"
+                    data-testid="companion-option-off"
                     aria-pressed={selected}
-                    onClick={() => updateCompanionCharacter(option.id)}
-                    className={`group flex flex-col items-center justify-between gap-2 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
+                    onClick={() => updateCompanionCharacter("off")}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
                       selected
                         ? "border-primary bg-primary/12"
                         : "border-border bg-background/70 hover:border-primary/45"
                     }`}
                   >
-                    <div className="flex h-14 w-14 items-end justify-center overflow-hidden rounded-lg bg-background/60 border border-border/60">
-                      {previewSrc ? (
-                        <img
-                          src={previewSrc}
-                          alt={option.name}
-                          width={56}
-                          height={56}
-                          loading="lazy"
-                          decoding="async"
-                          draggable={false}
-                          className="companion-pixel-art h-12 w-12 object-contain object-bottom"
-                        />
-                      ) : (
-                        <span className="m-auto text-[10px] font-bold tracking-tight text-muted-foreground">
-                          HutaoTik
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex w-full items-center justify-center gap-1">
-                      {option.swatchColor && (
-                        <span
-                          aria-hidden="true"
-                          className="h-2 w-2 shrink-0 rounded-full border border-white/25"
-                          style={{ backgroundColor: option.swatchColor }}
-                        />
-                      )}
-                      <span className="truncate text-xs font-semibold text-foreground">
-                        {option.name}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex h-8 w-14 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[10px] font-bold tracking-tight text-muted-foreground">
+                        HutaoTik
                       </span>
-                      {selected && (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                      )}
+                      <div className="min-w-0">
+                        <span className="block text-xs font-semibold text-foreground">
+                          {offOption.name}
+                        </span>
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          Hide floating companion &amp; use default HutaoTik title
+                        </span>
+                      </div>
                     </div>
+                    {selected && <Check className="h-4 w-4 shrink-0 text-primary" />}
                   </button>
                 );
-              })}
+              })()}
             </div>
 
             {companionCharacter !== "off" && (
@@ -1240,33 +1357,25 @@ export default function Settings() {
               </div>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 2. Themes */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "25ms" }}
-        >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Palette className="h-4 w-4 shrink-0 text-primary" />
-              Themes
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span
-                  aria-hidden="true"
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: colors.accent }}
-                />
-                {activeThemeName}
-              </span>
-              <ChevronDown
+        <SettingsAccordion
+          title="Themes"
+          icon={<Palette className="h-4 w-4" />}
+          iconMotion="tilt"
+          animationDelay="25ms"
+          summary={
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
                 aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: colors.accent }}
               />
+              {activeThemeName}
             </span>
-          </summary>
+          }
+        >
           <div className="space-y-3 pb-4 pt-1">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {COLOR_PRESETS.map((preset) => {
@@ -1392,28 +1501,20 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 3. Performance & Visual Effects */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "50ms" }}
+        <SettingsAccordion
+          title="Performance & Effects"
+          icon={<Gauge className="h-4 w-4" />}
+          iconMotion="dial"
+          animationDelay="50ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {perfSummaryLabel}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Gauge className="h-4 w-4 shrink-0 text-primary" />
-              Performance &amp; Effects
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {perfSummaryLabel}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background/70 p-1">
               {(
@@ -1457,6 +1558,21 @@ export default function Settings() {
                   checked={bounceEnabled}
                   onCheckedChange={updateBounceAnimation}
                   aria-label="Bounce animations"
+                />
+              </div>
+
+              <div className="flex min-h-[44px] items-center justify-between gap-4 py-2">
+                <label
+                  htmlFor="scroll-reveal-switch"
+                  className="cursor-pointer text-xs font-medium text-foreground"
+                >
+                  Scroll Reveal
+                </label>
+                <Switch
+                  id="scroll-reveal-switch"
+                  checked={scrollRevealEnabled}
+                  onCheckedChange={updateScrollReveal}
+                  aria-label="Scroll reveal animations"
                 />
               </div>
 
@@ -1542,28 +1658,20 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 4. Dropdown Animation */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "75ms" }}
+        <SettingsAccordion
+          title="Dropdowns"
+          icon={<Sparkles className="h-4 w-4" />}
+          iconMotion="spin"
+          animationDelay="75ms"
+          summary={
+            <span className="text-xs capitalize text-muted-foreground">
+              {activeDropdownMeta.shortLabel} · {dropdownSpeed}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-              Dropdowns
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs capitalize text-muted-foreground">
-                {activeDropdownMeta.shortLabel} · {dropdownSpeed}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {DROPDOWN_ANIMATION_OPTIONS.map((option) => {
@@ -1621,9 +1729,9 @@ export default function Settings() {
                     type="button"
                     className="group inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm cursor-pointer"
                   >
-                    <Wand2 className="h-3.5 w-3.5" />
+                    <Wand2 className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-data-[state=open]:-rotate-12 group-data-[state=open]:scale-110" />
                     Test
-                    <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+                    <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-data-[state=open]:rotate-180" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
@@ -1649,28 +1757,20 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 5. Screen Transitions */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "100ms" }}
+        <SettingsAccordion
+          title="Screen Transitions"
+          icon={<Film className="h-4 w-4" />}
+          iconMotion="slide"
+          animationDelay="100ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {activeTransitionMeta.shortLabel}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Film className="h-4 w-4 shrink-0 text-primary" />
-              Screen Transitions
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {activeTransitionMeta.shortLabel}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
               {SCREEN_TRANSITION_OPTIONS.map((option) => {
@@ -1726,31 +1826,23 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 6. Display Size & Top Bar */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "125ms" }}
+        <SettingsAccordion
+          title="Display & Top Bar"
+          icon={<MonitorSmartphone className="h-4 w-4" />}
+          iconMotion="lift"
+          animationDelay="125ms"
+          summary={
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {appliedDisplayScale}%
+              {appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET
+                ? ` · ${appliedTopBarOffset}px`
+                : ""}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <MonitorSmartphone className="h-4 w-4 shrink-0 text-primary" />
-              Display &amp; Top Bar
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                {appliedDisplayScale}%
-                {appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET
-                  ? ` · ${appliedTopBarOffset}px`
-                  : ""}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-4 pb-4 pt-1">
             {/* Display Scale */}
             <div className="space-y-2.5">
@@ -1949,28 +2041,20 @@ export default function Settings() {
               </div>
             </div>
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 7. Font Style */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "150ms" }}
+        <SettingsAccordion
+          title="Font Style"
+          icon={<Type className="h-4 w-4" />}
+          iconMotion="nod"
+          animationDelay="150ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {getFontStylePreset(fontStyle).name}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <Type className="h-4 w-4 shrink-0 text-primary" />
-              Font Style
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {getFontStylePreset(fontStyle).name}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="pb-4 pt-1">
             <div className="grid grid-cols-2 gap-2">
               {FONT_STYLE_PRESETS.map((preset) => {
@@ -2009,30 +2093,22 @@ export default function Settings() {
               })}
             </div>
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 8. App Branding */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "175ms" }}
+        <SettingsAccordion
+          title="App Branding"
+          icon={<ImagePlus className="h-4 w-4" />}
+          iconMotion="nod"
+          animationDelay="175ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {customBrandingCount > 0
+                ? `${customBrandingCount} custom`
+                : "Default"}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <ImagePlus className="h-4 w-4 shrink-0 text-primary" />
-              App Branding
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {customBrandingCount > 0
-                  ? `${customBrandingCount} custom`
-                  : "Default"}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-2 pb-4 pt-1">
             {renderBrandingControl("banner", "Lobby Banner", "wide")}
             {renderBrandingControl("logo", "App Logo", "square")}
@@ -2043,32 +2119,24 @@ export default function Settings() {
               </p>
             )}
           </div>
-        </details>
+        </SettingsAccordion>
 
         {/* 9. Storage & Cache */}
-        <details
-          className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-          style={{ animationDelay: "200ms" }}
+        <SettingsAccordion
+          title="Storage & Cache"
+          icon={<HardDrive className="h-4 w-4" />}
+          iconMotion="slide"
+          animationDelay="200ms"
+          summary={
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {cacheInfo
+                ? cacheInfo.totalBytes > 0
+                  ? formatStorageBytes(cacheInfo.totalBytes)
+                  : "Clean"
+                : "—"}
+            </span>
+          }
         >
-          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-              <HardDrive className="h-4 w-4 shrink-0 text-primary" />
-              Storage &amp; Cache
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                {cacheInfo
-                  ? cacheInfo.totalBytes > 0
-                    ? formatStorageBytes(cacheInfo.totalBytes)
-                    : "Clean"
-                  : "—"}
-              </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-              />
-            </span>
-          </summary>
           <div className="space-y-3 pb-4 pt-1">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
               <div>
@@ -2151,7 +2219,7 @@ export default function Settings() {
               )}
             </button>
           </div>
-        </details>
+        </SettingsAccordion>
       </div>
     </div>
   );

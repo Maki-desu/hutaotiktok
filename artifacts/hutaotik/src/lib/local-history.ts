@@ -7,7 +7,16 @@ export interface LocalHistoryRecord {
   quality: string;
   sourceUrl: string;
   downloadUrl?: string | null;
-  platform: "tiktok" | "youtube" | "facebook" | "twitter" | "pinterest" | "instagram";
+  platform:
+    | "tiktok"
+    | "youtube"
+    | "facebook"
+    | "twitter"
+    | "pinterest"
+    | "instagram"
+    | "reddit"
+    | "threads"
+    | "terabox";
   downloadedAt: string;
 }
 

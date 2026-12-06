@@ -2,6 +2,8 @@ export const DROPDOWN_ANIMATIONS = [
   "smooth",
   "bounce",
   "liquid",
+  "liquid-expand",
+  "fab-spring",
   "pop-cascade",
   "flip-3d",
   "slide",
@@ -30,6 +32,18 @@ export const DROPDOWN_ANIMATION_OPTIONS: readonly DropdownAnimationMeta[] = [
     label: "Liquid — Silky iOS unfold",
     shortLabel: "Liquid",
     description: "Fluid scale-morph from trigger with cascading wave",
+  },
+  {
+    id: "liquid-expand",
+    label: "Liquid Expand — Horizontal unfold",
+    shortLabel: "Expand",
+    description: "Horizontal pill expansion with staggered side-gliding items",
+  },
+  {
+    id: "fab-spring",
+    label: "Float Stack — Vertical pop-out",
+    shortLabel: "Float Stack",
+    description: "Floating action spring-out with sequential staggered items",
   },
   {
     id: "pop-cascade",

@@ -106,5 +106,16 @@ describe("animation settings & CSS integrity", () => {
 
     // Dialog centering must not depend on translate-x-[-50%].
     expect(dialogSrc).not.toContain("translate-x-[-50%]");
+
+    // New motion choreography presets and keyframes
+    expect(DROPDOWN_ANIMATIONS).toContain("liquid-expand");
+    expect(DROPDOWN_ANIMATIONS).toContain("fab-spring");
+    expect(css).toContain("@keyframes dropdown-liquid-expand-in");
+    expect(css).toContain("@keyframes dropdown-fab-spring-in");
+    expect(css).toContain("@keyframes switch-thumb-stretch-on");
+    expect(css).toContain("@keyframes switch-thumb-stretch-off");
+    expect(css).toContain("@keyframes nav-active-icon-pop");
+    expect(css).toContain("@keyframes social-icon-domino-in");
+    expect(css).toContain("@keyframes card-stack-conveyor-in");
   });
 });

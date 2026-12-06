@@ -15,10 +15,38 @@ export const COMPANION_CHARACTER_IDS = [
   "yaemiko",
   "zibai",
   "linnea",
+  "kurumi",
+  "eula",
+  "yoimiya",
+  "shorekeeper",
   "off",
 ] as const;
 
 export type CompanionCharacterId = (typeof COMPANION_CHARACTER_IDS)[number];
+
+export const COMPANION_CATEGORIES = [
+  "genshin",
+  "wuwa",
+  "hsr",
+  "endfield",
+  "anime",
+] as const;
+
+export type CompanionCategoryId = (typeof COMPANION_CATEGORIES)[number];
+
+export interface CompanionCategoryMeta {
+  id: CompanionCategoryId;
+  label: string;
+  shortLabel: string;
+}
+
+export const COMPANION_CATEGORY_OPTIONS: readonly CompanionCategoryMeta[] = [
+  { id: "genshin", label: "Genshin Impact", shortLabel: "Genshin" },
+  { id: "wuwa", label: "Wuthering Waves", shortLabel: "WuWa" },
+  { id: "hsr", label: "Honkai: Star Rail", shortLabel: "HSR" },
+  { id: "endfield", label: "Arknights: Endfield", shortLabel: "Endfield" },
+  { id: "anime", label: "Anime", shortLabel: "Anime" },
+] as const;
 
 export const COMPANION_POSES = ["peek", "curious", "blush", "thinking", "bell"] as const;
 
@@ -34,6 +62,7 @@ export interface CompanionPoseAsset {
 export interface CompanionCharacterMeta {
   id: CompanionCharacterId;
   name: string;
+  category: CompanionCategoryId | null;
   gifPath: string | null;
   staticPath: string | null;
   poses: Record<CompanionPose, CompanionPoseAsset> | null;
@@ -107,12 +136,14 @@ function buildPoseMap(id: Exclude<CompanionCharacterId, "off">): Record<Companio
 function createCharacterOption(
   id: Exclude<CompanionCharacterId, "off">,
   name: string,
+  category: CompanionCategoryId,
   theme: ThemeCustomization,
 ): CompanionCharacterMeta {
   const poses = buildPoseMap(id);
   return {
     id,
     name,
+    category,
     gifPath: poses.peek.gifPath,
     staticPath: poses.peek.staticPath,
     poses,
@@ -122,93 +153,118 @@ function createCharacterOption(
 }
 
 export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
-  createCharacterOption("lily", "Lily", {
+  createCharacterOption("lily", "Lily", "wuwa", {
     accent: "#a78bfa",
     background: "#0d0b14",
     gradientEnabled: true,
     gradientEnd: "#1e1633",
   }),
-  createCharacterOption("robin", "Robin", {
+  createCharacterOption("robin", "Robin", "hsr", {
     accent: "#818cf8",
     background: "#0b0d17",
     gradientEnabled: true,
     gradientEnd: "#1c203d",
   }),
-  createCharacterOption("yangyang", "Yangyang", {
+  createCharacterOption("yangyang", "Yangyang", "wuwa", {
     accent: "#38bdf8",
     background: "#08111a",
     gradientEnabled: true,
     gradientEnd: "#102a42",
   }),
-  createCharacterOption("phrolova", "Phrolova", {
+  createCharacterOption("phrolova", "Phrolova", "wuwa", {
     accent: "#e11d48",
     background: "#14080b",
     gradientEnabled: true,
     gradientEnd: "#2d0e17",
   }),
-  createCharacterOption("furina", "Furina", {
+  createCharacterOption("furina", "Furina", "genshin", {
     accent: "#2563eb",
     background: "#070c19",
     gradientEnabled: true,
     gradientEnd: "#10204a",
   }),
-  createCharacterOption("sandrone", "Sandrone", {
+  createCharacterOption("sandrone", "Sandrone", "genshin", {
     accent: "#c98a5b",
     background: "#140f0c",
     gradientEnabled: true,
     gradientEnd: "#2d1e16",
   }),
-  createCharacterOption("perlica", "Perlica", {
+  createCharacterOption("perlica", "Perlica", "endfield", {
     accent: "#facc15",
     background: "#12110a",
     gradientEnabled: true,
     gradientEnd: "#2b2610",
   }),
-  createCharacterOption("frieren", "Frieren", {
+  createCharacterOption("frieren", "Frieren", "anime", {
     accent: "#e2e8f0",
     background: "#0f1116",
     gradientEnabled: true,
     gradientEnd: "#232936",
   }),
-  createCharacterOption("denia", "Denia", {
+  createCharacterOption("denia", "Denia", "wuwa", {
     accent: "#f472b6",
     background: "#140b12",
     gradientEnabled: true,
     gradientEnd: "#2b1528",
   }),
-  createCharacterOption("columbina", "Columbina", {
+  createCharacterOption("columbina", "Columbina", "genshin", {
     accent: "#d946ef",
     background: "#130916",
     gradientEnabled: true,
     gradientEnd: "#2b1233",
   }),
-  createCharacterOption("hutao", "Hu Tao", {
+  createCharacterOption("hutao", "Hu Tao", "genshin", {
     accent: "#f97316",
     background: "#0a0a0a",
     gradientEnabled: false,
     gradientEnd: "#7c2d12",
   }),
-  createCharacterOption("yaemiko", "Yae Miko", {
+  createCharacterOption("yaemiko", "Yae Miko", "genshin", {
     accent: "#fb7185",
     background: "#160a14",
     gradientEnabled: true,
     gradientEnd: "#33122c",
   }),
-  createCharacterOption("zibai", "Zibai", {
+  createCharacterOption("zibai", "Zibai", "genshin", {
     accent: "#34d399",
     background: "#081410",
     gradientEnabled: true,
     gradientEnd: "#123026",
   }),
-  createCharacterOption("linnea", "Linnea", {
+  createCharacterOption("linnea", "Linnea", "genshin", {
     accent: "#fda4af",
     background: "#160c0f",
     gradientEnabled: true,
     gradientEnd: "#321821",
   }),
+  createCharacterOption("kurumi", "Kurumi", "anime", {
+    accent: "#dc2626",
+    background: "#120608",
+    gradientEnabled: true,
+    gradientEnd: "#2e0a10",
+  }),
+  createCharacterOption("eula", "Eula", "genshin", {
+    accent: "#67e8f9",
+    background: "#07111c",
+    gradientEnabled: true,
+    gradientEnd: "#102842",
+  }),
+  createCharacterOption("yoimiya", "Yoimiya", "genshin", {
+    accent: "#fb923c",
+    background: "#1a0d08",
+    gradientEnabled: true,
+    gradientEnd: "#35180d",
+  }),
+  createCharacterOption("shorekeeper", "Shorekeeper", "wuwa", {
+    accent: "#60a5fa",
+    background: "#060b18",
+    gradientEnabled: true,
+    gradientEnd: "#0f1e3d",
+  }),
   {
     id: "off",
     name: "None",
+    category: null,
     gifPath: null,
     staticPath: null,
     poses: null,
@@ -216,6 +272,12 @@ export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
     theme: null,
   },
 ] as const;
+
+export function getCompanionsByCategory(
+  category: CompanionCategoryId,
+): readonly CompanionCharacterMeta[] {
+  return COMPANION_CHARACTER_OPTIONS.filter((option) => option.category === category);
+}
 
 export function isCompanionCharacterId(value: unknown): value is CompanionCharacterId {
   return (

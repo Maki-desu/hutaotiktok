@@ -26,7 +26,10 @@ export type BackgroundFetchPlatform =
   | "facebook"
   | "twitter"
   | "instagram"
-  | "pinterest";
+  | "pinterest"
+  | "reddit"
+  | "threads"
+  | "terabox";
 
 export interface PendingBackgroundFetch {
   requestId: string;
@@ -86,6 +89,9 @@ export function consumePendingBackgroundFetch(): PendingBackgroundFetch | null {
       "twitter",
       "instagram",
       "pinterest",
+      "reddit",
+      "threads",
+      "terabox",
     ];
     if (
       !parsed ||

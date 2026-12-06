@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type CSSProperties } from "react";
 import {
   useFetchTiktokVideo,
   fetchTiktokVideo,
@@ -27,6 +27,7 @@ import {
   Package,
   FolderPlus,
   FolderCheck,
+  HardDrive,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -34,9 +35,19 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { SiTiktok, SiFacebook, SiYoutube, SiX, SiPinterest, SiInstagram } from "react-icons/si";
+import {
+  SiTiktok,
+  SiFacebook,
+  SiYoutube,
+  SiX,
+  SiPinterest,
+  SiInstagram,
+  SiReddit,
+  SiThreads,
+} from "react-icons/si";
 import { FacebookSection, seedFacebookInfoCache } from "@/components/facebook-section";
 import { SocialVideoSection, seedSocialInfoCache } from "@/components/social-video-section";
+import { TeraboxSection } from "@/components/terabox-section";
 import { YoutubeSection, seedYouTubeInfoCache } from "@/components/youtube-section";
 import { TwitterSection, seedTwitterInfoCache } from "@/components/twitter-section";
 import { CompanionMascot } from "@/components/companion-mascot";
@@ -44,6 +55,9 @@ import { isTwitterUrl } from "@/lib/twitter-url";
 import { extractFirstHttpUrl, isPinterestUrl } from "@/lib/pinterest-url";
 import { isInstagramUrl } from "@/lib/instagram-url";
 import { isYouTubeUrl } from "@/lib/youtube-url";
+import { isRedditUrl } from "@/lib/reddit-url";
+import { isThreadsUrl } from "@/lib/threads-url";
+import { isTeraboxUrl } from "@/lib/terabox-url";
 import { fetchTikTokFromTikwm } from "@/lib/tikwm";
 import { createLinkedAbortController, createTimedCache, raceFastest } from "@/lib/fetch-cache";
 import {
@@ -93,7 +107,10 @@ type DownloaderPlatform =
   | "youtube"
   | "twitter"
   | "pinterest"
-  | "instagram";
+  | "instagram"
+  | "reddit"
+  | "threads"
+  | "terabox";
 
 const EMPTY_PLATFORM_URLS: Record<DownloaderPlatform, string> = {
   tiktok: "",
@@ -102,14 +119,26 @@ const EMPTY_PLATFORM_URLS: Record<DownloaderPlatform, string> = {
   twitter: "",
   pinterest: "",
   instagram: "",
+  reddit: "",
+  threads: "",
+  terabox: "",
 };
 
 export default function Home() {
   const [urlsByPlatform, setUrlsByPlatform] = useState<Record<DownloaderPlatform, string>>(EMPTY_PLATFORM_URLS);
   const [submittedByPlatform, setSubmittedByPlatform] = useState<Record<DownloaderPlatform, string>>(EMPTY_PLATFORM_URLS);
-  const [noncesByPlatform, setNoncesByPlatform] = useState<{ pinterest: number; instagram: number }>({
+  const [noncesByPlatform, setNoncesByPlatform] = useState<{
+    pinterest: number;
+    instagram: number;
+    reddit: number;
+    threads: number;
+    terabox: number;
+  }>({
     pinterest: 0,
     instagram: 0,
+    reddit: 0,
+    threads: 0,
+    terabox: 0,
   });
   const [platform, setPlatform] = useState<DownloaderPlatform>("tiktok");
   const url = urlsByPlatform[platform];
@@ -284,6 +313,39 @@ export default function Home() {
       return;
     }
 
+    if (isRedditUrl(trimmed)) {
+      setPlatform("reddit");
+      setUrlForPlatform("reddit", trimmed);
+      setError(null);
+      if (submittedByPlatform.reddit === trimmed) {
+        setNoncesByPlatform((prev) => ({ ...prev, reddit: prev.reddit + 1 }));
+      }
+      setSubmittedUrlForPlatform("reddit", trimmed);
+      return;
+    }
+
+    if (isThreadsUrl(trimmed)) {
+      setPlatform("threads");
+      setUrlForPlatform("threads", trimmed);
+      setError(null);
+      if (submittedByPlatform.threads === trimmed) {
+        setNoncesByPlatform((prev) => ({ ...prev, threads: prev.threads + 1 }));
+      }
+      setSubmittedUrlForPlatform("threads", trimmed);
+      return;
+    }
+
+    if (isTeraboxUrl(trimmed)) {
+      setPlatform("terabox");
+      setUrlForPlatform("terabox", trimmed);
+      setError(null);
+      if (submittedByPlatform.terabox === trimmed) {
+        setNoncesByPlatform((prev) => ({ ...prev, terabox: prev.terabox + 1 }));
+      }
+      setSubmittedUrlForPlatform("terabox", trimmed);
+      return;
+    }
+
     const isFacebookUrl = /(facebook\.com|fb\.watch)/i.test(trimmed);
     if (isYouTubeUrl(trimmed)) {
       setPlatform("youtube");
@@ -371,13 +433,24 @@ export default function Home() {
       } else if (pending.platform === "twitter") {
         seedTwitterInfoCache(pending.url, pending.data);
         setSubmittedUrlForPlatform("twitter", pending.url);
-      } else if (pending.platform === "instagram" || pending.platform === "pinterest") {
+      } else if (
+        pending.platform === "instagram" ||
+        pending.platform === "pinterest" ||
+        pending.platform === "reddit" ||
+        pending.platform === "threads"
+      ) {
         const socialPlatform = pending.platform;
         seedSocialInfoCache(socialPlatform, pending.url, pending.data);
         setSubmittedUrlForPlatform(socialPlatform, pending.url);
         setNoncesByPlatform((prev) => ({
           ...prev,
           [socialPlatform]: prev[socialPlatform] + 1,
+        }));
+      } else if (pending.platform === "terabox") {
+        setSubmittedUrlForPlatform("terabox", pending.url);
+        setNoncesByPlatform((prev) => ({
+          ...prev,
+          terabox: prev.terabox + 1,
         }));
       }
     };
@@ -412,7 +485,7 @@ export default function Home() {
     };
   }, []);
 
-  // Auto-handle shared URLs from TikTok or Facebook Share Intents
+  // Auto-handle shared URLs from supported platforms
   useEffect(() => {
     const processRawSharedText = (rawText: string) => {
       if (!rawText) return false;
@@ -428,9 +501,18 @@ export default function Home() {
       const hostname = parsedUrl.hostname.toLowerCase();
       const isTikTok = hostname === "tiktok.com" || hostname.endsWith(".tiktok.com");
       const isFacebook = hostname === "facebook.com" || hostname.endsWith(".facebook.com") || hostname === "fb.watch";
-      if (!["http:", "https:"].includes(parsedUrl.protocol) ||
-        (!isTikTok && !isFacebook && !isYouTubeUrl(targetUrl) && !isTwitterUrl(targetUrl) &&
-          !isPinterestUrl(targetUrl) && !isInstagramUrl(targetUrl))) {
+      if (
+        !["http:", "https:"].includes(parsedUrl.protocol) ||
+        (!isTikTok &&
+          !isFacebook &&
+          !isYouTubeUrl(targetUrl) &&
+          !isTwitterUrl(targetUrl) &&
+          !isPinterestUrl(targetUrl) &&
+          !isInstagramUrl(targetUrl) &&
+          !isRedditUrl(targetUrl) &&
+          !isThreadsUrl(targetUrl) &&
+          !isTeraboxUrl(targetUrl))
+      ) {
         return false;
       }
 
@@ -875,6 +957,12 @@ export default function Home() {
             <SiPinterest className="w-3.5 h-3.5 text-red-600" />
           ) : platform === "instagram" ? (
             <SiInstagram className="w-3.5 h-3.5 text-pink-600" />
+          ) : platform === "reddit" ? (
+            <SiReddit className="w-3.5 h-3.5 text-orange-500" />
+          ) : platform === "threads" ? (
+            <SiThreads className="w-3.5 h-3.5 text-foreground" />
+          ) : platform === "terabox" ? (
+            <HardDrive className="w-3.5 h-3.5 text-sky-500" />
           ) : (
             <SiTiktok className="w-3.5 h-3.5 text-primary" />
           )}
@@ -889,7 +977,13 @@ export default function Home() {
                     ? "Pinterest Video Downloader"
                     : platform === "instagram"
                       ? "Instagram Video Downloader"
-                  : "TikTok Downloader"}
+                      : platform === "reddit"
+                        ? "Reddit Media Downloader"
+                        : platform === "threads"
+                          ? "Threads Media Downloader"
+                          : platform === "terabox"
+                            ? "TeraBox File & Video Downloader"
+                            : "TikTok Downloader"}
           </span>
         </p>
 
@@ -902,19 +996,27 @@ export default function Home() {
               className="group w-full h-11 justify-between rounded-xl border-primary/40 bg-primary/5 px-3.5 text-xs font-bold hover:bg-primary/10 cursor-pointer"
             >
               <span className="inline-flex items-center gap-2.5">
-                {platform === "facebook" ? (
-                  <SiFacebook className="h-4 w-4 text-blue-500 transition-transform duration-200 group-hover:scale-110" />
-                ) : platform === "youtube" ? (
-                  <SiYoutube className="h-4 w-4 text-red-500 transition-transform duration-200 group-hover:scale-110" />
-                ) : platform === "twitter" ? (
-                  <SiX className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
-                ) : platform === "pinterest" ? (
-                  <SiPinterest className="h-4 w-4 text-red-600 transition-transform duration-200 group-hover:scale-110" />
-                ) : platform === "instagram" ? (
-                  <SiInstagram className="h-4 w-4 text-pink-600 transition-transform duration-200 group-hover:scale-110" />
-                ) : (
-                  <SiTiktok className="h-4 w-4 text-primary transition-transform duration-200 group-hover:scale-110" />
-                )}
+                <span key={platform} className="social-icon-select-pop">
+                  {platform === "facebook" ? (
+                    <SiFacebook className="h-4 w-4 text-blue-500 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "youtube" ? (
+                    <SiYoutube className="h-4 w-4 text-red-500 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "twitter" ? (
+                    <SiX className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "pinterest" ? (
+                    <SiPinterest className="h-4 w-4 text-red-600 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "instagram" ? (
+                    <SiInstagram className="h-4 w-4 text-pink-600 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "reddit" ? (
+                    <SiReddit className="h-4 w-4 text-orange-500 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "threads" ? (
+                    <SiThreads className="h-4 w-4 text-foreground transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "terabox" ? (
+                    <HardDrive className="h-4 w-4 text-sky-500 transition-transform duration-200 group-hover:scale-110" />
+                  ) : (
+                    <SiTiktok className="h-4 w-4 text-primary transition-transform duration-200 group-hover:scale-110" />
+                  )}
+                </span>
                 <span>
                   {platform === "facebook"
                     ? "Facebook"
@@ -926,13 +1028,23 @@ export default function Home() {
                           ? "Pinterest"
                           : platform === "instagram"
                             ? "Instagram"
-                            : "TikTok"}
+                            : platform === "reddit"
+                              ? "Reddit"
+                              : platform === "threads"
+                                ? "Threads"
+                                : platform === "terabox"
+                                  ? "TeraBox"
+                                  : "TikTok"}
                 </span>
               </span>
               <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] space-y-0.5 p-1.5">
+          <DropdownMenuContent
+            align="start"
+            data-scroll-reveal-root=""
+            className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[65vh] overflow-y-auto space-y-0.5 p-1.5"
+          >
             <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Choose downloader
             </DropdownMenuLabel>
@@ -974,12 +1086,31 @@ export default function Home() {
                   subtitle: "Reels, clips & public posts",
                   icon: <SiInstagram className="h-[18px] w-[18px] text-pink-500" />,
                 },
+                {
+                  id: "reddit" as const,
+                  label: "Reddit",
+                  subtitle: "Videos with audio, GIFs & images",
+                  icon: <SiReddit className="h-[18px] w-[18px] text-orange-500" />,
+                },
+                {
+                  id: "threads" as const,
+                  label: "Threads",
+                  subtitle: "Public videos & photo posts",
+                  icon: <SiThreads className="h-[18px] w-[18px] text-foreground" />,
+                },
+                {
+                  id: "terabox" as const,
+                  label: "TeraBox",
+                  subtitle: "Videos, APKs, ZIPs, PDFs & shared files",
+                  icon: <HardDrive className="h-[18px] w-[18px] text-sky-500" />,
+                },
               ]
-            ).map((item) => {
+            ).map((item, idx) => {
               const isSelected = platform === item.id;
               return (
                 <DropdownMenuItem
                   key={item.id}
+                  data-scroll-reveal=""
                   onSelect={() => selectPlatform(item.id)}
                   aria-selected={isSelected}
                   className={`flex min-h-[44px] items-center justify-between gap-3 rounded-xl px-3 py-2 ${
@@ -987,7 +1118,11 @@ export default function Home() {
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
+                    <span
+                      className="social-icon-cascade flex h-5 w-5 shrink-0 items-center justify-center"
+                      style={{ "--social-index": idx } as CSSProperties}
+                      aria-hidden="true"
+                    >
                       {item.icon}
                     </span>
                     <span className="min-w-0">
@@ -1074,7 +1209,13 @@ export default function Home() {
                         ? "Paste a Pinterest video or Pin link…"
                         : platform === "instagram"
                           ? "Paste an Instagram Reel or post link…"
-                      : "Paste any TikTok video or photo link here…"
+                          : platform === "reddit"
+                            ? "Paste a Reddit post, v.redd.it, or redd.it link…"
+                            : platform === "threads"
+                              ? "Paste a public Threads post link…"
+                              : platform === "terabox"
+                                ? "Paste a TeraBox share link (video, APK, ZIP, file)…"
+                                : "Paste any TikTok video or photo link here…"
               }
               className="pl-9 pr-9 h-11 bg-background/60 border-border/60 rounded-xl text-sm focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary transition-all"
             />
@@ -1134,7 +1275,10 @@ export default function Home() {
       </div>
 
       {/* ── DOWNLOAD LOCATION CARD ─────────────────── */}
-      <div className="relative !mt-14 animate-card-bounce-in bg-card rounded-2xl border border-border p-4 shadow-sm space-y-3" style={{ animationDelay: "75ms" }}>
+      <div
+        className="relative !mt-14 animate-card-stack-in bg-card rounded-2xl border border-border p-4 shadow-sm space-y-3"
+        style={{ "--stack-index": 1 } as CSSProperties}
+      >
         <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1310,6 +1454,95 @@ export default function Home() {
             <p className="text-sm font-semibold text-foreground leading-tight">Paste an Instagram Video Link</p>
             <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
               Paste a public Instagram Reel or video post to download its highest available quality.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isRedditUrl(submittedByPlatform.reddit) && (
+        <div
+          data-testid="keepalive-section-reddit"
+          hidden={platform !== "reddit"}
+          aria-hidden={platform !== "reddit"}
+          className={platform === "reddit" ? undefined : "hidden"}
+        >
+          <SocialVideoSection
+            key={`reddit:${submittedByPlatform.reddit}:${noncesByPlatform.reddit}`}
+            platform="reddit"
+            url={submittedByPlatform.reddit}
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+      )}
+      {platform === "reddit" && !isRedditUrl(submittedByPlatform.reddit) && (
+        <div key="rd-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center shrink-0">
+            <SiReddit className="w-4 h-4 text-orange-500" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a Reddit Post Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste any public Reddit video, GIF, or image link (including /s/ share links and redd.it) to save it with audio.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isThreadsUrl(submittedByPlatform.threads) && (
+        <div
+          data-testid="keepalive-section-threads"
+          hidden={platform !== "threads"}
+          aria-hidden={platform !== "threads"}
+          className={platform === "threads" ? undefined : "hidden"}
+        >
+          <SocialVideoSection
+            key={`threads:${submittedByPlatform.threads}:${noncesByPlatform.threads}`}
+            platform="threads"
+            url={submittedByPlatform.threads}
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+      )}
+      {platform === "threads" && !isThreadsUrl(submittedByPlatform.threads) && (
+        <div key="th-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-foreground/10 flex items-center justify-center shrink-0">
+            <SiThreads className="w-4 h-4 text-foreground" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a Threads Post Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Paste a public threads.net or threads.com post link to save its video or original image.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isTeraboxUrl(submittedByPlatform.terabox) && (
+        <div
+          data-testid="keepalive-section-terabox"
+          hidden={platform !== "terabox"}
+          aria-hidden={platform !== "terabox"}
+          className={platform === "terabox" ? undefined : "hidden"}
+        >
+          <TeraboxSection
+            key={`terabox:${submittedByPlatform.terabox}:${noncesByPlatform.terabox}`}
+            url={submittedByPlatform.terabox}
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+      )}
+      {platform === "terabox" && !isTeraboxUrl(submittedByPlatform.terabox) && (
+        <div key="tb-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-sky-500/10 flex items-center justify-center shrink-0">
+            <HardDrive className="w-4 h-4 text-sky-500" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a TeraBox Share Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Supports TeraBox videos, Android APKs, ZIP archives, PDFs, and multi-file shares while keeping the original file extension.
             </p>
           </div>
         </div>

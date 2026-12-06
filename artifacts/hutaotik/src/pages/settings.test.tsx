@@ -38,5 +38,8 @@ describe("Settings page SSR", () => {
     expect(html).toContain("Bounce Animations");
     expect(html).toContain("bounce-animations-switch");
     expect(html).toContain("Storage &amp; Cache");
+    expect(html).toContain("settings-accordion-panel");
+    expect(html).toContain("settings-accordion-icon");
+    expect(html).toContain("settings-accordion-chevron");
   });
 });

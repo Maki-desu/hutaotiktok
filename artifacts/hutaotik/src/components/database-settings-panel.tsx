@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   Database,
   Eye,
   EyeOff,
@@ -18,6 +17,7 @@ import {
   Undo2,
   Unplug,
 } from "lucide-react";
+import { SettingsAccordion } from "@/components/settings-accordion";
 import {
   Dialog,
   DialogContent,
@@ -280,37 +280,28 @@ export function DatabaseSettingsPanel({
 
   return (
     <>
-      <details
-        open={defaultOpen || undefined}
-        data-testid="database-settings-disclosure"
-        className="animate-card-bounce-in settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
-        style={{ animationDelay: "120ms" }}
+      <SettingsAccordion
+        defaultOpen={defaultOpen}
+        testId="database-settings-disclosure"
+        title="Database Connection"
+        icon={<Database className="h-4 w-4" />}
+        iconMotion="slide"
+        animationDelay="120ms"
+        summary={
+          <span
+            data-testid="db-status-summary"
+            className={`text-xs font-medium ${
+              status?.mode === "connected"
+                ? "text-emerald-400"
+                : status?.mode === "removed"
+                  ? "text-amber-400"
+                  : "text-muted-foreground"
+            }`}
+          >
+            {summaryBadge}
+          </span>
+        }
       >
-        <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
-            <Database className="h-4 w-4 shrink-0 text-primary" />
-            Database Connection
-          </span>
-          <span className="flex items-center gap-2">
-            <span
-              data-testid="db-status-summary"
-              className={`text-xs font-medium ${
-                status?.mode === "connected"
-                  ? "text-emerald-400"
-                  : status?.mode === "removed"
-                    ? "text-amber-400"
-                    : "text-muted-foreground"
-              }`}
-            >
-              {summaryBadge}
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200"
-            />
-          </span>
-        </summary>
-
         <div className="space-y-3 pb-4 pt-1">
           {/* Current Status Card */}
           <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
@@ -433,8 +424,40 @@ export function DatabaseSettingsPanel({
             </div>
           )}
 
-          {/* Admin Auth Gate or Active Controls */}
-          {status && !status.authorized ? (
+          {/* Admin Auth Gate, Loading/Unreachable State, or Active Controls */}
+          {!status ? (
+            <div
+              data-testid="db-status-unavailable"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 p-3"
+            >
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                {loadingStatus ? (
+                  <>
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                    <span>Checking database server status…</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>
+                      Database controls are unavailable until the API server responds.
+                    </span>
+                  </>
+                )}
+              </div>
+              {!loadingStatus && (
+                <button
+                  type="button"
+                  data-testid="db-retry-status-btn"
+                  onClick={() => void refreshStatus()}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:border-primary/50 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry
+                </button>
+              )}
+            </div>
+          ) : !status.authorized ? (
             <form
               onSubmit={(e) => void handleAuthSubmit(e)}
               className="space-y-2.5 rounded-xl border border-border bg-background/70 p-3"
@@ -647,7 +670,7 @@ export function DatabaseSettingsPanel({
             </div>
           )}
         </div>
-      </details>
+      </SettingsAccordion>
 
       {/* Warning Confirmation Dialog for Switch or Remove */}
       <Dialog

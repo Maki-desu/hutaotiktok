@@ -51,6 +51,10 @@ import {
   type CustomCompanionBrandingMap,
   type EffectiveCompanionBranding,
 } from "@/lib/companion-branding";
+import {
+  GHOST_FALLBACK_SVG,
+  getCompanionOrbitSpec,
+} from "@/lib/companion-orbit-motifs";
 import { CompanionFooterPair, CompanionMascot } from "@/components/companion-mascot";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
@@ -61,60 +65,76 @@ function normalizeUrl(url: string | null | undefined): string | undefined {
   return `https://${url}`;
 }
 
-const GHOST_FALLBACK_SVG =
-  `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'%3E` +
-  `%3Cpath d='M10 1C5.58 1 2 4.58 2 9v12l2.5-2.5 2.5 2.5 2.5-2.5 2.5 2.5 2.5-2.5 2.5 2.5V9C18 4.58 14.42 1 10 1z' fill='white'/%3E` +
-  `%3Ccircle cx='7.5' cy='9.5' r='1.5' fill='%23111'/%3E` +
-  `%3Ccircle cx='12.5' cy='9.5' r='1.5' fill='%23111'/%3E` +
-  `%3C/svg%3E`;
-
-const GHOST_CONFIGS = [
+const ORBIT_SLOTS = [
   { anim: "ghost-orbit-0", dur: 8,  delay: 0,  size: 13, opacity: 0.62, bob: 2.0 },
   { anim: "ghost-orbit-1", dur: 13, delay: -5, size: 11, opacity: 0.46, bob: 2.6 },
   { anim: "ghost-orbit-2", dur: 10, delay: -3, size: 14, opacity: 0.55, bob: 1.8 },
   { anim: "ghost-orbit-3", dur: 16, delay: -9, size: 10, opacity: 0.38, bob: 3.1 },
 ];
 
-const GhostOrbit = memo(function GhostOrbit({ logoSrc }: { logoSrc: string }) {
+const GhostOrbit = memo(function GhostOrbit({
+  logoSrc,
+  companionId,
+}: {
+  logoSrc: string;
+  companionId: CompanionCharacterId;
+}) {
   const [ghostSrc, setGhostSrc] = useState("/ghost.png");
-  const onError = useCallback(() => setGhostSrc(GHOST_FALLBACK_SVG), []);
+  const onGhostError = useCallback(() => setGhostSrc(GHOST_FALLBACK_SVG), []);
+  const orbitSpec = getCompanionOrbitSpec(companionId);
 
   return (
     <div className="relative shrink-0 w-9 h-9">
       {/* Orbit layer — overflows this box intentionally (paused automatically in Lite performance mode) */}
       <div
+        data-testid="companion-orbit-layer"
+        data-orbit-character={companionId}
         className="ghost-orbit-layer absolute pointer-events-none w-20 h-20"
         style={{ top: "50%", left: "50%", transform: "translate(-50%,-50%)" }}
       >
-        {GHOST_CONFIGS.map(({ anim, dur, delay, size, opacity, bob }, i) => (
-          <div
-            key={i}
-            className="absolute"
-            style={{
-              top: "50%", left: "50%",
-              marginTop: `-${size / 2}px`,
-              marginLeft: `-${size / 2}px`,
-              animation: `${anim} ${dur}s linear infinite`,
-              animationDelay: `${delay}s`,
-            }}
-          >
-            <img
-              src={ghostSrc}
-              onError={onError}
-              alt=""
-              width={size}
-              height={size}
-              decoding="async"
+        {ORBIT_SLOTS.map(({ anim, dur, delay, size, opacity, bob }, i) => {
+          const motif = orbitSpec.motifs[i];
+          const isGhost = orbitSpec.useGhostAsset;
+          const renderedSize = isGhost ? size : size + (motif.sizeBoost ?? 0);
+          const renderedOpacity = isGhost ? opacity : Math.min(0.92, opacity + 0.28);
+          const src = isGhost ? ghostSrc : motif.src;
+
+          return (
+            <div
+              key={`${companionId}-${i}`}
+              className="absolute"
               style={{
-                opacity,
-                animation: `ghost-bob ${bob}s ease-in-out infinite alternate`,
-                animationDelay: `${i * 0.45}s`,
+                top: "50%",
+                left: "50%",
+                marginTop: `-${renderedSize / 2}px`,
+                marginLeft: `-${renderedSize / 2}px`,
+                animation: `${anim} ${dur}s linear infinite`,
+                animationDelay: `${delay}s`,
               }}
-            />
-          </div>
-        ))}
+            >
+              <img
+                src={src}
+                onError={isGhost ? onGhostError : undefined}
+                alt=""
+                data-orbit-motif={motif.label}
+                width={renderedSize}
+                height={renderedSize}
+                decoding="async"
+                style={{
+                  opacity: renderedOpacity,
+                  filter:
+                    !isGhost && motif.glowColor
+                      ? `drop-shadow(0 0 3px ${motif.glowColor})`
+                      : undefined,
+                  animation: `ghost-bob ${bob}s ease-in-out infinite alternate`,
+                  animationDelay: `${i * 0.45}s`,
+                }}
+              />
+            </div>
+          );
+        })}
       </div>
-      {/* Actual logo above ghost layer */}
+      {/* Actual logo above orbit layer */}
       <img
         src={logoSrc}
         alt="logo"
@@ -473,7 +493,7 @@ export function Layout({ children }: { children: ReactNode }) {
               onClick={() => navigateTo("/")}
               className="flex items-center gap-3 group bg-transparent border-none cursor-pointer text-left shrink-0"
             >
-              <GhostOrbit logoSrc={logoSrc} />
+              <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
               <span
                 data-testid="app-brand-title"
                 className="hero-text-shadow text-white font-bold text-lg font-syne tracking-tight leading-none transition-colors duration-200 group-hover:text-primary"
@@ -498,11 +518,19 @@ export function Layout({ children }: { children: ReactNode }) {
                       : "text-white border-white/25 bg-black/55 hover:bg-black/70 shadow-[0_4px_14px_rgba(0,0,0,0.55),0_1px_3px_rgba(0,0,0,0.65)]"
                   }`}
                 >
-                  <ActiveTriggerIcon className="w-4 h-4 text-primary shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]" />
-                  <span className="nav-pill-label">
+                  <span
+                    key={`nav-icon-${location}`}
+                    className="nav-active-icon-swap inline-flex shrink-0"
+                  >
+                    <ActiveTriggerIcon className="nav-menu-trigger-icon w-4 h-4 text-primary shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]" />
+                  </span>
+                  <span
+                    key={`nav-label-${location}`}
+                    className="nav-pill-label nav-active-label-swap"
+                  >
                     {activeSubItem ? activeSubItem.label : "Menu"}
                   </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-white/85 shrink-0 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+                  <ChevronDown className="nav-menu-trigger-chevron w-3.5 h-3.5 text-white/85 shrink-0" />
                 </button>
               </DropdownMenuTrigger>
 
@@ -530,7 +558,7 @@ export function Layout({ children }: { children: ReactNode }) {
                       }`}
                     >
                       <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                        className={`nav-item-icon-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                           isActive
                             ? "border-primary/45 bg-primary/20 text-primary"
                             : "border-border/70 bg-background/70 text-primary"
@@ -565,7 +593,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   }`}
                 >
                   <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                    className={`nav-item-icon-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                       location === settingsNavItem.path
                         ? "border-primary/45 bg-primary/20 text-primary"
                         : "border-border/70 bg-background/70 text-primary"
@@ -632,7 +660,7 @@ export function Layout({ children }: { children: ReactNode }) {
             className="coffee-fab animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-primary/40 bg-card/95 px-4 py-3 text-sm font-semibold text-foreground shadow-lg shadow-primary/15 backdrop-blur-md hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", animationDelay: "220ms" }}
           >
-            <Coffee className="h-4 w-4 shrink-0 text-primary" />
+            <Coffee className="fab-icon-motion h-4 w-4 shrink-0 text-primary" />
             <span className="truncate">Buy me a coffee</span>
           </button>
         </DialogTrigger>

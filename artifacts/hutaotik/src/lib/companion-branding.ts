@@ -135,6 +135,10 @@ export const COMPANION_BRANDING_PACKS: Readonly<
   yaemiko: createPack("yaemiko", 5, 3),
   zibai: createPack("zibai", 9, 7),
   linnea: createPack("linnea", 8, 9),
+  kurumi: createPack("kurumi", 7, 11),
+  eula: createPack("eula", 9, 10),
+  yoimiya: createPack("yoimiya", 9, 9),
+  shorekeeper: createPack("shorekeeper", 10, 10),
 };
 
 export function isActiveCompanionCharacterId(

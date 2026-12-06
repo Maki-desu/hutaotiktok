@@ -9,7 +9,7 @@ import {
   LockKeyhole,
   RefreshCw,
 } from "lucide-react";
-import { SiInstagram, SiPinterest } from "react-icons/si";
+import { SiInstagram, SiPinterest, SiReddit, SiThreads } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiUrl } from "@/lib/api-url";
@@ -30,6 +30,45 @@ import {
 } from "@/lib/social-native";
 import { useToast } from "@/hooks/use-toast";
 
+export type SocialSectionPlatform = SocialVideoPlatform | "reddit" | "threads";
+
+function isNativeBridgePlatform(platform: SocialSectionPlatform): platform is SocialVideoPlatform {
+  return platform === "instagram" || platform === "pinterest";
+}
+
+function getProviderMeta(platform: SocialSectionPlatform) {
+  switch (platform) {
+    case "instagram":
+      return {
+        name: "Instagram",
+        Icon: SiInstagram,
+        iconClass: "text-pink-600",
+        mutedIconClass: "text-pink-600/40",
+      };
+    case "pinterest":
+      return {
+        name: "Pinterest",
+        Icon: SiPinterest,
+        iconClass: "text-red-600",
+        mutedIconClass: "text-red-600/40",
+      };
+    case "reddit":
+      return {
+        name: "Reddit",
+        Icon: SiReddit,
+        iconClass: "text-orange-500",
+        mutedIconClass: "text-orange-500/40",
+      };
+    case "threads":
+      return {
+        name: "Threads",
+        Icon: SiThreads,
+        iconClass: "text-foreground",
+        mutedIconClass: "text-foreground/40",
+      };
+  }
+}
+
 interface SocialVideoInfo {
   id: string;
   title: string;
@@ -44,7 +83,7 @@ interface SocialVideoInfo {
 }
 
 interface Props {
-  platform: SocialVideoPlatform;
+  platform: SocialSectionPlatform;
   url: string;
   folderName?: string | null;
   onOpenFolderPicker?: () => void;
@@ -100,7 +139,7 @@ function formatDuration(seconds: number): string {
 const socialInfoCache = createTimedCache<SocialVideoInfo>(300_000, 60);
 
 export function seedSocialInfoCache(
-  platform: SocialVideoPlatform,
+  platform: SocialSectionPlatform,
   url: string,
   data: unknown,
 ): void {
@@ -112,8 +151,7 @@ export function seedSocialInfoCache(
 }
 
 export function SocialVideoSection({ platform, url, folderName, onOpenFolderPicker }: Props) {
-  const providerName = platform === "instagram" ? "Instagram" : "Pinterest";
-  const ProviderIcon = platform === "instagram" ? SiInstagram : SiPinterest;
+  const { name: providerName, Icon: ProviderIcon, iconClass, mutedIconClass } = getProviderMeta(platform);
   const [info, setInfo] = useState<SocialVideoInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string>("Finding the highest available quality…");
@@ -152,7 +190,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
 
     const loadInfo = async (): Promise<SocialVideoInfo> => {
       let nativeError: unknown = null;
-      if (isNativeSocialVideoAvailable()) {
+      if (isNativeBridgePlatform(platform) && isNativeSocialVideoAvailable()) {
         try {
           return await fetchSocialVideoInfoOnDevice(platform, url, (progress) => {
             if (progress.status) setFetchStatus(progress.status);
@@ -275,7 +313,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
 
     try {
       let savedFilename = initialFilename;
-      if (isNativeSocialVideoAvailable()) {
+      if (isNativeBridgePlatform(platform) && isNativeSocialVideoAvailable()) {
         try {
           const nativeResult = await downloadSocialVideoOnDevice(
             platform,
@@ -392,7 +430,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
             />
           ) : (
             <ProviderIcon
-              className={`w-8 h-8 ${platform === "instagram" ? "text-pink-600/40" : "text-red-600/40"}`}
+              className={`w-8 h-8 ${mutedIconClass}`}
             />
           )}
           {!isImage && info.duration > 0 && (
@@ -404,7 +442,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ProviderIcon
-              className={`w-3.5 h-3.5 ${platform === "instagram" ? "text-pink-600" : "text-red-600"}`}
+              className={`w-3.5 h-3.5 ${iconClass}`}
             />
             <span>{providerName} {isImage ? "image" : "video"}</span>
             {isImage && <ImageIcon className="w-3 h-3 ml-0.5" />}

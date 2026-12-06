@@ -9,6 +9,7 @@ import {
   loadBounceAnimationEnabled,
   onBounceAnimationChanged,
 } from "@/lib/bounce-animation";
+import { applyScrollReveal, loadScrollRevealEnabled } from "@/lib/scroll-reveal";
 import {
   loadDropdownAnimation,
   loadDropdownSpeed,
@@ -284,6 +285,7 @@ function App() {
       applyTopBarOffset(loadTopBarOffset());
       applyFontStyle(loadFontStyle());
       applyBounceAnimation(loadBounceAnimationEnabled());
+      applyScrollReveal(loadScrollRevealEnabled());
       applyVisualEffects(loadVisualEffects());
       saveDropdownAnimation(loadDropdownAnimation());
       saveDropdownSpeed(loadDropdownSpeed());
