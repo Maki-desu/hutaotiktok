@@ -142,6 +142,7 @@ export const COMPANION_BRANDING_PACKS: Readonly<
   phoebe: createPack("phoebe", 10, 8),
   si: createPack("si", 9, 9),
   sigrika: createPack("sigrika", 8, 13),
+  hiyuki: createPack("hiyuki", 9, 12),
 };
 
 export function isActiveCompanionCharacterId(

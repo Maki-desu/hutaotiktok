@@ -478,6 +478,61 @@ export function notifyLocalCloudBroadcast(broadcast: {
   return false;
 }
 
+const DB_INACTIVE_NOTIFICATION_ID = 942_001;
+
+export function notifyDatabaseInactive(reason?: string | null): boolean {
+  const status = getNotificationStatus();
+  if (status.supported && !status.granted) return false;
+
+  const heading = "Database No Longer Active";
+  const body =
+    reason === "removed"
+      ? "Your HutaoTik database was disconnected. Join our Discord server to get the new database link if you want to keep receiving updates from the admin."
+      : "Your current HutaoTik database is no longer active. Join our Discord server to get the new database link if you want to keep receiving updates from the admin.";
+
+  const bridge = getBridge();
+  if (bridge?.notifyCustomPush) {
+    try {
+      bridge.notifyCustomPush(
+        DB_INACTIVE_NOTIFICATION_ID,
+        heading,
+        body,
+        "warning",
+        "/database",
+      );
+      return true;
+    } catch {
+      /* ignore bridge errors */
+    }
+  } else if (bridge?.notifyAnnouncement) {
+    try {
+      bridge.notifyAnnouncement(
+        DB_INACTIVE_NOTIFICATION_ID,
+        "warning",
+        `${heading}: ${body}`,
+      );
+      return true;
+    } catch {
+      /* ignore bridge errors */
+    }
+  }
+
+  if (
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    Notification.permission === "granted"
+  ) {
+    try {
+      new Notification(heading, { body });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 export function startLiveDownloadNotif(
   taskId: string,
   title: string,

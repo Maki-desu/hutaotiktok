@@ -61,6 +61,7 @@ import {
   SuggestionsUnreadBadge,
 } from "@/components/reply-notifications-menu";
 import { OptCloudMenu } from "@/components/opt-cloud-menu";
+import { DatabaseInactiveBanner } from "@/components/database-inactive-banner";
 import {
   applyExternalAppIdentity,
   onExternalIdentityChanged,
@@ -713,6 +714,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
       {/* ── Main Content ──────────────────────────────── */}
       <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5">
+        <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />
         {children}
       </main>
 

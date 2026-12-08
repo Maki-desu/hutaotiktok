@@ -44,8 +44,8 @@ describe("companion-branding", () => {
     const activeIds = COMPANION_CHARACTER_IDS.filter(
       (id): id is ActiveCompanionCharacterId => id !== "off",
     );
-    expect(activeIds).toHaveLength(21);
-    expect(Object.keys(COMPANION_BRANDING_PACKS)).toHaveLength(21);
+    expect(activeIds).toHaveLength(22);
+    expect(Object.keys(COMPANION_BRANDING_PACKS)).toHaveLength(22);
 
     for (const id of activeIds) {
       const pack = getCompanionBrandingPack(id);

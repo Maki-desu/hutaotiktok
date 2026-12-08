@@ -1,12 +1,16 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "node:crypto";
 import {
+  checkDatabaseLiveHealth,
   connectDatabaseUrl,
+  getActiveDatabaseUrl,
   getDatabaseConnectionStatus,
+  migrateAndSwitchDatabaseUrl,
   redoDatabaseConnection,
   removeDatabaseConnection,
   restorePreviousDatabaseConnection,
   testDatabaseConnection,
+  type DatabaseLiveHealth,
 } from "@workspace/db";
 import {
   isValidAdminAppKey,
@@ -14,6 +18,15 @@ import {
   timingSafeStringEqual,
 } from "../middlewares/admin";
 import { logger } from "../lib/logger";
+import { emitFleetEvent } from "../lib/fleet-events";
+import {
+  emitUserPushEvent,
+  getUserPushSubscriberCount,
+} from "../lib/push-notifications";
+import {
+  isRenderPersistenceConfigured,
+  syncDatabaseUrlToRender,
+} from "../lib/render-env-sync";
 import { ensureAppUpdatesSchema, resetAppUpdatesSchemaGuardForTests } from "./app-updates";
 import { invalidateAnnouncementsCache } from "./announcements";
 import { invalidatePublicSettingsCache } from "./admin";
@@ -173,16 +186,30 @@ function hasConfirmedDataLoss(body: unknown): boolean {
   );
 }
 
-function buildStatusPayload(req: Request) {
+function buildStatusPayload(req: Request, health?: DatabaseLiveHealth) {
+  const base = getDatabaseConnectionStatus();
+  const dbActive = health ? health.active : base.mode === "connected";
+  const dbReachable = health ? health.reachable : base.mode === "connected";
   return {
-    ...getDatabaseConnectionStatus(),
+    ...base,
+    connected: base.mode === "connected" && dbReachable,
+    dbActive,
+    dbReachable,
+    dbInactiveReason: health ? health.reason : base.mode === "connected" ? null : base.mode,
+    dbCheckedAt: health ? health.checkedAt : new Date().toISOString(),
+    dbErrorSummary: health ? health.errorSummary : null,
     authMode: getDatabaseAuthMode(),
     authorized: isRequestAuthorized(req),
+    renderPersistenceConfigured: isRenderPersistenceConfigured(),
+    connectedUsersCount: getUserPushSubscriberCount(),
   };
 }
 
-router.get("/database/status", (req, res): void => {
-  res.json(buildStatusPayload(req));
+router.get("/database/status", async (req, res): Promise<void> => {
+  const force = req.query.fresh === "1" || req.query.fresh === "true";
+  const health = await checkDatabaseLiveHealth({ force });
+  res.setHeader("Cache-Control", "no-store");
+  res.json(buildStatusPayload(req, health));
 });
 
 router.post("/database/auth/setup", (req, res): void => {
@@ -299,8 +326,21 @@ router.post("/database/connect", requireDatabaseAdmin, async (req, res): Promise
     return;
   }
 
+  const syncToRender = req.body?.syncToRender !== false;
+  const renderSync = syncToRender
+    ? await syncDatabaseUrlToRender(parsed.url)
+    : {
+        status: "not_configured" as const,
+        persisted: false,
+        message: "Render sync skipped.",
+      };
+
   logger.info(
-    { host: result.status.host, databaseName: result.status.databaseName },
+    {
+      host: result.status.host,
+      databaseName: result.status.databaseName,
+      renderSyncStatus: renderSync.status,
+    },
     "Database connection switched via Settings",
   );
   invalidateAnnouncementsCache();
@@ -310,15 +350,115 @@ router.post("/database/connect", requireDatabaseAdmin, async (req, res): Promise
     logger.warn({ err }, "Could not ensure app_updates schema on newly connected database");
   });
 
+  emitUserPushEvent({ type: "database_switched" });
+  emitFleetEvent(
+    "database_switched",
+    `Switched all users to ${result.status.host ?? "PostgreSQL"}/${result.status.databaseName ?? ""}`,
+  );
+
   res.json({
     ok: true,
+    renderSync,
     status: {
       ...result.status,
+      dbActive: true,
+      dbReachable: true,
+      dbInactiveReason: null,
+      dbCheckedAt: new Date().toISOString(),
+      dbErrorSummary: null,
       authMode: getDatabaseAuthMode(),
       authorized: true,
+      renderPersistenceConfigured: isRenderPersistenceConfigured(),
+      connectedUsersCount: getUserPushSubscriberCount(),
     },
   });
 });
+
+router.post(
+  "/database/migrate-and-switch",
+  requireDatabaseAdmin,
+  async (req, res): Promise<void> => {
+    const parsed = parseUrlField(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+
+    const migrateData = req.body?.migrateData !== false;
+    if (!migrateData && !hasConfirmedDataLoss(req.body)) {
+      res.status(400).json({
+        error: "Please confirm before switching without copying existing data.",
+      });
+      return;
+    }
+
+    const result = await migrateAndSwitchDatabaseUrl(parsed.url, { migrateData });
+    if (!result.ok) {
+      res.status(400).json({ ok: false, error: result.error });
+      return;
+    }
+
+    const syncToRender = req.body?.syncToRender !== false;
+    const renderSync = syncToRender
+      ? await syncDatabaseUrlToRender(parsed.url)
+      : {
+          status: "not_configured" as const,
+          persisted: false,
+          message: "Render sync skipped.",
+        };
+
+    invalidateAnnouncementsCache();
+    invalidatePublicSettingsCache();
+    resetAppUpdatesSchemaGuardForTests();
+    await ensureAppUpdatesSchema().catch((err) => {
+      logger.warn(
+        { err },
+        "Could not ensure app_updates schema on newly migrated database",
+      );
+    });
+
+    const connectedUsersCount = getUserPushSubscriberCount();
+    emitUserPushEvent({ type: "database_switched" });
+    emitFleetEvent(
+      "database_switched",
+      result.migration.status === "migrated"
+        ? `Migrated ${result.migration.totalRowsCopied} rows across ${result.migration.tablesMigrated} tables & switched all users to ${result.status.host ?? "new DB"}`
+        : `Switched all users to ${result.status.host ?? "new DB"}/${result.status.databaseName ?? ""}`,
+    );
+
+    logger.info(
+      {
+        host: result.status.host,
+        databaseName: result.status.databaseName,
+        migrationStatus: result.migration.status,
+        totalRowsCopied: result.migration.totalRowsCopied,
+        tablesMigrated: result.migration.tablesMigrated,
+        renderSyncStatus: renderSync.status,
+        connectedUsersCount,
+      },
+      "Database migrated and switched for all users",
+    );
+
+    res.json({
+      ok: true,
+      migration: result.migration,
+      renderSync,
+      connectedUsersCount,
+      status: {
+        ...result.status,
+        dbActive: true,
+        dbReachable: true,
+        dbInactiveReason: null,
+        dbCheckedAt: new Date().toISOString(),
+        dbErrorSummary: null,
+        authMode: getDatabaseAuthMode(),
+        authorized: true,
+        renderPersistenceConfigured: isRenderPersistenceConfigured(),
+        connectedUsersCount,
+      },
+    });
+  },
+);
 
 router.post("/database/remove", requireDatabaseAdmin, async (req, res): Promise<void> => {
   if (!hasConfirmedDataLoss(req.body)) {
@@ -337,8 +477,15 @@ router.post("/database/remove", requireDatabaseAdmin, async (req, res): Promise<
     ok: true,
     status: {
       ...status,
+      dbActive: false,
+      dbReachable: false,
+      dbInactiveReason: "removed",
+      dbCheckedAt: new Date().toISOString(),
+      dbErrorSummary: "The active database connection has been removed.",
       authMode: getDatabaseAuthMode(),
       authorized: true,
+      renderPersistenceConfigured: isRenderPersistenceConfigured(),
+      connectedUsersCount: getUserPushSubscriberCount(),
     },
   });
 });
@@ -350,9 +497,20 @@ router.post("/database/restore", requireDatabaseAdmin, async (_req, res): Promis
     return;
   }
 
+  const restoredUrl = getActiveDatabaseUrl();
+  if (restoredUrl) {
+    await syncDatabaseUrlToRender(restoredUrl);
+  }
+
   invalidateAnnouncementsCache();
   invalidatePublicSettingsCache();
   resetAppUpdatesSchemaGuardForTests();
+  const health = await checkDatabaseLiveHealth({ force: true });
+  emitUserPushEvent({ type: "database_switched" });
+  emitFleetEvent(
+    "database_switched",
+    `Restored previous database ${result.status.host ?? ""}`.trim(),
+  );
   logger.info(
     { mode: result.status.mode, host: result.status.host },
     "Previous database connection restored via Settings",
@@ -362,8 +520,16 @@ router.post("/database/restore", requireDatabaseAdmin, async (_req, res): Promis
     ok: true,
     status: {
       ...result.status,
+      connected: result.status.mode === "connected" && health.reachable,
+      dbActive: health.active,
+      dbReachable: health.reachable,
+      dbInactiveReason: health.reason,
+      dbCheckedAt: health.checkedAt,
+      dbErrorSummary: health.errorSummary,
       authMode: getDatabaseAuthMode(),
       authorized: true,
+      renderPersistenceConfigured: isRenderPersistenceConfigured(),
+      connectedUsersCount: getUserPushSubscriberCount(),
     },
   });
 });
@@ -375,9 +541,20 @@ router.post("/database/redo", requireDatabaseAdmin, async (_req, res): Promise<v
     return;
   }
 
+  const redoneUrl = getActiveDatabaseUrl();
+  if (redoneUrl) {
+    await syncDatabaseUrlToRender(redoneUrl);
+  }
+
   invalidateAnnouncementsCache();
   invalidatePublicSettingsCache();
   resetAppUpdatesSchemaGuardForTests();
+  const health = await checkDatabaseLiveHealth({ force: true });
+  emitUserPushEvent({ type: "database_switched" });
+  emitFleetEvent(
+    "database_switched",
+    `Re-applied database ${result.status.host ?? ""}`.trim(),
+  );
   logger.info(
     { mode: result.status.mode, host: result.status.host },
     "Database connection change re-applied via Settings",
@@ -387,8 +564,16 @@ router.post("/database/redo", requireDatabaseAdmin, async (_req, res): Promise<v
     ok: true,
     status: {
       ...result.status,
+      connected: result.status.mode === "connected" && health.reachable,
+      dbActive: health.active,
+      dbReachable: health.reachable,
+      dbInactiveReason: health.reason,
+      dbCheckedAt: health.checkedAt,
+      dbErrorSummary: health.errorSummary,
       authMode: getDatabaseAuthMode(),
       authorized: true,
+      renderPersistenceConfigured: isRenderPersistenceConfigured(),
+      connectedUsersCount: getUserPushSubscriberCount(),
     },
   });
 });

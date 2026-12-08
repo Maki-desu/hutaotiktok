@@ -7,6 +7,14 @@ import {
   validateDatabaseUrl,
 } from "./connection-url";
 import { ensureAllDatabaseTables } from "./bootstrap-schema";
+import {
+  copyAllTablesBetweenPools,
+  MIGRATION_TABLES,
+  type DatabaseMigrationReport,
+  type DatabaseMigrationStatus,
+  type TableMigrationDescriptor,
+  type TableMigrationStat,
+} from "./migrate-data";
 
 const { Pool } = pg;
 
@@ -486,6 +494,16 @@ export interface DatabaseConnectionSummary {
   databaseName: string | null;
 }
 
+export type DatabaseInactiveReason = "removed" | "fallback" | "unreachable";
+
+export interface DatabaseLiveHealth {
+  active: boolean;
+  reachable: boolean;
+  reason: DatabaseInactiveReason | null;
+  checkedAt: string;
+  errorSummary: string | null;
+}
+
 export interface DatabaseConnectionStatus extends DatabaseConnectionSummary {
   connected: boolean;
   isUsingMockDb: boolean;
@@ -752,8 +770,136 @@ export async function connectDatabaseUrl(
   currentSnapshot = nextSnapshot;
   lastAction = "connected";
   lastChangedAt = new Date().toISOString();
+  invalidateDatabaseHealthCache();
 
   return { ok: true, status: getDatabaseConnectionStatus() };
+}
+
+export interface MigrateAndSwitchOptions {
+  migrateData?: boolean;
+}
+
+export async function migrateAndSwitchDatabaseUrl(
+  rawUrl: string,
+  options?: MigrateAndSwitchOptions,
+): Promise<
+  | {
+      ok: true;
+      status: DatabaseConnectionStatus;
+      migration: DatabaseMigrationReport;
+    }
+  | { ok: false; error: string }
+> {
+  const validated = validateDatabaseUrl(rawUrl);
+  if (!validated.ok) {
+    return validated;
+  }
+
+  if (
+    currentSnapshot.mode === "connected" &&
+    currentSnapshot.connectionUrl &&
+    currentSnapshot.connectionUrl === validated.parsed.normalizedUrl
+  ) {
+    return {
+      ok: false,
+      error: "That PostgreSQL link is already the active database.",
+    };
+  }
+
+  const sslMode = (() => {
+    try {
+      return (new URL(validated.parsed.normalizedUrl).searchParams.get("sslmode") ?? "").toLowerCase();
+    } catch {
+      return "";
+    }
+  })();
+
+  let nextPool: pg.Pool | null = null;
+  try {
+    nextPool = await createVerifiedPool(
+      validated.parsed.normalizedUrl,
+      sslMode !== "disable",
+      sslMode,
+    );
+    await ensureAllDatabaseTables(nextPool);
+  } catch (err) {
+    await closePoolQuietly(nextPool);
+    return { ok: false, error: sanitizeDatabaseError(err) };
+  }
+
+  const shouldMigrate = options?.migrateData !== false;
+  let migration: DatabaseMigrationReport;
+
+  if (!shouldMigrate) {
+    migration = {
+      attempted: false,
+      status: "skipped_requested_fresh",
+      sourceReachable: currentSnapshot.mode === "connected" && pool !== null,
+      tablesMigrated: 0,
+      totalSourceRows: 0,
+      totalRowsCopied: 0,
+      durationMs: 0,
+      tables: [],
+      warning: null,
+    };
+  } else if (currentSnapshot.mode === "connected" && pool) {
+    try {
+      migration = await copyAllTablesBetweenPools(pool, nextPool);
+    } catch (err) {
+      await closePoolQuietly(nextPool);
+      return {
+        ok: false,
+        error: `Could not copy existing data to the new database (your current database is untouched): ${sanitizeDatabaseError(err)}`,
+      };
+    }
+  } else {
+    migration = {
+      attempted: false,
+      status: "skipped_no_source",
+      sourceReachable: false,
+      tablesMigrated: 0,
+      totalSourceRows: 0,
+      totalRowsCopied: 0,
+      durationMs: 0,
+      tables: [],
+      warning:
+        "No active previous PostgreSQL database was connected. Switched all users to the new database with freshly initialized tables.",
+    };
+  }
+
+  const nextSnapshot: DatabaseSnapshot = {
+    mode: "connected",
+    source: "custom",
+    connectionUrl: validated.parsed.normalizedUrl,
+    maskedUrl: validated.parsed.maskedUrl,
+    host: validated.parsed.host,
+    databaseName: validated.parsed.databaseName,
+    mockDbInstance: null,
+  };
+
+  const previousPool = pool;
+  pool = nextPool;
+  activeDb = drizzle(nextPool, { schema });
+  isUsingMockDb = false;
+
+  undoSnapshot = currentSnapshot;
+  redoSnapshot = null;
+  currentSnapshot = nextSnapshot;
+  lastAction = "connected";
+  lastChangedAt = new Date().toISOString();
+  invalidateDatabaseHealthCache();
+
+  await closePoolQuietly(previousPool);
+
+  return {
+    ok: true,
+    status: getDatabaseConnectionStatus(),
+    migration,
+  };
+}
+
+export function getActiveDatabaseUrl(): string | null {
+  return currentSnapshot.mode === "connected" ? currentSnapshot.connectionUrl : null;
 }
 
 export async function removeDatabaseConnection(): Promise<DatabaseConnectionStatus> {
@@ -775,6 +921,7 @@ export async function removeDatabaseConnection(): Promise<DatabaseConnectionStat
   currentSnapshot = nextSnapshot;
   lastAction = "removed";
   lastChangedAt = new Date().toISOString();
+  invalidateDatabaseHealthCache();
 
   return getDatabaseConnectionStatus();
 }
@@ -797,6 +944,7 @@ export async function restorePreviousDatabaseConnection(): Promise<
   undoSnapshot = null;
   lastAction = "restored";
   lastChangedAt = new Date().toISOString();
+  invalidateDatabaseHealthCache();
 
   return { ok: true, status: getDatabaseConnectionStatus() };
 }
@@ -819,8 +967,101 @@ export async function redoDatabaseConnection(): Promise<
   redoSnapshot = null;
   lastAction = "redone";
   lastChangedAt = new Date().toISOString();
+  invalidateDatabaseHealthCache();
 
   return { ok: true, status: getDatabaseConnectionStatus() };
+}
+
+const LIVE_HEALTH_CACHE_TTL_MS = 20_000;
+const LIVE_HEALTH_PROBE_TIMEOUT_MS = 5_000;
+
+let cachedLiveHealth: { value: DatabaseLiveHealth; expiresAt: number } | null = null;
+let inFlightLiveHealth: Promise<DatabaseLiveHealth> | null = null;
+
+export function invalidateDatabaseHealthCache(): void {
+  cachedLiveHealth = null;
+}
+
+export async function checkDatabaseLiveHealth(options?: {
+  force?: boolean;
+}): Promise<DatabaseLiveHealth> {
+  const now = Date.now();
+  const checkedAt = new Date(now).toISOString();
+
+  if (currentSnapshot.mode === "removed") {
+    return {
+      active: false,
+      reachable: false,
+      reason: "removed",
+      checkedAt,
+      errorSummary: "The active database connection has been removed.",
+    };
+  }
+
+  if (currentSnapshot.mode === "fallback" || !pool) {
+    return {
+      active: false,
+      reachable: false,
+      reason: "fallback",
+      checkedAt,
+      errorSummary: "No active external database is currently connected.",
+    };
+  }
+
+  if (!options?.force && cachedLiveHealth && cachedLiveHealth.expiresAt > now) {
+    return cachedLiveHealth.value;
+  }
+
+  if (inFlightLiveHealth) {
+    return inFlightLiveHealth;
+  }
+
+  const activePool = pool;
+  inFlightLiveHealth = (async (): Promise<DatabaseLiveHealth> => {
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        activePool.query("SELECT 1"),
+        new Promise<never>((_resolve, reject) => {
+          timeoutHandle = setTimeout(() => {
+            reject(new Error("Database health check timed out."));
+          }, LIVE_HEALTH_PROBE_TIMEOUT_MS);
+        }),
+      ]);
+      const okResult: DatabaseLiveHealth = {
+        active: true,
+        reachable: true,
+        reason: null,
+        checkedAt: new Date().toISOString(),
+        errorSummary: null,
+      };
+      cachedLiveHealth = {
+        value: okResult,
+        expiresAt: Date.now() + LIVE_HEALTH_CACHE_TTL_MS,
+      };
+      return okResult;
+    } catch (err) {
+      const failResult: DatabaseLiveHealth = {
+        active: false,
+        reachable: false,
+        reason: "unreachable",
+        checkedAt: new Date().toISOString(),
+        errorSummary: sanitizeDatabaseError(err),
+      };
+      cachedLiveHealth = {
+        value: failResult,
+        expiresAt: Date.now() + LIVE_HEALTH_CACHE_TTL_MS,
+      };
+      return failResult;
+    } finally {
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      inFlightLiveHealth = null;
+    }
+  })();
+
+  return inFlightLiveHealth;
 }
 
 export function getActivePool(): pg.Pool | null {
@@ -864,6 +1105,14 @@ export {
   maskDatabaseUrl,
   sanitizeDatabaseError,
   validateDatabaseUrl,
+  copyAllTablesBetweenPools,
+  MIGRATION_TABLES,
+};
+export type {
+  DatabaseMigrationReport,
+  DatabaseMigrationStatus,
+  TableMigrationDescriptor,
+  TableMigrationStat,
 };
 export * from "./schema";
 

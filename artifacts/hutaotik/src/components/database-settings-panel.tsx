@@ -2,7 +2,9 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   CheckCircle2,
+  Cloud,
   Database,
   Eye,
   EyeOff,
@@ -30,9 +32,9 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   clearDatabaseAuthToken,
-  connectDatabaseLink,
   fetchDatabaseStatus,
   maskDatabaseLinkPreview,
+  migrateAndSwitchDatabaseLink,
   redoDatabaseChange,
   removeDatabaseLink,
   restorePreviousDatabase,
@@ -40,15 +42,23 @@ import {
   testDatabaseLink,
   unlockDatabaseAdmin,
   validateDatabaseLinkInput,
+  type DatabaseMigrationReport,
   type DatabaseStatusResponse,
+  type RenderEnvSyncResult,
 } from "@/lib/database-connection";
 
 import { triggerCloudBroadcastSync } from "@/lib/cloud-broadcasts";
+import {
+  evaluateStatusResponseActive,
+  reportDatabaseHealth,
+} from "@/lib/database-health-alert";
 
 export function DatabaseSettingsPanel({
   defaultOpen = false,
+  adminMode = import.meta.env.VITE_APP_MODE === "admin",
 }: {
   defaultOpen?: boolean;
+  adminMode?: boolean;
 } = {}) {
   const { toast } = useToast();
   const queryClient = useContext(QueryClientContext);
@@ -64,10 +74,17 @@ export function DatabaseSettingsPanel({
   // Connection form state
   const [dbUrlInput, setDbUrlInput] = useState("");
   const [showDbUrl, setShowDbUrl] = useState(false);
+  const [migrateData, setMigrateData] = useState(true);
   const [testingLink, setTestingLink] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
+  } | null>(null);
+  const [lastMigrationResult, setLastMigrationResult] = useState<{
+    migration: DatabaseMigrationReport;
+    renderSync: RenderEnvSyncResult;
+    targetLabel: string;
+    connectedUsersCount: number;
   } | null>(null);
 
   // Confirmation dialogs & mutation loading states
@@ -77,12 +94,18 @@ export function DatabaseSettingsPanel({
   const [mutating, setMutating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const refreshStatus = useCallback(async () => {
+  const refreshStatus = useCallback(async (fresh = false) => {
     setLoadingStatus(true);
     setStatusError(null);
     try {
-      const next = await fetchDatabaseStatus();
+      const next = await fetchDatabaseStatus({ fresh });
       setStatus(next);
+      const evaluated = evaluateStatusResponseActive(next);
+      reportDatabaseHealth({
+        active: evaluated.active,
+        reason: evaluated.reason,
+        notify: false,
+      });
     } catch (err) {
       setStatusError(
         err instanceof Error ? err.message : "Could not check database status.",
@@ -93,7 +116,7 @@ export function DatabaseSettingsPanel({
   }, []);
 
   useEffect(() => {
-    void refreshStatus();
+    void refreshStatus(false);
   }, [refreshStatus]);
 
   const handleAuthSubmit = async (event: React.FormEvent) => {
@@ -187,16 +210,44 @@ export function DatabaseSettingsPanel({
   const handleConfirmConnect = async () => {
     setMutating(true);
     setActionError(null);
+    const shouldCopyData = migrateData && Boolean(status?.mode === "connected" && status?.dbReachable !== false);
     try {
-      const next = await connectDatabaseLink(dbUrlInput);
+      const response = await migrateAndSwitchDatabaseLink(dbUrlInput, {
+        migrateData: shouldCopyData,
+        syncToRender: true,
+      });
+      const next = response.status;
       setStatus(next);
+      const evaluated = evaluateStatusResponseActive(next);
+      reportDatabaseHealth({
+        active: evaluated.active,
+        reason: evaluated.reason,
+        notify: false,
+      });
+      const targetLabel = next.host
+        ? `${next.host}/${next.databaseName ?? "postgres"}`
+        : "new PostgreSQL database";
+      setLastMigrationResult({
+        migration: response.migration,
+        renderSync: response.renderSync,
+        targetLabel,
+        connectedUsersCount: response.connectedUsersCount ?? next.connectedUsersCount ?? 0,
+      });
       setDbUrlInput("");
       setTestResult(null);
       setConfirmAction(null);
       refreshAppAfterDbChange();
+
+      const copiedDetail =
+        response.migration.status === "migrated"
+          ? `Copied ${response.migration.totalRowsCopied.toLocaleString()} records across ${response.migration.tablesMigrated} tables and switched all users to ${targetLabel}.`
+          : `All users are now switched to ${targetLabel} with initialized tables.`;
       toast({
-        title: "Database connected & initialized",
-        description: `Switched to ${next.host ?? "new PostgreSQL database"} and verified all tables. Fetching is ready.`,
+        title:
+          response.migration.status === "migrated"
+            ? "Data migrated & all users switched"
+            : "All users switched to new database",
+        description: copiedDetail,
       });
     } catch (err) {
       setActionError(
@@ -214,6 +265,7 @@ export function DatabaseSettingsPanel({
     try {
       const next = await removeDatabaseLink();
       setStatus(next);
+      reportDatabaseHealth({ active: false, reason: "removed", notify: false });
       setTestResult(null);
       setConfirmAction(null);
       refreshAppAfterDbChange();
@@ -238,6 +290,12 @@ export function DatabaseSettingsPanel({
     try {
       const next = await restorePreviousDatabase();
       setStatus(next);
+      const evaluated = evaluateStatusResponseActive(next);
+      reportDatabaseHealth({
+        active: evaluated.active,
+        reason: evaluated.reason,
+        notify: false,
+      });
       setTestResult(null);
       refreshAppAfterDbChange();
       toast({
@@ -261,6 +319,12 @@ export function DatabaseSettingsPanel({
     try {
       const next = await redoDatabaseChange();
       setStatus(next);
+      const evaluated = evaluateStatusResponseActive(next);
+      reportDatabaseHealth({
+        active: evaluated.active,
+        reason: evaluated.reason,
+        notify: false,
+      });
       setTestResult(null);
       refreshAppAfterDbChange();
       toast({
@@ -279,13 +343,22 @@ export function DatabaseSettingsPanel({
     }
   };
 
+  const isDbUnreachable = Boolean(
+    status && status.mode === "connected" && status.dbReachable === false,
+  );
+  const canCopyFromCurrentDb = Boolean(
+    status && status.mode === "connected" && status.dbReachable !== false,
+  );
+  const willMigrateData = migrateData && canCopyFromCurrentDb;
   const summaryBadge = !status
     ? "Checking…"
-    : status.mode === "connected"
-      ? "Connected"
-      : status.mode === "removed"
-        ? "Removed"
-        : "Fallback";
+    : isDbUnreachable
+      ? "Inactive"
+      : status.mode === "connected"
+        ? "Connected"
+        : status.mode === "removed"
+          ? "Removed"
+          : "Fallback";
 
   const maskedPendingPreview = dbUrlInput.trim()
     ? maskDatabaseLinkPreview(dbUrlInput)
@@ -304,11 +377,13 @@ export function DatabaseSettingsPanel({
           <span
             data-testid="db-status-summary"
             className={`text-xs font-medium ${
-              status?.mode === "connected"
-                ? "text-emerald-400"
-                : status?.mode === "removed"
-                  ? "text-amber-400"
-                  : "text-muted-foreground"
+              isDbUnreachable
+                ? "text-amber-400"
+                : status?.mode === "connected"
+                  ? "text-emerald-400"
+                  : status?.mode === "removed"
+                    ? "text-amber-400"
+                    : "text-muted-foreground"
             }`}
           >
             {summaryBadge}
@@ -323,19 +398,23 @@ export function DatabaseSettingsPanel({
                 <span
                   aria-hidden="true"
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    status?.mode === "connected"
-                      ? "bg-emerald-400"
-                      : status?.mode === "removed"
-                        ? "bg-amber-400"
-                        : "bg-muted-foreground/70"
+                    isDbUnreachable
+                      ? "bg-amber-400"
+                      : status?.mode === "connected"
+                        ? "bg-emerald-400"
+                        : status?.mode === "removed"
+                          ? "bg-amber-400"
+                          : "bg-muted-foreground/70"
                   }`}
                 />
                 <p className="text-xs font-semibold text-foreground">
-                  {status?.mode === "connected"
-                    ? "Connected to PostgreSQL"
-                    : status?.mode === "removed"
-                      ? "Database Removed (Temporary Fallback)"
-                      : "Temporary In-Memory Fallback"}
+                  {isDbUnreachable
+                    ? "Database Inactive / Unreachable"
+                    : status?.mode === "connected"
+                      ? "Connected to PostgreSQL"
+                      : status?.mode === "removed"
+                        ? "Database Removed (Temporary Fallback)"
+                        : "Temporary In-Memory Fallback"}
                 </p>
               </div>
               {status?.maskedUrl ? (
@@ -352,19 +431,95 @@ export function DatabaseSettingsPanel({
                     : "No external PostgreSQL link active. Paste one below to connect."}
                 </p>
               )}
+              {isDbUnreachable && status?.dbErrorSummary && (
+                <p className="text-[11px] text-amber-400/90 leading-snug pt-0.5">
+                  {status.dbErrorSummary}
+                </p>
+              )}
+              {status && (
+                <p
+                  data-testid="db-persistence-meta"
+                  className="pt-1 text-[11px] text-muted-foreground tabular-nums"
+                >
+                  {status.renderPersistenceConfigured
+                    ? "Render Auto-Save: Active"
+                    : "Render Auto-Save: Off (add RENDER_API_KEY in Render)"}
+                  {typeof status.connectedUsersCount === "number" && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span>
+                        {status.connectedUsersCount} live{" "}
+                        {status.connectedUsersCount === 1 ? "user" : "users"}
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
             <button
               type="button"
-              onClick={() => void refreshStatus()}
+              onClick={() => void refreshStatus(true)}
               disabled={loadingStatus || mutating}
               aria-label="Refresh database status"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground disabled:opacity-50"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${loadingStatus ? "animate-spin" : ""}`}
+                className={`h-4 w-4 ${loadingStatus ? "animate-spin" : ""}`}
               />
             </button>
           </div>
+
+          {lastMigrationResult && (
+            <div
+              role="status"
+              data-testid="db-migration-summary"
+              className="space-y-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    {lastMigrationResult.migration.status === "migrated"
+                      ? "Migration complete · All users transferred"
+                      : "All users switched to new database"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLastMigrationResult(null)}
+                  className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-foreground/90 tabular-nums">
+                {lastMigrationResult.migration.status === "migrated" ? (
+                  <>
+                    Copied{" "}
+                    <strong>
+                      {lastMigrationResult.migration.totalRowsCopied.toLocaleString()}
+                    </strong>{" "}
+                    rows across{" "}
+                    <strong>{lastMigrationResult.migration.tablesMigrated}</strong>{" "}
+                    tables in {lastMigrationResult.migration.durationMs}ms to{" "}
+                    <span className="font-mono">{lastMigrationResult.targetLabel}</span>.
+                  </>
+                ) : (
+                  <>
+                    Active database is now{" "}
+                    <span className="font-mono">{lastMigrationResult.targetLabel}</span>.
+                    {lastMigrationResult.migration.warning
+                      ? ` ${lastMigrationResult.migration.warning}`
+                      : ""}
+                  </>
+                )}
+              </p>
+              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Cloud className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>{lastMigrationResult.renderSync.message}</span>
+              </p>
+            </div>
+          )}
 
           {statusError && (
             <p role="alert" className="text-xs text-destructive">
@@ -528,24 +683,46 @@ export function DatabaseSettingsPanel({
             </form>
           ) : (
             <div className="space-y-3">
-              {/* Data Loss Warning Banner */}
+              {/* Fleet Switch / Data Preservation Callout */}
               <div
                 role="note"
                 data-testid="db-warning-callout"
-                className="flex items-start gap-2 rounded-xl border border-destructive/35 bg-destructive/8 px-3 py-2.5"
+                className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 ${
+                  willMigrateData
+                    ? "border-primary/35 bg-primary/8"
+                    : "border-destructive/35 bg-destructive/8"
+                }`}
               >
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                {willMigrateData ? (
+                  <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                ) : (
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                )}
                 <p className="text-[11px] leading-relaxed text-foreground/90">
-                  <strong className="font-semibold text-destructive">
-                    Warning:
-                  </strong>{" "}
-                  Changing to a new database link or removing the current
-                  database will disconnect HutaoTik from your existing server
-                  data (announcements, showcase, monitored accounts, settings,
-                  and releases), making it look empty on the new database. If
-                  you remove or switch it by accident, use{" "}
-                  <strong className="font-semibold">Restore Previous DB</strong>{" "}
-                  to undo immediately.
+                  {willMigrateData ? (
+                    <>
+                      <strong className="font-semibold text-foreground">
+                        Zero-downtime transfer ready:
+                      </strong>{" "}
+                      Both databases can stay active while HutaoTik copies your
+                      announcements, updates, suggestions, comments, settings,
+                      and push device tokens to the new database, then transfers
+                      all connected users at once.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="font-semibold text-destructive">
+                        Fresh switch notice:
+                      </strong>{" "}
+                      Switching without copying data connects all users to the
+                      new database immediately with fresh tables (existing data
+                      on the old database will not be copied). You can still use{" "}
+                      <strong className="font-semibold">
+                        Restore Previous DB
+                      </strong>{" "}
+                      to undo right away.
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -611,8 +788,33 @@ export function DatabaseSettingsPanel({
                     External Database URL
                   </span>{" "}
                   (Render, Neon, Supabase, Railway, etc.). Credentials stay on
-                  the server and are never stored in your browser.
+                  the server and are never stored on users&apos; devices.
                 </p>
+
+                {canCopyFromCurrentDb && (
+                  <label
+                    htmlFor="hutaotik-migrate-data-toggle"
+                    className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-card/70 px-3 py-2.5"
+                  >
+                    <input
+                      id="hutaotik-migrate-data-toggle"
+                      data-testid="db-migrate-data-checkbox"
+                      type="checkbox"
+                      checked={migrateData}
+                      onChange={(e) => setMigrateData(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer"
+                    />
+                    <span className="space-y-0.5 text-[11px] leading-snug">
+                      <span className="block font-semibold text-foreground">
+                        Copy all existing data before switching all users
+                      </span>
+                      <span className="block text-muted-foreground">
+                        Recommended when both your old and new databases are active.
+                        Copies updates, announcements, suggestions, comments, settings, and push devices.
+                      </span>
+                    </span>
+                  </label>
+                )}
 
                 {testResult && (
                   <p
@@ -647,7 +849,7 @@ export function DatabaseSettingsPanel({
                     data-testid="db-test-btn"
                     disabled={testingLink || mutating || !dbUrlInput.trim()}
                     onClick={() => void handleTestLink()}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
                     {testingLink ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -662,10 +864,18 @@ export function DatabaseSettingsPanel({
                     data-testid="db-connect-btn"
                     disabled={testingLink || mutating || !dbUrlInput.trim()}
                     onClick={handleRequestConnect}
-                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
-                    <Database className="h-3.5 w-3.5" />
-                    Connect New DB
+                    {willMigrateData ? (
+                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                    ) : (
+                      <Database className="h-3.5 w-3.5" />
+                    )}
+                    {willMigrateData
+                      ? "Migrate & Switch All Users"
+                      : adminMode
+                        ? "Switch All Users to New DB"
+                        : "Connect New DB"}
                   </button>
                 </div>
               </div>
@@ -700,14 +910,24 @@ export function DatabaseSettingsPanel({
       >
         <DialogContent
           data-testid="db-warning-dialog"
-          className="border-destructive/40 bg-card"
+          className={
+            confirmAction === "connect" && willMigrateData
+              ? "border-primary/40 bg-card"
+              : "border-destructive/40 bg-card"
+          }
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-foreground">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />
+              {confirmAction === "connect" && willMigrateData ? (
+                <ArrowRightLeft className="h-5 w-5 shrink-0 text-primary" />
+              ) : (
+                <AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />
+              )}
               {confirmAction === "remove"
                 ? "Remove Active Database?"
-                : "Switch Database Connection?"}
+                : willMigrateData
+                  ? "Migrate Data & Switch All Users?"
+                  : "Switch All Users Without Copying Data?"}
             </DialogTitle>
             <DialogDescription className="pt-1 text-left text-xs leading-relaxed text-muted-foreground">
               {confirmAction === "remove" ? (
@@ -716,31 +936,58 @@ export function DatabaseSettingsPanel({
                   all data stored in the current database and switch to empty
                   temporary fallback storage.{" "}
                   <strong className="font-semibold text-foreground">
-                    You will lose access to your existing data
+                    Users will lose access to live data
                   </strong>{" "}
                   until you reconnect.
                 </>
+              ) : willMigrateData ? (
+                <>
+                  HutaoTik will initialize all tables on the new database,{" "}
+                  <strong className="font-semibold text-foreground">
+                    copy all existing data from your current database
+                  </strong>{" "}
+                  (updates, announcements, suggestions, comments, settings, and
+                  push devices), and then transfer every connected user over
+                  automatically. Your old database will not be deleted or
+                  modified.
+                </>
               ) : (
                 <>
-                  Switching to a new database link will disconnect HutaoTik from
-                  the current database.{" "}
+                  Switching without migration will immediately transfer all
+                  connected users to the new database with fresh tables.{" "}
                   <strong className="font-semibold text-foreground">
-                    All existing data stored in the current database will no
-                    longer be visible
+                    Existing records on the old database will not be copied
                   </strong>{" "}
-                  on the new database unless you migrate it or switch back.
+                  unless you switch back or enable data copy.
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
 
           {confirmAction === "connect" && maskedPendingPreview && (
-            <div className="rounded-xl border border-border bg-background/70 px-3 py-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Target Database
-              </p>
-              <p className="mt-0.5 truncate font-mono text-xs text-foreground">
-                {maskedPendingPreview}
+            <div className="space-y-2 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              {status?.maskedUrl && (
+                <div>
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    From current database
+                  </p>
+                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                    {status.maskedUrl}
+                  </p>
+                </div>
+              )}
+              <div>
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  To new database
+                </p>
+                <p className="mt-0.5 truncate font-mono text-xs text-foreground">
+                  {maskedPendingPreview}
+                </p>
+              </div>
+              <p className="border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                {status?.renderPersistenceConfigured
+                  ? "Render Auto-Save is active — DATABASE_URL will also be updated permanently on Render."
+                  : "Applies to all live users immediately. To also persist across Render restarts, add RENDER_API_KEY in Render Environment Variables."}
               </p>
             </div>
           )}
@@ -748,9 +995,9 @@ export function DatabaseSettingsPanel({
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-foreground/90">
             <Undo2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>
-              <strong>Safe recovery included:</strong> If you do this by
-              accident, you can click <strong>Restore Previous DB</strong> right
-              away on this page to bring your previous connection and data back.
+              <strong>Safe recovery included:</strong> If anything looks off
+              after switching, tap <strong>Restore Previous DB</strong> right
+              away to roll back immediately.
             </span>
           </div>
 
@@ -759,7 +1006,7 @@ export function DatabaseSettingsPanel({
               type="button"
               disabled={mutating}
               onClick={() => setConfirmAction(null)}
-              className="inline-flex h-9 items-center justify-center rounded-xl border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 cursor-pointer"
             >
               Cancel
             </button>
@@ -776,18 +1023,30 @@ export function DatabaseSettingsPanel({
                   ? handleConfirmRemove()
                   : handleConfirmConnect())
               }
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-destructive px-4 text-xs font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50 cursor-pointer"
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap ${
+                confirmAction === "connect" && willMigrateData
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              }`}
             >
               {mutating ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : confirmAction === "remove" ? (
                 <Trash2 className="h-3.5 w-3.5" />
+              ) : willMigrateData ? (
+                <ArrowRightLeft className="h-3.5 w-3.5" />
               ) : (
                 <Database className="h-3.5 w-3.5" />
               )}
-              {confirmAction === "remove"
-                ? "Yes, Remove Database"
-                : "Yes, Switch Database"}
+              {mutating
+                ? willMigrateData && confirmAction === "connect"
+                  ? "Migrating & Switching…"
+                  : "Switching…"
+                : confirmAction === "remove"
+                  ? "Yes, Remove Database"
+                  : willMigrateData
+                    ? "Migrate & Switch All Users"
+                    : "Yes, Switch All Users"}
             </button>
           </DialogFooter>
         </DialogContent>

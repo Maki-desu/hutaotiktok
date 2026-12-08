@@ -229,7 +229,13 @@ describe("Notification Scoping Audit (F6 / R4)", () => {
       .filter((name) => name.endsWith(".ts"))
       .sort();
 
-    const allowedPushRoutes = new Set(["announcements.ts", "app-updates.ts", "custom-push.ts"]);
+    const allowedPushRoutes = new Set([
+      "announcements.ts",
+      "app-updates.ts",
+      "cloud-broadcasts.ts",
+      "custom-push.ts",
+      "database.ts",
+    ]);
     const userRoutesExpected = [
       "admin.ts",
       "downloads.ts",

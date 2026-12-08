@@ -65,6 +65,7 @@ describe("companion-character", () => {
     expect(getCompanionDisplayTitle("phoebe")).toBe("Phoebe");
     expect(getCompanionDisplayTitle("si")).toBe("Si");
     expect(getCompanionDisplayTitle("sigrika")).toBe("Sigrika");
+    expect(getCompanionDisplayTitle("hiyuki")).toBe("Hiyuki");
 
     storage.set(COMPANION_STORAGE_KEY, "unknown-character");
     expect(loadCompanionCharacter()).toBe("hutao");
@@ -91,6 +92,7 @@ describe("companion-character", () => {
       "phoebe",
       "si",
       "sigrika",
+      "hiyuki",
       "off",
     ]);
     for (const id of COMPANION_CHARACTER_IDS) {
@@ -133,6 +135,7 @@ describe("companion-character", () => {
         "shorekeeper",
         "phoebe",
         "sigrika",
+        "hiyuki",
       ]),
     );
     expect(getCompanionsByCategory("hsr").map((c) => c.id)).toEqual(["robin"]);
@@ -191,7 +194,7 @@ describe("companion-character", () => {
       expect(theme!.gradientEnd).toMatch(/^#[0-9a-f]{6}$/i);
       accents.add(theme!.accent.toLowerCase());
     }
-    expect(accents.size).toBe(21);
+    expect(accents.size).toBe(22);
     expect(getCompanionTheme("frieren")?.accent).toBe("#e2e8f0");
     expect(getCompanionTheme("perlica")?.accent).toBe("#facc15");
     expect(getCompanionTheme("sandrone")?.accent).toBe("#c98a5b");
@@ -212,9 +215,10 @@ describe("companion-character", () => {
     expect(getCompanionTheme("phoebe")?.accent).toBe("#fbbf24");
     expect(getCompanionTheme("si")?.accent).toBe("#4ade80");
     expect(getCompanionTheme("sigrika")?.accent).toBe("#f59e0b");
+    expect(getCompanionTheme("hiyuki")?.accent).toBe("#f43f5e");
   });
 
-  it("ships all 5 lightweight animated GIF and static PNG poses for all 21 companions", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for all 22 companions", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
     expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
 

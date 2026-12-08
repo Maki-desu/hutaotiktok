@@ -69,7 +69,6 @@ export function parseSpotifyCanonicalUrl(input: string): ParsedSpotifyLink | nul
   const parsed = parseSafeHttpUrl(input, SPOTIFY_EXACT_HOSTS);
   if (!parsed) return null;
 
-  // Handle optional locale segment like /intl-en/track/<id> or /embed/playlist/<id>
   const segments = parsed.pathname.split("/").filter(Boolean);
   let idx = 0;
   if (segments[idx] && /^intl-[a-z]{2}(?:-[a-z]{2})?$/i.test(segments[idx])) {
@@ -78,7 +77,6 @@ export function parseSpotifyCanonicalUrl(input: string): ParsedSpotifyLink | nul
   if (segments[idx] === "embed" || segments[idx] === "embed-legacy") {
     idx += 1;
   }
-  // Legacy user playlist URL: /user/<username>/playlist/<id>
   if (segments[idx] === "user" && segments[idx + 2] === "playlist" && segments[idx + 3]) {
     const id = segments[idx + 3].replace(/[^a-zA-Z0-9]/g, "");
     if (id.length >= 10) {
@@ -114,7 +112,6 @@ async function resolveSpotifyLink(input: string): Promise<ParsedSpotifyLink | nu
   const parsed = parseSafeHttpUrl(cleaned, SPOTIFY_EXACT_HOSTS);
   if (!parsed) return null;
 
-  // Follow short links (spotify.link / spoti.fi) strictly within Spotify's allowlist.
   try {
     const { response, finalUrl } = await safeFetchWithRedirectAllowlist(parsed.toString(), {
       allowedExactHosts: SPOTIFY_EXACT_HOSTS,
@@ -222,8 +219,12 @@ async function fetchFromSpotifyWebApi(
       });
       if (!resp.ok) return null;
       const track = (await resp.json()) as SpotifyApiTrack;
-      const artist = (track.artists ?? []).map((a) => a.name).filter(Boolean).join(", ") || "Unknown Artist";
-      const thumb = isSafeDisplayThumbnailUrl(track.album?.images?.[0]?.url, SPOTIFY_THUMBNAIL_SUFFIXES);
+      const artist =
+        (track.artists ?? []).map((a) => a.name).filter(Boolean).join(", ") || "Unknown Artist";
+      const thumb = isSafeDisplayThumbnailUrl(
+        track.album?.images?.[0]?.url,
+        SPOTIFY_THUMBNAIL_SUFFIXES,
+      );
       const item: SpotifyTrackItem = {
         id: track.id || link.id,
         title: track.name || "Spotify Track",
@@ -311,7 +312,6 @@ async function fetchFromSpotifyWebApi(
       };
     }
 
-    // Playlist
     const resp = await fetch(`https://api.spotify.com/v1/playlists/${link.id}`, {
       headers,
       signal: AbortSignal.timeout(15_000),
@@ -341,7 +341,8 @@ async function fetchFromSpotifyWebApi(
         collected.push({
           id: tId,
           title: t.name,
-          artist: (t.artists ?? []).map((a) => a.name).filter(Boolean).join(", ") || "Unknown Artist",
+          artist:
+            (t.artists ?? []).map((a) => a.name).filter(Boolean).join(", ") || "Unknown Artist",
           album: t.album?.name ?? null,
           duration: Math.round((t.duration_ms ?? 0) / 1000),
           thumbnail:
@@ -576,7 +577,6 @@ async function fetchFromSpotifyOEmbed(
     if (!data.title) return null;
     const thumb = isSafeDisplayThumbnailUrl(data.thumbnail_url, SPOTIFY_THUMBNAIL_SUFFIXES);
 
-    // Fetch public page OG description for artist name if possible
     let artist = "Spotify";
     try {
       const pageResp = await fetch(link.canonicalUrl, {
@@ -689,7 +689,6 @@ export async function downloadSpotifyTrackAudio(options: {
   let title = sanitizeSearchTerm(options.title);
   let artist = sanitizeSearchTerm(options.artist ?? "");
 
-  // If caller passed only a Spotify track URL, resolve its title/artist first.
   if (!title && options.spotifyUrl && isSpotifyUrl(options.spotifyUrl)) {
     const info = await fetchSpotifyInfo(options.spotifyUrl);
     const firstTrack = info?.tracks[0];

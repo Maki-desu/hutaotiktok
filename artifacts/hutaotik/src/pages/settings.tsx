@@ -941,10 +941,10 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
 
-        {/* 1b. Companion Character */}
+        {/* 1b. Character Themes */}
         <SettingsAccordion
           testId="settings-companion-section"
-          title="Character Companion"
+          title="Character Themes"
           icon={<Smile className="h-4 w-4" />}
           iconMotion="tilt"
           animationDelay="15ms"
@@ -961,7 +961,7 @@ export default function Settings() {
                 className="cursor-pointer space-y-0.5"
               >
                 <span className="block text-xs font-medium text-foreground">
-                  Match theme to companion color
+                  Match theme to character color
                 </span>
                 <span className="block text-[11px] leading-tight text-muted-foreground">
                   Switch app accent &amp; glow when picking a character
@@ -972,7 +972,7 @@ export default function Settings() {
                 data-testid="companion-theme-sync-switch"
                 checked={companionThemeSync}
                 onCheckedChange={toggleCompanionThemeSync}
-                aria-label="Match theme to companion color"
+                aria-label="Match theme to character color"
               />
             </div>
 
@@ -982,7 +982,7 @@ export default function Settings() {
                 className="cursor-pointer space-y-0.5"
               >
                 <span className="block text-xs font-medium text-foreground">
-                  Match banner &amp; icon to companion
+                  Match banner &amp; icon to character
                 </span>
                 <span className="block text-[11px] leading-tight text-muted-foreground">
                   Sync app banner (16:9) &amp; icon (1:1) with your character
@@ -993,7 +993,7 @@ export default function Settings() {
                 data-testid="companion-branding-sync-switch"
                 checked={companionBrandingSync}
                 onCheckedChange={toggleCompanionBrandingSync}
-                aria-label="Match banner and icon to companion"
+                aria-label="Match banner and icon to character"
               />
             </div>
 
@@ -1022,7 +1022,7 @@ export default function Settings() {
 
             <div
               role="tablist"
-              aria-label="Companion categories"
+              aria-label="Character theme categories"
               data-testid="companion-category-tabs"
               className="flex flex-wrap gap-1.5"
             >
@@ -1172,7 +1172,7 @@ export default function Settings() {
                           {offOption.name}
                         </span>
                         <span className="block truncate text-[11px] text-muted-foreground">
-                          Hide floating companion &amp; use default HutaoTik title
+                          Hide character theme &amp; use default HutaoTik title
                         </span>
                       </div>
                     </div>

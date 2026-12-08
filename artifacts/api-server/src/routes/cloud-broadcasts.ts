@@ -3,7 +3,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { desc, eq, sql } from "drizzle-orm";
-import { db, cloudBroadcastsTable, type CloudBroadcast } from "@workspace/db";
+import {
+  checkDatabaseLiveHealth,
+  db,
+  cloudBroadcastsTable,
+  type CloudBroadcast,
+} from "@workspace/db";
 import { requireAdmin } from "../middlewares/admin";
 import { logger } from "../lib/logger";
 import {
@@ -297,7 +302,10 @@ export function getCloudBroadcastHealthSummary(): {
 
 router.get("/cloud-broadcasts/feed", async (_req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
-  const { items, storageSource } = await loadResilientBroadcasts();
+  const [{ items, storageSource }, dbHealth] = await Promise.all([
+    loadResilientBroadcasts(),
+    checkDatabaseLiveHealth(),
+  ]);
   const updates = items.filter((item) => item.kind === "update");
   const announcements = items.filter((item) => item.kind === "announcement");
 
@@ -306,6 +314,9 @@ router.get("/cloud-broadcasts/feed", async (_req, res): Promise<void> => {
     updates,
     announcements,
     storageSource,
+    databaseActive: dbHealth.active,
+    databaseReachable: dbHealth.reachable,
+    databaseReason: dbHealth.reason,
     serverTime: new Date().toISOString(),
   });
 });

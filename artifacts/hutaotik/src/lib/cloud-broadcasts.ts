@@ -1,5 +1,7 @@
 import { apiUrl } from "@/lib/api-url";
 import { notifyLocalCloudBroadcast } from "@/lib/notifications";
+import { reportDatabaseHealth } from "@/lib/database-health-alert";
+import type { DatabaseInactiveReason } from "@/lib/database-connection";
 
 export type CloudBroadcastKind = "update" | "announcement";
 export type CloudBroadcastAccent = "info" | "update" | "warning";
@@ -348,7 +350,18 @@ export async function syncCloudBroadcastsFromServer(options?: {
         return { vault: offlineState, newlyAdded: [], ok: false };
       }
 
-      const data = (await response.json()) as { items?: unknown[] };
+      const data = (await response.json()) as {
+        items?: unknown[];
+        databaseActive?: boolean;
+        databaseReason?: DatabaseInactiveReason | null;
+      };
+      if (typeof data?.databaseActive === "boolean") {
+        reportDatabaseHealth({
+          active: data.databaseActive,
+          reason: data.databaseReason ?? null,
+          notify: shouldNotify,
+        });
+      }
       const incoming = Array.isArray(data?.items) ? data.items : [];
       const { next, newlyAdded } = mergeCloudBroadcastsIntoVault(current, incoming);
 

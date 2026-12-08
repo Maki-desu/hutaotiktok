@@ -35,10 +35,7 @@ import {
   saveBlobToSubfolder,
   supportsDirectFolderCreation,
 } from "@/lib/download-folder";
-import {
-  clampPercent,
-  type DownloadProgressState,
-} from "@/lib/download-progress";
+import { clampPercent, type DownloadProgressState } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import {
@@ -48,11 +45,13 @@ import {
 } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
 
-export type TrackDownloadState = {
-  status: "idle" | "queued" | "downloading" | "saved" | "error";
+export type TrackDownloadStatus = "idle" | "queued" | "downloading" | "saved" | "error";
+
+interface TrackRuntimeState {
+  status: TrackDownloadStatus;
   percent?: number;
   error?: string;
-};
+}
 
 export interface PlaylistDownloaderCardProps {
   platform: "spotify" | "youtube";
@@ -95,52 +94,53 @@ export function PlaylistDownloaderCard({
   headerExtra,
 }: PlaylistDownloaderCardProps) {
   const { toast } = useToast();
-
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(tracks.map((t) => t.id)),
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedFormatId, setSelectedFormatId] = useState<string>(
-    defaultFormatId ?? formatOptions[0]?.id ?? "mp3",
-  );
   const [saveMode, setSaveMode] = useState<PlaylistSaveMode>("zip");
-  const [targetName, setTargetName] = useState<string>(() =>
-    sanitizeFolderSegment(title, platform === "spotify" ? "Spotify Playlist" : "YouTube Playlist"),
+  const [outputName, setOutputName] = useState(() => sanitizeFolderSegment(title, "Playlist"));
+  const [selectedFormatId, setSelectedFormatId] = useState(
+    () => defaultFormatId ?? formatOptions[0]?.id ?? "audio",
   );
-
+  const [trackStates, setTrackStates] = useState<Record<string, TrackRuntimeState>>({});
   const [downloading, setDownloading] = useState(false);
-  const [overallProgress, setOverallProgress] = useState<DownloadProgressState>({ percent: 0 });
-  const [trackStates, setTrackStates] = useState<Record<string, TrackDownloadState>>({});
-  const [completionInfo, setCompletionInfo] = useState<{
-    savedCount: number;
-    failedCount: number;
-    locationLabel: string;
+  const [overallProgress, setOverallProgress] = useState<DownloadProgressState | null>(null);
+  const [summaryBanner, setSummaryBanner] = useState<{
+    saved: number;
+    failed: number;
+    destination: string;
     mode: PlaylistSaveMode;
   } | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
   const stopRequestedRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const directFolderAvailable = useMemo(() => supportsDirectFolderCreation(), []);
 
-  // Reset selection & default output name whenever a new playlist loads
   useEffect(() => {
     setSelectedIds(new Set(tracks.map((t) => t.id)));
-    setTargetName(
-      sanitizeFolderSegment(
-        title,
-        platform === "spotify" ? "Spotify Playlist" : "YouTube Playlist",
-      ),
-    );
-    setTrackStates({});
-    setCompletionInfo(null);
+    setOutputName(sanitizeFolderSegment(title, "Playlist"));
     setSearchQuery("");
-  }, [sourceUrl, title, tracks, platform]);
+    setTrackStates({});
+    setSummaryBanner(null);
+    setErrorMessage(null);
+    setOverallProgress(null);
+  }, [sourceUrl, title, tracks]);
+
+  useEffect(() => {
+    return () => {
+      stopRequestedRef.current = true;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const activeFormat = useMemo(
-    () => formatOptions.find((f) => f.id === selectedFormatId) ?? formatOptions[0],
+    () => formatOptions.find((opt) => opt.id === selectedFormatId) ?? formatOptions[0],
     [formatOptions, selectedFormatId],
   );
 
-  const visibleTracks = useMemo(() => {
+  const filteredTracks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return tracks;
     return tracks.filter(
@@ -157,57 +157,54 @@ export function PlaylistDownloaderCard({
   );
 
   const allSelected = tracks.length > 0 && selectedIds.size === tracks.length;
-  const noneSelected = selectedIds.size === 0;
   const totalDurationLabel = useMemo(() => formatTotalPlaylistDuration(tracks), [tracks]);
-  const canCreateFolderDirectly = useMemo(() => supportsDirectFolderCreation(), []);
-
-  const failedTrackIds = useMemo(
-    () =>
-      tracks
-        .filter((t) => trackStates[t.id]?.status === "error")
-        .map((t) => t.id),
-    [tracks, trackStates],
+  const failedCountInStates = useMemo(
+    () => Object.values(trackStates).filter((s) => s.status === "error").length,
+    [trackStates],
   );
 
-  const toggleTrack = (id: string) => {
+  const toggleTrack = (trackId: string) => {
     if (downloading) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(trackId)) next.delete(trackId);
+      else next.add(trackId);
       return next;
     });
   };
 
-  const handleSelectAll = () => {
+  const selectAllTracks = () => {
     if (downloading) return;
     if (searchQuery.trim()) {
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        visibleTracks.forEach((t) => next.add(t.id));
+        for (const t of filteredTracks) next.add(t.id);
         return next;
       });
-    } else {
-      setSelectedIds(new Set(tracks.map((t) => t.id)));
+      return;
     }
+    setSelectedIds(new Set(tracks.map((t) => t.id)));
   };
 
-  const handleDeselectAll = () => {
+  const clearSelection = () => {
     if (downloading) return;
     if (searchQuery.trim()) {
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        visibleTracks.forEach((t) => next.delete(t.id));
+        for (const t of filteredTracks) next.delete(t.id);
         return next;
       });
-    } else {
-      setSelectedIds(new Set());
+      return;
     }
+    setSelectedIds(new Set());
   };
 
-  const handleSelectOnlyFailed = () => {
-    if (downloading || failedTrackIds.length === 0) return;
-    setSelectedIds(new Set(failedTrackIds));
+  const selectFailedTracks = () => {
+    if (downloading) return;
+    const failed = tracks.filter((t) => trackStates[t.id]?.status === "error").map((t) => t.id);
+    if (failed.length > 0) {
+      setSelectedIds(new Set(failed));
+    }
   };
 
   const handleStop = () => {
@@ -215,34 +212,34 @@ export function PlaylistDownloaderCard({
     abortRef.current?.abort();
   };
 
-  const handleDownloadSelected = async () => {
-    if (!activeFormat || selectedTracks.length === 0) return;
-
+  const handleStartDownload = async () => {
     if (!folderName) {
       onOpenFolderPicker?.();
       return;
     }
+    if (selectedTracks.length === 0 || !activeFormat) {
+      setErrorMessage("Select at least one track to download.");
+      return;
+    }
 
-    const cleanOutputName = sanitizeFolderSegment(
-      targetName || title,
-      platform === "spotify" ? "Spotify Playlist" : "YouTube Playlist",
-    );
-
+    const cleanOutputName = sanitizeFolderSegment(outputName, sanitizeFolderSegment(title, "Playlist"));
+    setOutputName(cleanOutputName);
+    setErrorMessage(null);
+    setSummaryBanner(null);
     setDownloading(true);
-    setCompletionInfo(null);
     stopRequestedRef.current = false;
 
-    const initialStates: Record<string, TrackDownloadState> = {};
-    for (const t of selectedTracks) {
-      initialStates[t.id] = { status: "queued" };
+    const total = selectedTracks.length;
+    const initialStates: Record<string, TrackRuntimeState> = {};
+    for (const track of selectedTracks) {
+      initialStates[track.id] = { status: "queued" };
     }
     setTrackStates(initialStates);
 
-    const taskId = `${platform}-playlist-${Date.now()}`;
-    const total = selectedTracks.length;
+    const taskId = `playlist_${platform}_${Date.now()}`;
     startLiveDownloadNotif(
       taskId,
-      `${title} (${total} ${total === 1 ? "track" : "tracks"})`,
+      `${cleanOutputName} (${total} ${total === 1 ? "track" : "tracks"})`,
       saveMode === "folder" ? `${folderName}/${cleanOutputName}` : folderName,
     );
 
@@ -372,14 +369,15 @@ export function PlaylistDownloaderCard({
         const zipBlob = await zipInstance.generateAsync(
           { type: "blob" },
           (meta: { percent: number }) => {
-          const pct = clampPercent(82 + (meta.percent / 100) * 12);
-          const zipProgress: DownloadProgressState = {
-            percent: pct,
-            status: `Packaging ${savedCount} ${savedCount === 1 ? "track" : "tracks"} into ZIP…`,
-          };
-          setOverallProgress(zipProgress);
-          updateLiveDownloadNotif(taskId, zipProgress);
-        });
+            const pct = clampPercent(82 + (meta.percent / 100) * 12);
+            const zipProgress: DownloadProgressState = {
+              percent: pct,
+              status: `Packaging ${savedCount} ${savedCount === 1 ? "track" : "tracks"} into ZIP…`,
+            };
+            setOverallProgress(zipProgress);
+            updateLiveDownloadNotif(taskId, zipProgress);
+          },
+        );
 
         await saveBlobToDevice(
           zipBlob,
@@ -392,62 +390,57 @@ export function PlaylistDownloaderCard({
           { startPercent: 94, endPercent: 100 },
         );
 
-        const locationLabel = `Documents/${folderName}/${zipFilename}`;
+        const destination = `${folderName}/${zipFilename}`;
+        saveLocalHistoryRecord({
+          title: `${cleanOutputName} (${savedCount} tracks ZIP)`,
+          author: subtitle || (platform === "spotify" ? "Spotify" : "YouTube"),
+          authorUsername: subtitle || platform,
+          thumbnail,
+          quality: `${activeFormat.label} · ZIP`,
+          sourceUrl,
+          downloadUrl: sourceUrl,
+          platform,
+        });
+
         finishLiveDownloadNotif(taskId, true, zipFilename, folderName);
-        setCompletionInfo({
-          savedCount,
-          failedCount,
-          locationLabel,
+        setSummaryBanner({
+          saved: savedCount,
+          failed: failedCount,
+          destination,
           mode: "zip",
         });
-
-        saveLocalHistoryRecord({
-          title: `${title} (${savedCount} tracks)`,
-          author: subtitle,
-          authorUsername: subtitle,
-          thumbnail,
-          quality: `${activeFormat.label} ZIP`,
-          sourceUrl,
-          downloadUrl: null,
-          platform,
-        });
-
         toast({
-          title: stopRequestedRef.current ? "Partial ZIP Saved" : "Playlist ZIP Ready!",
-          description: `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} to ${locationLabel}`,
+          title: "Playlist ZIP Saved",
+          description: `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} to ${destination}${failedCount > 0 ? ` (${failedCount} skipped)` : ""}.`,
         });
       } else {
-        const displayPath = preparedSubfolder?.displayPath ?? `${folderName}/${cleanOutputName}`;
-        const locationLabel = `Documents/${displayPath}`;
-        finishLiveDownloadNotif(taskId, true, `${savedCount} tracks`, displayPath);
-        setCompletionInfo({
-          savedCount,
-          failedCount,
-          locationLabel,
-          mode: "folder",
-        });
-
+        const destination = preparedSubfolder?.displayPath ?? `${folderName}/${cleanOutputName}`;
         saveLocalHistoryRecord({
-          title: `${title} (${savedCount} tracks)`,
-          author: subtitle,
-          authorUsername: subtitle,
+          title: `${cleanOutputName} (${savedCount} tracks folder)`,
+          author: subtitle || (platform === "spotify" ? "Spotify" : "YouTube"),
+          authorUsername: subtitle || platform,
           thumbnail,
-          quality: `${activeFormat.label} Folder`,
+          quality: `${activeFormat.label} · Folder`,
           sourceUrl,
-          downloadUrl: null,
+          downloadUrl: sourceUrl,
           platform,
         });
 
+        finishLiveDownloadNotif(taskId, true, `${savedCount} files`, destination);
+        setSummaryBanner({
+          saved: savedCount,
+          failed: failedCount,
+          destination,
+          mode: "folder",
+        });
         toast({
-          title: stopRequestedRef.current ? "Partial Folder Saved" : "Playlist Saved to Folder!",
-          description:
-            preparedSubfolder?.usedNativeOrFsApi
-              ? `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} inside ${locationLabel}`
-              : `Downloaded ${savedCount} ${savedCount === 1 ? "track" : "tracks"} (${cleanOutputName}). Tip: use ZIP mode on mobile browsers to bundle into one file.`,
+          title: "Playlist Folder Saved",
+          description: `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} into ${destination}${failedCount > 0 ? ` (${failedCount} skipped)` : ""}.`,
         });
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Playlist download failed";
+      const msg = err instanceof Error ? err.message : "Playlist download failed.";
+      setErrorMessage(msg);
       finishLiveDownloadNotif(taskId, false, cleanOutputName, folderName, msg);
       toast({
         title: "Playlist Download Failed",
@@ -456,100 +449,124 @@ export function PlaylistDownloaderCard({
       });
     } finally {
       setDownloading(false);
-      setOverallProgress({ percent: 0 });
+      setOverallProgress(null);
+      stopRequestedRef.current = false;
+      abortRef.current = null;
     }
   };
 
-  const PlatformIcon = platform === "spotify" ? SiSpotify : SiYoutube;
-  const platformColor = platform === "spotify" ? "text-emerald-500" : "text-red-500";
-  const thumbAspect = platform === "spotify" ? "aspect-square w-20" : "aspect-video w-28";
+  const brandColorClass = platform === "spotify" ? "text-emerald-500" : "text-red-500";
+  const brandBgClass =
+    platform === "spotify"
+      ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/20"
+      : "bg-red-500 hover:bg-red-600 text-white shadow-red-500/20";
+  const brandAccentBorder =
+    platform === "spotify" ? "border-emerald-500/45 bg-emerald-500/10" : "border-red-500/45 bg-red-500/10";
+  const brandCheckBg =
+    platform === "spotify"
+      ? "bg-emerald-500 border-emerald-500 text-white"
+      : "bg-red-500 border-red-500 text-white";
+
+  const displayTotal = totalTrackCount && totalTrackCount > tracks.length ? totalTrackCount : tracks.length;
+  const cleanPreviewName = sanitizeFolderSegment(outputName, sanitizeFolderSegment(title, "Playlist"));
 
   return (
     <div
-      data-testid={`${platform}-playlist-card`}
+      data-testid={`playlist-card-${platform}`}
       className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm"
     >
+      {headerExtra && <div className="px-4 pt-4">{headerExtra}</div>}
+
       {/* Header */}
-      <div className="p-4 space-y-3">
-        {headerExtra}
+      <div className="flex gap-3.5 p-4">
+        <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xl overflow-hidden bg-secondary border border-border/80 flex items-center justify-center">
+          {thumbnail ? (
+            <img
+              src={thumbnail}
+              alt={title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : platform === "spotify" ? (
+            <SiSpotify className="w-8 h-8 text-emerald-500/80" />
+          ) : (
+            <SiYoutube className="w-8 h-8 text-red-500/80" />
+          )}
+        </div>
 
-        <div className="flex gap-3.5 items-start">
-          <div
-            className={`relative shrink-0 rounded-xl overflow-hidden bg-secondary border border-border ${thumbAspect}`}
-          >
-            {thumbnail ? (
-              <img
-                src={thumbnail}
-                alt={title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <PlatformIcon className={`w-7 h-7 opacity-40 ${platformColor}`} />
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-1">
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5 min-w-0">
-              <PlatformIcon className={`w-3.5 h-3.5 shrink-0 ${platformColor}`} />
-              <span className="truncate">{collectionTypeLabel}</span>
+        <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              {platform === "spotify" ? (
+                <SiSpotify className={`w-3.5 h-3.5 shrink-0 ${brandColorClass}`} />
+              ) : (
+                <SiYoutube className={`w-3.5 h-3.5 shrink-0 ${brandColorClass}`} />
+              )}
+              <span className="font-semibold text-foreground/85 truncate">
+                {collectionTypeLabel}
+              </span>
               <span aria-hidden="true">·</span>
-              <span className="truncate">{subtitle}</span>
-            </p>
-            <h3 className="text-base font-bold text-foreground leading-snug line-clamp-2">
-              {title}
-            </h3>
-            <p className="text-xs text-muted-foreground font-mono tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              <span>
-                {tracks.length} {tracks.length === 1 ? "track" : "tracks"}
-                {truncated && totalTrackCount && totalTrackCount > tracks.length
-                  ? ` of ${totalTrackCount}`
-                  : ""}
+              <span className="tabular-nums whitespace-nowrap">
+                {displayTotal} {displayTotal === 1 ? "track" : "tracks"}
               </span>
               {totalDurationLabel && (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span>{totalDurationLabel}</span>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="hidden sm:inline tabular-nums whitespace-nowrap">
+                    {totalDurationLabel}
+                  </span>
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <a
-                href={sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-primary hover:underline font-sans"
-              >
-                <span>Open</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </p>
+            </div>
+
+            <h3 className="text-sm sm:text-base font-semibold text-foreground leading-snug line-clamp-2">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="text-xs text-muted-foreground mt-0.5 truncate">{subtitle}</p>
+            )}
           </div>
+
+          <a
+            href={sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors mt-1.5 w-fit"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>Open original</span>
+          </a>
         </div>
       </div>
 
-      {/* Format selector (when multiple options exist, e.g. YouTube MP3 / MP4 qualities) */}
+      {truncated && (
+        <div className="px-4 pb-3">
+          <p className="text-[11px] text-muted-foreground leading-snug">
+            Showing the first {tracks.length} tracks of this playlist.
+          </p>
+        </div>
+      )}
+
+      {/* Format Selector (only shown when multiple formats like YouTube MP3 / MP4 exist) */}
       {formatOptions.length > 1 && (
         <div className="px-4 pb-3 border-t border-border/60 pt-3">
           <p className="text-xs font-medium text-muted-foreground mb-2">Download format</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Playlist download format">
+          <div className="flex flex-wrap gap-1.5">
             {formatOptions.map((opt) => {
-              const active = activeFormat?.id === opt.id;
+              const active = opt.id === activeFormat?.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   disabled={downloading}
                   onClick={() => setSelectedFormatId(opt.id)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 disabled:opacity-50 ${
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                     active
-                      ? "bg-primary border-primary text-primary-foreground shadow-sm"
-                      : "border-border bg-secondary/45 text-muted-foreground hover:border-primary/45 hover:text-foreground"
+                      ? `${brandAccentBorder} text-foreground`
+                      : "border-border bg-secondary/50 text-muted-foreground hover:text-foreground hover:bg-secondary"
                   }`}
                 >
-                  {opt.isAudio && <Music className="w-3.5 h-3.5 shrink-0" />}
-                  <span>{opt.label}</span>
+                  {opt.label}
                 </button>
               );
             })}
@@ -557,198 +574,178 @@ export function PlaylistDownloaderCard({
         </div>
       )}
 
-      {/* Track selection toolbar */}
-      <div className="px-4 py-3 border-t border-border/60 space-y-2.5 bg-secondary/20">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p
-            data-testid="playlist-selection-count"
-            className="text-xs font-semibold text-foreground tabular-nums"
-          >
-            {selectedIds.size} / {tracks.length} selected
-          </p>
+      {/* Track Picker Toolbar */}
+      <div className="px-4 py-3 border-t border-border/60 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-semibold text-foreground">Tracks</span>
+            <span aria-hidden="true" className="text-muted-foreground">·</span>
+            <span
+              data-testid="playlist-selected-count"
+              className="text-muted-foreground tabular-nums"
+            >
+              {selectedIds.size} of {tracks.length} selected
+            </span>
+          </div>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              data-testid="button-select-all-tracks"
+              data-testid="playlist-select-all"
               disabled={downloading || (allSelected && !searchQuery.trim())}
-              onClick={handleSelectAll}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={selectAllTracks}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-border bg-secondary/60 text-foreground hover:bg-secondary disabled:opacity-45 cursor-pointer transition-colors whitespace-nowrap"
             >
               Select All
             </button>
             <button
               type="button"
-              data-testid="button-deselect-all-tracks"
-              disabled={downloading || noneSelected}
-              onClick={handleDeselectAll}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              data-testid="playlist-clear-all"
+              disabled={downloading || selectedIds.size === 0}
+              onClick={clearSelection}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-border bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-45 cursor-pointer transition-colors whitespace-nowrap"
             >
               Clear
             </button>
-            {failedTrackIds.length > 0 && !downloading && (
+            {failedCountInStates > 0 && !downloading && (
               <button
                 type="button"
-                onClick={handleSelectOnlyFailed}
-                className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-500 hover:bg-amber-500/20 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer"
+                onClick={selectFailedTracks}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 cursor-pointer transition-colors inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Failed ({failedTrackIds.length})</span>
+                <span>Failed ({failedCountInStates})</span>
               </button>
             )}
           </div>
         </div>
 
+        {/* Filter box for longer playlists */}
         {tracks.length > 5 && (
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
+              type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter songs by title or artist…"
-              aria-label="Filter playlist tracks"
-              className="h-9 pl-8 pr-8 rounded-xl bg-card border-border/80 text-xs"
+              disabled={downloading}
+              className="h-9 pl-8 pr-8 text-xs bg-secondary/50 border-border/80 rounded-xl"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear track filter"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         )}
-      </div>
 
-      {/* Scrollable track list */}
-      <div
-        role="list"
-        aria-label="Playlist tracks"
-        className="max-h-80 overflow-y-auto divide-y divide-border/50 border-t border-border/60"
-      >
-        {visibleTracks.length === 0 ? (
-          <div className="py-8 px-4 text-center text-xs text-muted-foreground">
-            No tracks match &ldquo;{searchQuery}&rdquo;.
-          </div>
-        ) : (
-          visibleTracks.map((track) => {
-            const trackNumber = tracks.findIndex((t) => t.id === track.id) + 1;
-            const isChecked = selectedIds.has(track.id);
-            const state = trackStates[track.id];
-            const isRowDownloading = state?.status === "downloading";
-            const isRowSaved = state?.status === "saved";
-            const isRowError = state?.status === "error";
+        {/* Scrollable Track List */}
+        <div
+          data-testid="playlist-track-list"
+          className="max-h-[340px] overflow-y-auto divide-y divide-border/50 rounded-xl border border-border/70 bg-background/40"
+        >
+          {filteredTracks.length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">
+              No tracks match &ldquo;{searchQuery}&rdquo;.
+            </div>
+          ) : (
+            filteredTracks.map((track) => {
+              const originalIndex = tracks.findIndex((t) => t.id === track.id);
+              const isSelected = selectedIds.has(track.id);
+              const state = trackStates[track.id];
 
-            return (
-              <button
-                key={track.id}
-                type="button"
-                role="listitem"
-                aria-pressed={isChecked}
-                disabled={downloading}
-                data-testid={`playlist-track-${track.id}`}
-                onClick={() => toggleTrack(track.id)}
-                className={`w-full min-h-[58px] px-4 py-2.5 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:cursor-default ${
-                  isChecked ? "bg-primary/[0.06]" : "hover:bg-secondary/45"
-                }`}
-              >
-                {/* Checkbox affordance */}
-                <span
-                  aria-hidden="true"
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                    isChecked
-                      ? "bg-primary border-primary text-primary-foreground"
-                      : "border-border bg-background/70 text-transparent"
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isSelected}
+                  data-testid={`playlist-track-row-${track.id}`}
+                  disabled={downloading}
+                  onClick={() => toggleTrack(track.id)}
+                  className={`w-full min-h-[56px] px-3 py-2 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:cursor-default ${
+                    isSelected
+                      ? "bg-card/85 hover:bg-secondary/60"
+                      : "bg-transparent opacity-65 hover:opacity-95 hover:bg-secondary/35"
                   }`}
                 >
-                  <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-                </span>
+                  {/* Checkbox */}
+                  <span
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                      isSelected
+                        ? brandCheckBg
+                        : "border-muted-foreground/45 bg-background/60"
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.75]" />}
+                  </span>
 
-                {/* Track index */}
-                <span className="w-5 shrink-0 text-[11px] font-mono tabular-nums text-muted-foreground text-right">
-                  {trackNumber}
-                </span>
+                  {/* Track number */}
+                  <span className="w-5 text-[11px] font-mono text-muted-foreground text-right tabular-nums shrink-0">
+                    {originalIndex + 1}
+                  </span>
 
-                {/* Track thumbnail */}
-                <div
-                  className={`relative shrink-0 rounded-lg overflow-hidden bg-secondary border border-border/70 ${
-                    platform === "spotify" ? "w-10 h-10" : "w-14 aspect-video"
-                  }`}
-                >
-                  {track.thumbnail ? (
-                    <img
-                      src={track.thumbnail}
-                      alt={track.title}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Music className="w-4 h-4 text-muted-foreground/50" />
-                    </div>
-                  )}
-                </div>
-
-                {/* Track metadata */}
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-foreground truncate leading-snug">
-                    {track.title}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground truncate mt-0.5 flex items-center gap-1.5">
-                    <span className="truncate">{track.artist}</span>
-                    {isRowDownloading && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-primary font-semibold tabular-nums shrink-0">
-                          {state.percent ?? 0}%
-                        </span>
-                      </>
+                  {/* Thumbnail */}
+                  <div className="w-9 h-9 rounded-lg overflow-hidden bg-secondary border border-border/60 shrink-0 flex items-center justify-center">
+                    {track.thumbnail ? (
+                      <img
+                        src={track.thumbnail}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Music className="w-4 h-4 text-muted-foreground" />
                     )}
-                    {isRowSaved && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-emerald-500 font-semibold shrink-0">Saved</span>
-                      </>
-                    )}
-                    {isRowError && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-destructive font-semibold truncate">
-                          {state.error || "Failed"}
-                        </span>
-                      </>
-                    )}
-                  </p>
-                </div>
+                  </div>
 
-                {/* Right duration or status icon */}
-                <div className="shrink-0 flex items-center gap-1.5">
-                  {isRowDownloading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                  ) : isRowSaved ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  ) : isRowError ? (
-                    <AlertCircle className="w-4 h-4 text-destructive" />
-                  ) : (
-                    <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                      {formatTrackDuration(track.duration)}
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })
-        )}
+                  {/* Title + artist */}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate leading-snug">
+                      {track.title}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate leading-snug mt-0.5">
+                      {track.artist}
+                      {state?.status === "error" && state.error ? (
+                        <span className="text-destructive"> · {state.error}</span>
+                      ) : null}
+                    </p>
+                  </div>
+
+                  {/* Right status or duration */}
+                  <div className="shrink-0 flex items-center gap-1.5">
+                    {state?.status === "downloading" ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary tabular-nums">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        {typeof state.percent === "number" ? `${state.percent}%` : ""}
+                      </span>
+                    ) : state?.status === "saved" ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    ) : state?.status === "error" ? (
+                      <AlertCircle className="w-4 h-4 text-destructive" />
+                    ) : (
+                      <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
+                        {formatTrackDuration(track.duration)}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
       </div>
 
-      {/* Save destination options: ZIP Archive vs Create New Folder */}
-      <div className="p-4 border-t border-border/60 space-y-3 bg-secondary/15">
-        <div className="space-y-2">
+      {/* Save Destination Mode: ZIP File vs New Folder */}
+      <div className="px-4 py-3 border-t border-border/60 space-y-3">
+        <div className="space-y-1.5">
           <p className="text-xs font-medium text-muted-foreground">Save selected tracks as</p>
           <div
             role="group"
@@ -757,173 +754,162 @@ export function PlaylistDownloaderCard({
           >
             <button
               type="button"
-              data-testid="save-mode-zip"
+              data-testid="playlist-save-mode-zip"
               disabled={downloading}
               onClick={() => setSaveMode("zip")}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
                 saveMode === "zip"
                   ? "bg-card text-foreground shadow-sm border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Package className="w-3.5 h-3.5 shrink-0 text-primary" />
+              <Package className={`w-4 h-4 shrink-0 ${saveMode === "zip" ? brandColorClass : ""}`} />
               <span>ZIP File</span>
             </button>
             <button
               type="button"
-              data-testid="save-mode-folder"
+              data-testid="playlist-save-mode-folder"
               disabled={downloading}
               onClick={() => setSaveMode("folder")}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
                 saveMode === "folder"
                   ? "bg-card text-foreground shadow-sm border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <FolderPlus className="w-3.5 h-3.5 shrink-0 text-primary" />
+              <FolderPlus className={`w-4 h-4 shrink-0 ${saveMode === "folder" ? brandColorClass : ""}`} />
               <span>New Folder</span>
             </button>
           </div>
         </div>
 
-        {/* Editable ZIP or New Folder name */}
+        {/* Custom Archive / Folder Name */}
         <div className="space-y-1.5">
           <label
-            htmlFor={`${platform}-playlist-output-name`}
+            htmlFor={`playlist-output-name-${platform}`}
             className="text-xs font-medium text-muted-foreground block"
           >
             {saveMode === "zip" ? "ZIP file name" : "New folder name"}
           </label>
-          <div className="relative">
+          <div className="flex items-center gap-2">
             <Input
-              id={`${platform}-playlist-output-name`}
-              data-testid="input-playlist-output-name"
-              value={targetName}
+              id={`playlist-output-name-${platform}`}
+              data-testid="playlist-output-name"
+              type="text"
+              value={outputName}
+              onChange={(e) => setOutputName(e.target.value)}
               disabled={downloading}
-              onChange={(e) => setTargetName(e.target.value)}
-              placeholder={saveMode === "zip" ? "My Playlist" : "My New Folder"}
-              className="h-10 rounded-xl bg-card border-border text-xs pr-12"
+              placeholder={saveMode === "zip" ? "My Playlist" : "My Playlist Folder"}
+              className="h-10 text-xs bg-secondary/50 border-border/80 rounded-xl"
             />
             {saveMode === "zip" && (
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground">
-                .zip
-              </span>
+              <span className="text-xs font-mono text-muted-foreground shrink-0">.zip</span>
             )}
           </div>
           <p className="text-[11px] text-muted-foreground leading-snug">
-            {saveMode === "zip" ? (
-              <>
-                Saves{" "}
-                <strong className="text-foreground/90">
-                  {sanitizeFolderSegment(targetName || title, "Playlist")}.zip
-                </strong>{" "}
-                inside {folderName || "HutaoTik Downloads"}.
-              </>
-            ) : canCreateFolderDirectly ? (
-              <>
-                Creates folder{" "}
-                <strong className="text-foreground/90">
-                  {folderName || "HutaoTik Downloads"}/
-                  {sanitizeFolderSegment(targetName || title, "Playlist")}
-                </strong>{" "}
-                and saves each track inside it.
-              </>
-            ) : (
-              <>
-                Creates folder{" "}
-                <strong className="text-foreground/90">
-                  {sanitizeFolderSegment(targetName || title, "Playlist")}
-                </strong>{" "}
-                on supported devices; browsers without direct folder access will save each track individually.
-              </>
-            )}
+            {saveMode === "zip"
+              ? `Saves as ${folderName ? `${folderName}/` : ""}${cleanPreviewName}.zip containing all selected tracks.`
+              : directFolderAvailable
+                ? `Creates ${folderName ? `${folderName}/` : ""}${cleanPreviewName} and saves each selected track inside it.`
+                : `Downloads each track directly (or pick a folder on Android/Chrome/Edge to auto-create ${cleanPreviewName}/).`}
           </p>
         </div>
 
-        {/* Active progress */}
-        {downloading && (
+        {/* Progress Bar */}
+        {downloading && overallProgress && (
           <DownloadProgressCard
             title={
               saveMode === "zip"
-                ? `Downloading & zipping ${selectedTracks.length} tracks…`
-                : `Saving ${selectedTracks.length} tracks to new folder…`
+                ? `Building ${cleanPreviewName}.zip`
+                : `Saving into ${cleanPreviewName}`
             }
             progress={overallProgress}
             className=""
           />
         )}
 
-        {/* Completion summary */}
-        {completionInfo && !downloading && (
-          <div className="animate-success-pop bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-500 shrink-0 mt-0.5">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-emerald-500 leading-tight">
-                {completionInfo.mode === "zip"
-                  ? "Playlist ZIP Saved!"
-                  : "Playlist Saved to New Folder!"}
+        {/* Error Box */}
+        {errorMessage && (
+          <div className="flex items-start gap-2 rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p className="leading-snug">{errorMessage}</p>
+          </div>
+        )}
+
+        {/* Success Summary */}
+        {summaryBanner && !downloading && (
+          <div
+            data-testid="playlist-success-banner"
+            className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+            <div className="min-w-0 text-xs">
+              <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                Saved {summaryBanner.saved} {summaryBanner.saved === 1 ? "track" : "tracks"}
+                {summaryBanner.failed > 0 ? ` · ${summaryBanner.failed} skipped` : ""}
               </p>
-              <p className="text-[11px] text-foreground mt-0.5 tabular-nums">
-                {completionInfo.savedCount}{" "}
-                {completionInfo.savedCount === 1 ? "track" : "tracks"} saved
-                {completionInfo.failedCount > 0
-                  ? ` · ${completionInfo.failedCount} failed`
-                  : ""}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
-                <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span className="truncate">{completionInfo.locationLabel}</span>
+              <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                {summaryBanner.destination}
               </p>
             </div>
           </div>
         )}
 
-        {/* Primary Download / Stop CTA */}
-        <div>
-          {downloading ? (
+        {/* Action Buttons */}
+        {!folderName ? (
+          <Button
+            type="button"
+            onClick={() => onOpenFolderPicker?.()}
+            className="w-full h-11 rounded-xl font-semibold text-sm bg-secondary hover:bg-secondary/80 text-foreground border border-border cursor-pointer"
+          >
+            <LockKeyhole className="w-4 h-4 mr-2" />
+            Choose Download Folder First
+          </Button>
+        ) : downloading ? (
+          <div className="flex gap-2">
             <Button
               type="button"
-              variant="destructive"
+              disabled
+              className="flex-1 h-11 rounded-xl font-semibold text-sm"
+            >
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              Downloading {selectedTracks.length} {selectedTracks.length === 1 ? "track" : "tracks"}…
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
               onClick={handleStop}
-              className="w-full h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              className="h-11 px-4 rounded-xl font-semibold text-xs border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer shrink-0"
             >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Stop Download ({overallProgress.percent}%)</span>
+              <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+              Stop
             </Button>
-          ) : !folderName ? (
-            <Button
-              type="button"
-              onClick={onOpenFolderPicker}
-              className="w-full h-11 rounded-xl font-bold text-xs sm:text-sm bg-amber-500/15 border border-amber-500/40 text-amber-500 hover:bg-amber-500/25 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LockKeyhole className="w-4 h-4 shrink-0" />
-              <span>Select a download location to continue</span>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              data-testid="button-download-playlist"
-              disabled={noneSelected}
-              onClick={() => void handleDownloadSelected()}
-              className="w-full h-11 px-4 rounded-xl font-bold text-sm bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/25 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50"
-            >
-              {saveMode === "zip" ? (
-                <Package className="w-4 h-4 shrink-0" />
-              ) : (
-                <FolderPlus className="w-4 h-4 shrink-0" />
-              )}
-              <span className="truncate tabular-nums">
-                {noneSelected
-                  ? "Select at least 1 track"
-                  : saveMode === "zip"
-                    ? `Download ${selectedTracks.length} ${selectedTracks.length === 1 ? "Track" : "Tracks"} as ZIP`
-                    : `Save ${selectedTracks.length} ${selectedTracks.length === 1 ? "Track" : "Tracks"} to New Folder`}
-              </span>
-            </Button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            data-testid="playlist-download-btn"
+            disabled={selectedTracks.length === 0}
+            onClick={() => void handleStartDownload()}
+            className={`w-full h-11 rounded-xl font-semibold text-sm shadow-md cursor-pointer disabled:opacity-50 ${brandBgClass}`}
+          >
+            <Download className="w-4 h-4 mr-2" />
+            {selectedTracks.length === 0
+              ? "Select Tracks to Download"
+              : saveMode === "zip"
+                ? `Download ${selectedTracks.length} ${selectedTracks.length === 1 ? "Song" : "Songs"} as ZIP`
+                : `Download ${selectedTracks.length} ${selectedTracks.length === 1 ? "Song" : "Songs"} to New Folder`}
+          </Button>
+        )}
+
+        {folderName && !downloading && (
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+            <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span className="truncate">
+              Base folder: <strong className="font-medium text-foreground/85">{folderName}</strong>
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

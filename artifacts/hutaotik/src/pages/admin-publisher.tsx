@@ -3624,13 +3624,13 @@ export default function AdminPublisher() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Database className="h-4 w-4 text-primary" />
-              Database Connection
+              Switch &amp; Migrate All Users&apos; Database
             </DialogTitle>
             <DialogDescription>
-              Test, switch, or restore the active PostgreSQL database. All required tables are created automatically when switching to a fresh database.
+              Paste a new PostgreSQL link to copy all existing data from your active database and transfer every connected HutaoTik user to the new database at once.
             </DialogDescription>
           </DialogHeader>
-          <DatabaseSettingsPanel defaultOpen />
+          <DatabaseSettingsPanel defaultOpen adminMode />
         </DialogContent>
       </Dialog>
 

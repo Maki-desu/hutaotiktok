@@ -614,6 +614,37 @@ const SIGRIKA_GOLDEN_RUNE = svgDataUri(
     `</g>`,
 );
 
+// ── Hiyuki (WuWa): Frost sakura blossom & Glacio katana crystal ─────────────
+const HIYUKI_FROST_SAKURA = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Snow-white sakura petals edged with frosty ice-blue
+    `<g fill="#f8fafc" stroke="#93c5fd" stroke-width="0.7" stroke-linejoin="round">` +
+    `<path d="M0 -1.3 C-2.6 -4.6 -3.3 -9.2 -0.9 -10.3 L0 -8.6 L0.9 -10.3 C3.3 -9.2 2.6 -4.6 0 -1.3Z"/>` +
+    `<path d="M0 -1.3 C-2.6 -4.6 -3.3 -9.2 -0.9 -10.3 L0 -8.6 L0.9 -10.3 C3.3 -9.2 2.6 -4.6 0 -1.3Z" transform="rotate(72)"/>` +
+    `<path d="M0 -1.3 C-2.6 -4.6 -3.3 -9.2 -0.9 -10.3 L0 -8.6 L0.9 -10.3 C3.3 -9.2 2.6 -4.6 0 -1.3Z" transform="rotate(144)"/>` +
+    `<path d="M0 -1.3 C-2.6 -4.6 -3.3 -9.2 -0.9 -10.3 L0 -8.6 L0.9 -10.3 C3.3 -9.2 2.6 -4.6 0 -1.3Z" transform="rotate(216)"/>` +
+    `<path d="M0 -1.3 C-2.6 -4.6 -3.3 -9.2 -0.9 -10.3 L0 -8.6 L0.9 -10.3 C3.3 -9.2 2.6 -4.6 0 -1.3Z" transform="rotate(288)"/>` +
+    `</g>` +
+    // Crimson shrine core & silver sparkle
+    `<circle r="2.5" fill="#f43f5e" stroke="#ffe4e6" stroke-width="0.65"/>` +
+    `<circle r="1" fill="#ffffff"/>` +
+    `</g>`,
+);
+
+const HIYUKI_GLACIO_CRYSTAL = svgDataUri(
+  `<g transform="translate(12 12) rotate(12)">` +
+    // Faceted Glacio frost-katana diamond shard
+    `<polygon points="0,-10.6 3.6,-2.2 0,10.6 -3.6,-2.2" fill="#e0f2fe" stroke="#38bdf8" stroke-width="0.75" stroke-linejoin="round"/>` +
+    `<polygon points="0,-10.6 3.6,-2.2 0,-0.4" fill="#ffffff"/>` +
+    `<polygon points="0,-0.4 3.6,-2.2 0,10.6" fill="#7dd3fc"/>` +
+    // Crimson shrine tsuba/ribbon cross-guard accent
+    `<path d="M-5.8 -1.2 L0 -2.6 L5.8 -1.2 L4.4 0.8 L0 -0.2 L-4.4 0.8 Z" fill="#f43f5e" stroke="#fecdd3" stroke-width="0.55" stroke-linejoin="round"/>` +
+    // Snowflakes / frost motes
+    `<circle cx="-6.6" cy="-6.2" r="1.05" fill="#ffffff"/>` +
+    `<circle cx="6.8" cy="5.4" r="0.95" fill="#bae6fd"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -947,6 +978,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: SIGRIKA_GOLDEN_RUNE,
       sizeBoost: 4,
       glowColor: "rgba(245, 158, 11, 0.88)",
+    },
+  ),
+  hiyuki: makePairSpec(
+    "hiyuki",
+    {
+      label: "Frost sakura blossom",
+      src: HIYUKI_FROST_SAKURA,
+      sizeBoost: 4,
+      glowColor: "rgba(244, 63, 94, 0.82)",
+    },
+    {
+      label: "Glacio frost crystal",
+      src: HIYUKI_GLACIO_CRYSTAL,
+      sizeBoost: 4,
+      glowColor: "rgba(125, 211, 252, 0.86)",
     },
   ),
 };

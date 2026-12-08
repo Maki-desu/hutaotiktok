@@ -17,7 +17,8 @@ export interface UserPushStreamEvent {
     | "announcement"
     | "app_update"
     | "cloud_update"
-    | "cloud_announcement";
+    | "cloud_announcement"
+    | "database_switched";
   id?: number;
   broadcastId?: string;
   versionCode?: number;

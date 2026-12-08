@@ -6,7 +6,8 @@ export type FleetEventType =
   | "update_request_updated"
   | "release_changed"
   | "release_download"
-  | "cloud_broadcast";
+  | "cloud_broadcast"
+  | "database_switched";
 
 export interface FleetEventPayload {
   id: string;
@@ -29,6 +30,7 @@ const EVENT_LABELS: Record<FleetEventType, string> = {
   release_changed: "App release updated",
   release_download: "APK download",
   cloud_broadcast: "Cloud broadcast sent",
+  database_switched: "Database switched for all users",
 };
 
 export function getFleetSubscriberCount(): number {

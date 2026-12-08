@@ -26,6 +26,7 @@ import {
   triggerUpdateNotification,
 } from "@/lib/notifications";
 import { syncCloudBroadcastsFromServer } from "@/lib/cloud-broadcasts";
+import { checkDatabaseHealthStatus } from "@/lib/database-health-alert";
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -213,6 +214,7 @@ export function AppUpdateChecker() {
     });
     void checkCustomPushNotifications();
     void syncCloudBroadcastsFromServer();
+    void checkDatabaseHealthStatus();
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -221,6 +223,7 @@ export function AppUpdateChecker() {
         });
         void checkCustomPushNotifications();
         void syncCloudBroadcastsFromServer();
+        void checkDatabaseHealthStatus();
       }
     };
     const onManualCheck = () => {
@@ -229,12 +232,14 @@ export function AppUpdateChecker() {
       });
       void checkCustomPushNotifications();
       void syncCloudBroadcastsFromServer();
+      void checkDatabaseHealthStatus();
     };
 
     const customPushTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void checkCustomPushNotifications();
         void syncCloudBroadcastsFromServer();
+        void checkDatabaseHealthStatus();
       }
     }, 60_000);
 

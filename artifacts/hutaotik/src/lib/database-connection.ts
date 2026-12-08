@@ -13,9 +13,16 @@ export interface DatabaseConnectionSummary {
   databaseName: string | null;
 }
 
+export type DatabaseInactiveReason = "removed" | "fallback" | "unreachable";
+
 export interface DatabaseStatusResponse extends DatabaseConnectionSummary {
   connected: boolean;
   isUsingMockDb: boolean;
+  dbActive?: boolean;
+  dbReachable?: boolean;
+  dbInactiveReason?: DatabaseInactiveReason | null;
+  dbCheckedAt?: string | null;
+  dbErrorSummary?: string | null;
   canUndo: boolean;
   canRedo: boolean;
   previousSummary: DatabaseConnectionSummary | null;
@@ -24,6 +31,49 @@ export interface DatabaseStatusResponse extends DatabaseConnectionSummary {
   lastChangedAt: string | null;
   authMode: DatabaseAuthMode;
   authorized: boolean;
+  renderPersistenceConfigured?: boolean;
+  connectedUsersCount?: number;
+}
+
+export interface TableMigrationStat {
+  table: string;
+  sourceRows: number;
+  copiedRows: number;
+  skipped: boolean;
+}
+
+export type DatabaseMigrationStatus =
+  | "migrated"
+  | "skipped_requested_fresh"
+  | "skipped_source_offline"
+  | "skipped_no_source";
+
+export interface DatabaseMigrationReport {
+  attempted: boolean;
+  status: DatabaseMigrationStatus;
+  sourceReachable: boolean;
+  tablesMigrated: number;
+  totalSourceRows: number;
+  totalRowsCopied: number;
+  durationMs: number;
+  tables: TableMigrationStat[];
+  warning: string | null;
+}
+
+export type RenderSyncStatus = "synced" | "not_configured" | "failed";
+
+export interface RenderEnvSyncResult {
+  status: RenderSyncStatus;
+  persisted: boolean;
+  message: string;
+}
+
+export interface MigrateAndSwitchResponse {
+  ok: true;
+  status: DatabaseStatusResponse;
+  migration: DatabaseMigrationReport;
+  renderSync: RenderEnvSyncResult;
+  connectedUsersCount?: number;
 }
 
 export interface TestDatabaseResponse {
@@ -52,12 +102,24 @@ export function clearDatabaseAuthToken(): void {
   memoryDbAdminToken = null;
 }
 
-function buildAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+function getEmbeddedAdminKey(): string | null {
+  if (import.meta.env.VITE_APP_MODE !== "admin") return null;
+  const key = (import.meta.env.VITE_ADMIN_APP_KEY ?? "").trim();
+  return key.length >= 16 ? key : null;
+}
+
+function buildAuthHeaders(includeJsonContentType = true): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeJsonContentType) {
+    headers["Content-Type"] = "application/json";
+  }
   if (memoryDbAdminToken) {
     headers.Authorization = `Bearer ${memoryDbAdminToken}`;
+  } else {
+    const embeddedKey = getEmbeddedAdminKey();
+    if (embeddedKey) {
+      headers["x-admin-key"] = embeddedKey;
+    }
   }
   return headers;
 }
@@ -162,12 +224,14 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   return data;
 }
 
-export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
-  const res = await safeFetch(apiUrl("/api/database/status"), {
+export async function fetchDatabaseStatus(options?: {
+  fresh?: boolean;
+}): Promise<DatabaseStatusResponse> {
+  const path = options?.fresh ? "/api/database/status?fresh=1" : "/api/database/status";
+  const authHeaders = buildAuthHeaders(false);
+  const res = await safeFetch(apiUrl(path), {
     cache: "no-store",
-    headers: memoryDbAdminToken
-      ? { Authorization: `Bearer ${memoryDbAdminToken}` }
-      : undefined,
+    headers: Object.keys(authHeaders).length > 0 ? authHeaders : undefined,
   });
   return parseJsonResponse<DatabaseStatusResponse>(res);
 }
@@ -219,6 +283,26 @@ export async function connectDatabaseLink(
   });
   const data = await parseJsonResponse<{ status: DatabaseStatusResponse }>(res);
   return data.status;
+}
+
+export async function migrateAndSwitchDatabaseLink(
+  url: string,
+  options?: { migrateData?: boolean; syncToRender?: boolean },
+): Promise<MigrateAndSwitchResponse> {
+  const normalized = normalizeDatabaseLinkInput(url);
+  const migrateData = options?.migrateData !== false;
+  const syncToRender = options?.syncToRender !== false;
+  const res = await safeFetch(apiUrl("/api/database/migrate-and-switch"), {
+    method: "POST",
+    headers: buildAuthHeaders(),
+    body: JSON.stringify({
+      url: normalized,
+      migrateData,
+      syncToRender,
+      confirmDataLoss: !migrateData,
+    }),
+  });
+  return parseJsonResponse<MigrateAndSwitchResponse>(res);
 }
 
 export async function removeDatabaseLink(): Promise<DatabaseStatusResponse> {

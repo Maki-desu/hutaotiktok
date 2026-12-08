@@ -13,15 +13,17 @@ import {
 } from "lucide-react";
 import { SiSpotify } from "react-icons/si";
 import { apiUrl } from "@/lib/api-url";
-import { isSpotifyUrl } from "@/lib/spotify-url";
 import { createTimedCache } from "@/lib/fetch-cache";
+import { isSpotifyUrl } from "@/lib/spotify-url";
 import {
   fetchBlobWithProgress,
   type DownloadProgressState,
 } from "@/lib/download-progress";
+import { DownloadProgressCard } from "@/components/download-progress-card";
 import { saveBlobToDevice } from "@/lib/download-folder";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
-import { DownloadProgressCard } from "@/components/download-progress-card";
+import { notifyWebFetchComplete } from "@/lib/notifications";
+import { useToast } from "@/hooks/use-toast";
 import { PlaylistDownloaderCard } from "@/components/playlist-downloader-card";
 import {
   formatTrackDuration,
@@ -29,10 +31,8 @@ import {
   type PlaylistFormatOption,
   type PlaylistTrack,
 } from "@/lib/playlist-downloader";
-import { notifyWebFetchComplete } from "@/lib/notifications";
-import { useToast } from "@/hooks/use-toast";
 
-export interface SpotifyTrackResponse {
+interface SpotifyTrackResponse {
   id: string;
   title: string;
   artist: string;
@@ -43,7 +43,7 @@ export interface SpotifyTrackResponse {
   previewUrl: string | null;
 }
 
-export interface SpotifyInfoResponse {
+interface SpotifyCollectionResponse {
   id: string;
   type: "track" | "playlist" | "album";
   title: string;
@@ -55,122 +55,88 @@ export interface SpotifyInfoResponse {
   tracks: SpotifyTrackResponse[];
 }
 
-interface Props {
+const SPOTIFY_AUDIO_FORMATS: PlaylistFormatOption[] = [
+  { id: "mp3", label: "MP3 Audio (192k)", extension: "mp3", isAudio: true },
+];
+
+const spotifyInfoCache = createTimedCache<SpotifyCollectionResponse>(300_000, 60);
+
+async function parseSpotifyApiResponse<T>(response: Response): Promise<T> {
+  const body = await response.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Spotify request failed (${response.status}).`);
+    }
+    throw new Error("The Spotify service returned an invalid response.");
+  }
+
+  if (!response.ok) {
+    const message =
+      typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
+        ? data.error
+        : `Spotify request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  return data as T;
+}
+
+interface SpotifySectionProps {
   url: string;
   folderName?: string | null;
   onOpenFolderPicker?: () => void;
 }
 
-const SPOTIFY_FORMAT_OPTIONS: PlaylistFormatOption[] = [
-  { id: "mp3", label: "MP3 Audio", extension: "mp3", isAudio: true },
-];
-
-const spotifyInfoCache = createTimedCache<SpotifyInfoResponse>(300_000, 60);
-
-async function parseSpotifyApiResponse<T>(response: Response): Promise<T> {
-  const text = await response.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    if (!response.ok && response.status >= 500) {
-      throw new Error("The Spotify service is currently unavailable. Please try again later.");
-    }
-    throw new Error(`Spotify request failed (${response.status}).`);
-  }
-  if (!response.ok) {
-    const msg =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "error" in parsed &&
-      typeof (parsed as { error?: unknown }).error === "string"
-        ? (parsed as { error: string }).error
-        : `Spotify request failed (${response.status}).`;
-    throw new Error(msg);
-  }
-  return parsed as T;
-}
-
-export async function fetchSpotifyTrackBlob(
-  track: Pick<PlaylistTrack, "title" | "artist" | "url">,
-  signal: AbortSignal,
-  onProgress: (progress: DownloadProgressState) => void,
-): Promise<Blob> {
-  const params = new URLSearchParams({
-    title: track.title,
-    artist: track.artist,
-  });
-  if (track.url && isSpotifyUrl(track.url)) {
-    params.set("url", track.url);
-  }
-  const resp = await fetch(apiUrl(`/api/spotify/download?${params.toString()}`), {
-    signal,
-    referrerPolicy: "no-referrer",
-  });
-  if (!resp.ok) {
-    await parseSpotifyApiResponse<{ error?: string }>(resp);
-    throw new Error(`Spotify download failed (${resp.status}).`);
-  }
-  const blob = await fetchBlobWithProgress(resp, onProgress, {
-    startPercent: 5,
-    endPercent: 95,
-    status: `Downloading ${track.title}…`,
-  });
-  if (blob.size === 0 || blob.type.includes("text/html") || blob.type.includes("application/json")) {
-    throw new Error("The server returned an invalid audio file.");
-  }
-  return blob;
-}
-
-export function SpotifySection({ url, folderName, onOpenFolderPicker }: Props) {
-  const [info, setInfo] = useState<SpotifyInfoResponse | null>(null);
+export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifySectionProps) {
+  const { toast } = useToast();
+  const [info, setInfo] = useState<SpotifyCollectionResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadingSingle, setDownloadingSingle] = useState(false);
-  const [singleProgress, setSingleProgress] = useState<DownloadProgressState>({ percent: 0 });
-  const [singleSuccess, setSingleSuccess] = useState<{ filename: string; folder: string } | null>(
-    null,
-  );
-  const { toast } = useToast();
+  const [singleProgress, setSingleProgress] = useState<DownloadProgressState | null>(null);
+  const [singleSavedInfo, setSingleSavedInfo] = useState<{
+    filename: string;
+    folder: string;
+  } | null>(null);
 
   useEffect(() => {
-    if (!isSpotifyUrl(url)) {
+    if (!url || !isSpotifyUrl(url)) {
       setInfo(null);
       setError(null);
-      setSingleSuccess(null);
       return;
     }
 
-    const cached = spotifyInfoCache.get(url);
+    const cacheKey = url.trim();
+    const cached = spotifyInfoCache.get(cacheKey);
     if (cached) {
       setInfo(cached);
       setError(null);
       setLoading(false);
-      setSingleSuccess(null);
+      setSingleSavedInfo(null);
       return;
     }
 
     const controller = new AbortController();
     setLoading(true);
-    setInfo(null);
     setError(null);
-    setSingleSuccess(null);
+    setInfo(null);
+    setSingleSavedInfo(null);
 
     fetch(apiUrl(`/api/spotify/info?url=${encodeURIComponent(url)}`), {
       signal: controller.signal,
     })
-      .then((res) => parseSpotifyApiResponse<SpotifyInfoResponse>(res))
+      .then((res) => parseSpotifyApiResponse<SpotifyCollectionResponse>(res))
       .then((data) => {
         if (controller.signal.aborted) return;
-        spotifyInfoCache.set(url, data);
-        notifyWebFetchComplete("Spotify", data.title);
+        spotifyInfoCache.set(cacheKey, data);
         setInfo(data);
+        notifyWebFetchComplete("Spotify", data.title || "Spotify");
       })
-      .catch((cause: unknown) => {
+      .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setError(
-          cause instanceof Error ? cause.message : "Could not load this Spotify link.",
-        );
+        setError(err instanceof Error ? err.message : "Could not load Spotify link.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -179,21 +145,127 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: Props) {
     return () => controller.abort();
   }, [url]);
 
+  const fetchSpotifyTrackBlob = async (
+    track: PlaylistTrack,
+    _format: PlaylistFormatOption,
+    signal: AbortSignal,
+    onProgress: (progress: DownloadProgressState) => void,
+  ): Promise<Blob> => {
+    const params = new URLSearchParams({
+      title: track.title,
+      artist: track.artist,
+      url: track.url,
+    });
+    const res = await fetch(apiUrl(`/api/spotify/download?${params.toString()}`), {
+      signal,
+      referrerPolicy: "no-referrer",
+    });
+    if (!res.ok) {
+      await parseSpotifyApiResponse<{ error?: string }>(res);
+      throw new Error(`Could not download "${track.title}".`);
+    }
+    const blob = await fetchBlobWithProgress(res, onProgress, {
+      startPercent: 5,
+      endPercent: 95,
+      status: `Converting MP3: ${track.title}…`,
+    });
+    if (
+      blob.size === 0 ||
+      blob.type.includes("text/html") ||
+      blob.type.includes("application/json")
+    ) {
+      throw new Error("The server returned an invalid audio file.");
+    }
+    return blob;
+  };
+
+  const handleDownloadSingleTrack = async () => {
+    if (!info || info.tracks.length === 0) return;
+    if (!folderName) {
+      onOpenFolderPicker?.();
+      return;
+    }
+
+    const track = info.tracks[0];
+    setDownloadingSingle(true);
+    setSingleSavedInfo(null);
+    setSingleProgress({ percent: 3, status: "Matching Spotify track audio…" });
+
+    const baseName = track.artist
+      ? `${sanitizeTrackFileStem(track.artist, "Spotify")} - ${sanitizeTrackFileStem(track.title, "Track")}`
+      : sanitizeTrackFileStem(track.title, "Spotify Track");
+    const filename = `${baseName.slice(0, 88)}.mp3`;
+
+    try {
+      const controller = new AbortController();
+      const blob = await fetchSpotifyTrackBlob(
+        {
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration: track.duration,
+          thumbnail: track.thumbnail,
+          url: track.spotifyUrl,
+        },
+        SPOTIFY_AUDIO_FORMATS[0],
+        controller.signal,
+        setSingleProgress,
+      );
+
+      await saveBlobToDevice(blob, filename, folderName, setSingleProgress, {
+        startPercent: 92,
+        endPercent: 100,
+      });
+
+      const downloadUrl = apiUrl(
+        `/api/spotify/download?${new URLSearchParams({
+          title: track.title,
+          artist: track.artist,
+          url: track.spotifyUrl,
+        }).toString()}`,
+      );
+
+      saveLocalHistoryRecord({
+        title: track.title,
+        author: track.artist,
+        authorUsername: track.artist,
+        thumbnail: track.thumbnail ?? info.thumbnail,
+        quality: "MP3 Audio",
+        sourceUrl: info.sourceUrl,
+        downloadUrl,
+        platform: "spotify",
+      });
+
+      setSingleSavedInfo({ filename, folder: folderName });
+      toast({
+        title: "Spotify Track Saved",
+        description: `Saved ${filename} to ${folderName}.`,
+      });
+    } catch (err: unknown) {
+      toast({
+        title: "Spotify Download Failed",
+        description: err instanceof Error ? err.message : "Could not download this track.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingSingle(false);
+      setSingleProgress(null);
+    }
+  };
+
   if (loading) {
     return (
-      <div className="bg-card rounded-2xl border border-border p-4 space-y-3">
+      <div className="bg-card rounded-2xl border border-border p-4 space-y-3 shadow-sm">
         <div className="flex gap-3.5">
-          <Skeleton className="w-20 h-20 rounded-xl bg-secondary/60 shrink-0" />
-          <div className="flex-1 space-y-2.5 pt-1">
-            <Skeleton className="h-3 w-28 bg-secondary/60 rounded" />
-            <Skeleton className="h-4 w-3/4 bg-secondary/60 rounded" />
-            <Skeleton className="h-3 w-1/2 bg-secondary/60 rounded" />
+          <Skeleton className="w-20 h-20 rounded-xl shrink-0" />
+          <div className="flex-1 space-y-2 py-1">
+            <Skeleton className="h-3.5 w-1/3 rounded-md" />
+            <Skeleton className="h-4 w-3/4 rounded-md" />
+            <Skeleton className="h-3 w-1/2 rounded-md" />
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500 shrink-0" />
-          <span>Loading Spotify tracks…</span>
-        </div>
+        <Skeleton className="h-11 w-full rounded-xl" />
       </div>
     );
   }
@@ -207,10 +279,10 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: Props) {
     );
   }
 
-  if (!info || info.tracks.length === 0) return null;
+  if (!info) return null;
 
-  // Playlist or Album (or multi-track collection) -> Full interactive track picker + ZIP / New Folder save
-  if (info.type !== "track" || info.tracks.length > 1) {
+  // Playlist or Album -> render shared multi-track picker with ZIP / New Folder options
+  if (info.type === "playlist" || info.type === "album" || info.tracks.length > 1) {
     const playlistTracks: PlaylistTrack[] = info.tracks.map((t) => ({
       id: t.id,
       title: t.title,
@@ -234,192 +306,130 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: Props) {
         truncated={info.truncated}
         folderName={folderName}
         onOpenFolderPicker={onOpenFolderPicker}
-        formatOptions={SPOTIFY_FORMAT_OPTIONS}
+        formatOptions={SPOTIFY_AUDIO_FORMATS}
         defaultFormatId="mp3"
-        fetchTrackBlob={(track, _format, signal, onProgress) =>
-          fetchSpotifyTrackBlob(track, signal, onProgress)
-        }
+        fetchTrackBlob={fetchSpotifyTrackBlob}
       />
     );
   }
 
-  // Single Spotify track view
-  const singleTrack = info.tracks[0];
-  const handleDownloadSingle = async () => {
-    if (!folderName) {
-      onOpenFolderPicker?.();
-      return;
-    }
-
-    setDownloadingSingle(true);
-    setSingleProgress({ percent: 2, status: "Matching Spotify audio stream…" });
-    setSingleSuccess(null);
-
-    const safeStem = sanitizeTrackFileStem(
-      singleTrack.artist ? `${singleTrack.artist} - ${singleTrack.title}` : singleTrack.title,
-      "Spotify Track",
-    );
-    const filename = `${safeStem}.mp3`;
-
-    try {
-      const controller = new AbortController();
-      const blob = await fetchSpotifyTrackBlob(
-        {
-          title: singleTrack.title,
-          artist: singleTrack.artist,
-          url: singleTrack.spotifyUrl,
-        },
-        controller.signal,
-        (p) => setSingleProgress({ ...p, percent: Math.min(88, p.percent) }),
-      );
-
-      await saveBlobToDevice(blob, filename, folderName, setSingleProgress, {
-        startPercent: 88,
-        endPercent: 100,
-      });
-
-      saveLocalHistoryRecord({
-        title: singleTrack.title,
-        author: singleTrack.artist,
-        authorUsername: singleTrack.artist,
-        thumbnail: singleTrack.thumbnail,
-        quality: "MP3",
-        sourceUrl: singleTrack.spotifyUrl,
-        downloadUrl: null,
-        platform: "spotify",
-      });
-
-      setSingleSuccess({ filename, folder: folderName });
-      toast({
-        title: "Spotify Download Complete!",
-        description: `Saved to Documents/${folderName}/${filename}`,
-      });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Download failed";
-      toast({
-        title: "Spotify Download Failed",
-        description: msg,
-        variant: "destructive",
-      });
-    } finally {
-      setDownloadingSingle(false);
-      setSingleProgress({ percent: 0 });
-    }
-  };
+  // Single Spotify track
+  const single = info.tracks[0];
+  if (!single) return null;
 
   return (
     <div
-      data-testid="spotify-track-card"
+      data-testid="spotify-single-card"
       className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm"
     >
-      <div className="flex gap-3.5 p-4 items-center">
-        <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-secondary border border-border">
-          {singleTrack.thumbnail ? (
+      <div className="flex gap-3.5 p-4">
+        <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xl overflow-hidden bg-secondary border border-border/80 flex items-center justify-center">
+          {single.thumbnail || info.thumbnail ? (
             <img
-              src={singleTrack.thumbnail}
-              alt={singleTrack.title}
+              src={single.thumbnail || info.thumbnail || ""}
+              alt={single.title}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <SiSpotify className="w-7 h-7 text-emerald-500/40" />
-            </div>
+            <SiSpotify className="w-8 h-8 text-emerald-500/80" />
           )}
         </div>
 
-        <div className="flex-1 min-w-0 space-y-1">
-          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <SiSpotify className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span>Spotify Track</span>
-            {singleTrack.duration > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  {formatTrackDuration(singleTrack.duration)}
-                </span>
-              </>
-            )}
-          </p>
-          <p className="text-sm font-bold text-foreground leading-snug line-clamp-2">
-            {singleTrack.title}
-          </p>
-          <p className="text-xs text-muted-foreground truncate flex items-center gap-2">
-            <span className="truncate">{singleTrack.artist}</span>
-            <a
-              href={singleTrack.spotifyUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline shrink-0"
-            >
-              <span>Open</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </p>
+        <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              <SiSpotify className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span className="font-semibold text-foreground/85">Spotify Track</span>
+              {single.duration > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">{formatTrackDuration(single.duration)}</span>
+                </>
+              )}
+            </div>
+            <h3 className="text-sm sm:text-base font-semibold text-foreground leading-snug line-clamp-2">
+              {single.title}
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+              {single.artist}
+              {single.album ? ` · ${single.album}` : ""}
+            </p>
+          </div>
+
+          <a
+            href={info.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors mt-1.5 w-fit"
+          >
+            <ExternalLink className="w-3 h-3" />
+            <span>Open on Spotify</span>
+          </a>
         </div>
       </div>
 
-      {downloadingSingle && (
-        <DownloadProgressCard
-          title={`Downloading Spotify MP3 to ${folderName}…`}
-          progress={singleProgress}
-        />
-      )}
+      <div className="px-4 pb-4 pt-3 border-t border-border/60 space-y-3">
+        {downloadingSingle && singleProgress && (
+          <DownloadProgressCard
+            title={`Downloading ${single.title}`}
+            progress={singleProgress}
+            className=""
+          />
+        )}
 
-      {singleSuccess && !downloadingSingle && (
-        <div className="px-4 pb-3 animate-success-pop">
-          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-500 shrink-0 mt-0.5">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-emerald-500 leading-tight">
-                Spotify Track Saved!
+        {singleSavedInfo && !downloadingSingle && (
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                MP3 Download Complete
               </p>
-              <p className="text-[11px] text-foreground font-medium truncate mt-0.5">
-                {singleSuccess.filename}
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
-                <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span className="truncate">Documents/{singleSuccess.folder}</span>
+              <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                {singleSavedInfo.folder}/{singleSavedInfo.filename}
               </p>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <div className="px-4 pb-4">
         {!folderName ? (
           <Button
             type="button"
-            onClick={onOpenFolderPicker}
-            className="w-full h-11 rounded-xl font-bold text-xs sm:text-sm bg-amber-500/15 border border-amber-500/40 text-amber-500 hover:bg-amber-500/25 flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => onOpenFolderPicker?.()}
+            className="w-full h-11 rounded-xl font-semibold text-sm bg-secondary hover:bg-secondary/80 text-foreground border border-border cursor-pointer"
           >
-            <LockKeyhole className="w-4 h-4 shrink-0" />
-            <span>Select a download location to continue</span>
+            <LockKeyhole className="w-4 h-4 mr-2" />
+            Choose Download Folder First
           </Button>
         ) : (
           <Button
             type="button"
             disabled={downloadingSingle}
-            onClick={() => void handleDownloadSingle()}
-            className="w-full h-11 px-4 rounded-xl font-bold text-sm bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/25 flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => void handleDownloadSingleTrack()}
+            className="w-full h-11 rounded-xl font-semibold text-sm bg-emerald-500 hover:bg-emerald-600 text-white shadow-md shadow-emerald-500/20 cursor-pointer disabled:opacity-60"
           >
             {downloadingSingle ? (
               <>
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                <span className="truncate tabular-nums">
-                  Downloading… {singleProgress.percent}%
-                </span>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Downloading MP3…
               </>
             ) : (
               <>
-                <Music className="w-4 h-4 shrink-0" />
-                <Download className="w-4 h-4 shrink-0" />
-                <span className="truncate">Save MP3 to {folderName}</span>
+                <Download className="w-4 h-4 mr-2" />
+                <Music className="w-4 h-4 mr-1.5" />
+                Download MP3 Audio
               </>
             )}
           </Button>
+        )}
+
+        {folderName && (
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+            <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <span className="truncate">
+              Saving to <strong className="font-medium text-foreground/85">{folderName}</strong>
+            </span>
+          </div>
         )}
       </div>
     </div>

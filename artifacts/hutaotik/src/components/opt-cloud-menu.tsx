@@ -1,15 +1,19 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   BellRing,
   ChevronDown,
   Cloud,
   CloudOff,
+  Database,
   ExternalLink,
   Megaphone,
   RefreshCw,
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { SiDiscord } from "react-icons/si";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,6 +31,13 @@ import {
   type CloudBroadcastKind,
   type CloudVaultState,
 } from "@/lib/cloud-broadcasts";
+import {
+  DISCORD_DATABASE_INVITE_URL,
+  getDatabaseHealthAlertState,
+  onDatabaseHealthChanged,
+  reportDatabaseHealth,
+  type DatabaseHealthAlertState,
+} from "@/lib/database-health-alert";
 
 function formatRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
@@ -55,9 +66,13 @@ function accentDotClass(accent: string): string {
 }
 
 export const OptCloudMenu = memo(function OptCloudMenu() {
+  const queryClient = useContext(QueryClientContext);
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CloudBroadcastKind>("update");
   const [vault, setVault] = useState<CloudVaultState>(() => loadCloudVault());
+  const [dbHealth, setDbHealth] = useState<DatabaseHealthAlertState>(() =>
+    getDatabaseHealthAlertState(),
+  );
   const [syncing, setSyncing] = useState(false);
 
   const runSync = useCallback(async (notify = true) => {
@@ -72,8 +87,12 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
 
   useEffect(() => {
     setVault(loadCloudVault());
+    setDbHealth(getDatabaseHealthAlertState());
     const unsubStorage = onCloudBroadcastsChanged(() => {
       setVault(loadCloudVault());
+    });
+    const unsubDbHealth = onDatabaseHealthChanged(() => {
+      setDbHealth(getDatabaseHealthAlertState());
     });
 
     void runSync(true);
@@ -105,6 +124,11 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
               parsed?.type === "cloud_announcement"
             ) {
               void runSync(true);
+            } else if (parsed?.type === "database_switched") {
+              reportDatabaseHealth({ active: true, reason: null, notify: false });
+              void queryClient?.invalidateQueries();
+              void runSync(true);
+              window.dispatchEvent(new Event("hutaotik:check-update"));
             }
           } catch {
             /* ignore malformed SSE frames */
@@ -121,13 +145,14 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
 
     return () => {
       unsubStorage();
+      unsubDbHealth();
       window.clearInterval(pollTimer);
       eventSource?.close();
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.removeEventListener("hutaotik:sync-cloud-broadcasts", onManualTrigger);
     };
-  }, [runSync]);
+  }, [queryClient, runSync]);
 
   const updates = useMemo(
     () => vault.items.filter((item) => item.kind === "update"),
@@ -171,6 +196,7 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
 
   const visibleList = activeTab === "update" ? updates : announcements;
   const isOffline = vault.lastSyncStatus === "offline";
+  const isDbInactive = dbHealth.status === "inactive";
 
   return (
     <DropdownMenu open={open} onOpenChange={handleOpenChange}>
@@ -179,17 +205,25 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
           type="button"
           data-testid="opt-menu-trigger"
           aria-label={
-            unseenTotal > 0
-              ? `OPT cloud updates and announcements (${unseenTotal} new)`
-              : "OPT cloud updates and announcements"
+            isDbInactive
+              ? "OPT cloud updates — database inactive"
+              : unseenTotal > 0
+                ? `OPT cloud updates and announcements (${unseenTotal} new)`
+                : "OPT cloud updates and announcements"
           }
           className={`group relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 transition-colors ${
-            unseenTotal > 0
-              ? "text-foreground border-primary/50 bg-card/95 shadow-sm"
-              : "text-foreground/90 border-border/80 bg-card/80 hover:bg-card hover:border-primary/40 shadow-sm"
+            isDbInactive
+              ? "text-foreground border-amber-500/55 bg-card/95 shadow-sm"
+              : unseenTotal > 0
+                ? "text-foreground border-primary/50 bg-card/95 shadow-sm"
+                : "text-foreground/90 border-border/80 bg-card/80 hover:bg-card hover:border-primary/40 shadow-sm"
           }`}
         >
-          <Cloud className="w-3.5 h-3.5 text-primary shrink-0" />
+          {isDbInactive ? (
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          ) : (
+            <Cloud className="w-3.5 h-3.5 text-primary shrink-0" />
+          )}
           <span className="tracking-wide">OPT</span>
           {unseenTotal > 0 ? (
             <span
@@ -198,6 +232,8 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
             >
               {unseenTotal > 9 ? "9+" : unseenTotal}
             </span>
+          ) : isDbInactive ? (
+            <span className="text-[10px] font-bold text-amber-400">DB</span>
           ) : vault.items.length > 0 ? (
             <span
               aria-hidden="true"
@@ -245,6 +281,48 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
             <span>Sync</span>
           </Button>
         </div>
+
+        {/* Database Inactive Notice inside OPT Inbox */}
+        {isDbInactive && (
+          <div
+            data-testid="opt-db-inactive-notice"
+            className="border-b border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 space-y-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[11px] font-bold text-foreground leading-snug">
+                  Database is no longer active
+                </p>
+                <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                  Join Discord to get the new database link if you want to keep receiving updates from the admin.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <a
+                href={DISCORD_DATABASE_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-400/45 bg-indigo-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500/30 transition-colors whitespace-nowrap"
+              >
+                <SiDiscord className="h-3 w-3 shrink-0 text-indigo-300" />
+                <span>Join Discord</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  window.location.hash = "#/database";
+                }}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground hover:border-primary/50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Database className="h-3 w-3 shrink-0 text-primary" />
+                <span>Connect DB</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Underline Tabs */}
         <div className="grid grid-cols-2 border-b border-border/70 bg-background/35">
