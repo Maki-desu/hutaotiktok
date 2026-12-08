@@ -8,11 +8,17 @@ const TARGET_SELECTOR = [
   "[data-scroll-reveal]",
   ".settings-disclosure",
   "main .rounded-2xl.bg-card",
-  "main .rounded-xl.border",
   "main article",
 ].join(", ");
 
 const ROOT_SELECTOR = "[data-scroll-reveal-root]";
+
+const REVEAL_DURATION_MS = 380;
+const REVEAL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const OFFSCREEN_HYSTERESIS_PX = 8;
+const ENTER_THRESHOLD_PX = 6;
+
+export type ScrollRevealPositionState = "visible" | "above" | "below" | "animating";
 
 export function loadScrollRevealEnabled(): boolean {
   try {
@@ -64,6 +70,57 @@ export function resolveScrollRevealDirection(
   return itemCenter < viewportMid ? "top" : "bottom";
 }
 
+/**
+ * Pure hysteresis transition step for a tracked element's scroll-reveal state.
+ * Prevents boundary jitter and never interrupts an active reveal animation.
+ */
+export function evaluateScrollRevealTransition(
+  prevState: ScrollRevealPositionState | undefined,
+  itemTop: number,
+  itemBottom: number,
+  viewportTop: number,
+  viewportBottom: number,
+): { nextState: ScrollRevealPositionState; trigger: "top" | "bottom" | null } {
+  const isCompletelyAbove = itemBottom <= viewportTop - OFFSCREEN_HYSTERESIS_PX;
+  const isCompletelyBelow = itemTop >= viewportBottom + OFFSCREEN_HYSTERESIS_PX;
+
+  // Never interrupt an active reveal animation — its own transform can momentarily
+  // shift its visual bounding box near the viewport edge.
+  if (prevState === "animating") {
+    return { nextState: "animating", trigger: null };
+  }
+
+  if (isCompletelyAbove) {
+    return { nextState: "above", trigger: null };
+  }
+  if (isCompletelyBelow) {
+    return { nextState: "below", trigger: null };
+  }
+
+  // Initial scan: items already in view stay immediately visible without animating.
+  if (prevState === undefined) {
+    return { nextState: "visible", trigger: null };
+  }
+
+  // Require clear entry past the viewport edge before revealing.
+  const hasEnteredClearly =
+    itemBottom > viewportTop + ENTER_THRESHOLD_PX &&
+    itemTop < viewportBottom - ENTER_THRESHOLD_PX;
+
+  if (!hasEnteredClearly) {
+    return { nextState: prevState, trigger: null };
+  }
+
+  if (prevState === "below") {
+    return { nextState: "animating", trigger: "bottom" };
+  }
+  if (prevState === "above") {
+    return { nextState: "animating", trigger: "top" };
+  }
+
+  return { nextState: "visible", trigger: null };
+}
+
 let scrollRevealInstalled = false;
 
 export function installGlobalScrollReveal(): void {
@@ -71,7 +128,6 @@ export function installGlobalScrollReveal(): void {
   if (
     typeof window === "undefined" ||
     typeof document === "undefined" ||
-    typeof IntersectionObserver === "undefined" ||
     typeof MutationObserver === "undefined"
   ) {
     return;
@@ -88,133 +144,250 @@ export function installGlobalScrollReveal(): void {
     /* ignore restricted matchMedia */
   }
 
-  const cleanupTimers = new WeakMap<HTMLElement, number>();
-  const clearRevealClasses = (el: HTMLElement) => {
-    el.classList.remove(SCROLL_REVEAL_FROM_BOTTOM_CLASS, SCROLL_REVEAL_FROM_TOP_CLASS);
-    const timer = cleanupTimers.get(el);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      cleanupTimers.delete(el);
-    }
+  const activeAnimations = new WeakMap<HTMLElement, Animation>();
+
+  const cancelAllActive = () => {
+    document.querySelectorAll<HTMLElement>("[data-scroll-revealing]").forEach((el) => {
+      const anim = activeAnimations.get(el);
+      if (anim) {
+        anim.cancel();
+        activeAnimations.delete(el);
+      }
+      el.removeAttribute("data-scroll-revealing");
+    });
   };
 
-  const triggerReveal = (el: HTMLElement, direction: "top" | "bottom") => {
-    if (document.documentElement?.dataset?.scrollReveal === "off") return;
-    if (reducedMotion) return;
-    if (el.hasAttribute("data-no-scroll-reveal")) return;
-
-    const rect = el.getBoundingClientRect();
-    if (rect.height > window.innerHeight * 0.85) return;
-
-    const nextClass =
-      direction === "top" ? SCROLL_REVEAL_FROM_TOP_CLASS : SCROLL_REVEAL_FROM_BOTTOM_CLASS;
-
-    const alreadyHadClass =
-      el.classList.contains(SCROLL_REVEAL_FROM_BOTTOM_CLASS) ||
-      el.classList.contains(SCROLL_REVEAL_FROM_TOP_CLASS);
-    clearRevealClasses(el);
-    if (alreadyHadClass) {
-      // Force restart only if re-triggering while a previous reveal class was still attached
-      void el.offsetWidth;
-    }
-
-    el.classList.add(nextClass);
-    const onDone = () => clearRevealClasses(el);
-    el.addEventListener("animationend", onDone, { once: true });
-    cleanupTimers.set(el, window.setTimeout(onDone, 520));
-  };
+  onScrollRevealChanged((enabled) => {
+    if (!enabled) cancelAllActive();
+  });
 
   const isEligibleElement = (el: HTMLElement, container: HTMLElement | null): boolean => {
     if (el.hasAttribute("data-no-scroll-reveal")) return false;
     if (el.closest("[data-no-scroll-reveal]")) return false;
 
-    // Avoid nesting scroll reveals inside another non-root revealed card
     const explicit = el.hasAttribute("data-scroll-reveal");
     if (!explicit) {
-      const parentCard = el.parentElement?.closest("[data-scroll-reveal], .settings-disclosure, main .rounded-2xl.bg-card");
+      const tag = el.tagName;
+      if (tag === "BUTTON" || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
+        return false;
+      }
+      const parentCard = el.parentElement?.closest(
+        "[data-scroll-reveal], .settings-disclosure, main .rounded-2xl.bg-card, main article",
+      );
       if (parentCard && (!container || container.contains(parentCard))) {
         return false;
       }
     }
 
-    if (container === null) {
-      // Skip elements living inside a dedicated inner scroll-reveal container
-      if (el.closest(ROOT_SELECTOR)) return false;
+    if (container === null && el.closest(ROOT_SELECTOR)) {
+      return false;
     }
 
     const style = window.getComputedStyle(el);
     if (style.position === "fixed" || style.position === "sticky") return false;
 
-    // Skip giant wrapper panels taller than 88% of viewport unless explicitly opted in
-    if (!explicit) {
-      const rect = el.getBoundingClientRect();
-      if (rect.height > window.innerHeight * 0.88) return false;
-    }
-
     return true;
   };
 
-  const createScopedObserver = (rootEl: HTMLElement | null) => {
-    const observed = new WeakSet<HTMLElement>();
-    const offscreen = new WeakSet<HTMLElement>();
+  const createScope = (rootEl: HTMLElement | null) => {
+    const tracked = new Set<HTMLElement>();
+    const states = new WeakMap<HTMLElement, ScrollRevealPositionState>();
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const rootTop = rootEl ? rootEl.getBoundingClientRect().top : 0;
-        const rootBottom = rootEl ? rootEl.getBoundingClientRect().bottom : window.innerHeight;
-
-        for (const entry of entries) {
-          const target = entry.target;
-          if (!(target instanceof HTMLElement)) continue;
-
-          // Ignore hidden/display:none elements (e.g. inactive keep-alive tabs)
-          if (target.offsetParent === null && window.getComputedStyle(target).position !== "fixed") {
-            continue;
-          }
-
-          if (!entry.isIntersecting) {
-            offscreen.add(target);
-            clearRevealClasses(target);
-            continue;
-          }
-
-          if (offscreen.has(target)) {
-            offscreen.delete(target);
-            const rect = entry.boundingClientRect;
-            const direction = resolveScrollRevealDirection(
-              rect.top,
-              rect.bottom,
-              rootTop,
-              rootBottom,
-            );
-            triggerReveal(target, direction);
-          }
-        }
-      },
-      {
-        root: rootEl,
-        threshold: 0.03,
-        rootMargin: "0px 0px -4px 0px",
-      },
-    );
-
-    const observeElement = (el: HTMLElement) => {
-      if (observed.has(el)) return;
-      if (!isEligibleElement(el, rootEl)) return;
-      observed.add(el);
-      observer.observe(el);
+    const getViewportBounds = () => {
+      if (rootEl) {
+        const rect = rootEl.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      }
+      return { top: 0, bottom: window.innerHeight, height: window.innerHeight };
     };
 
-    return { observer, observeElement };
+    const runRevealAnimation = (el: HTMLElement, direction: "top" | "bottom") => {
+      if (document.documentElement?.dataset?.scrollReveal === "off" || reducedMotion) {
+        states.set(el, "visible");
+        return;
+      }
+      if (typeof el.animate !== "function") {
+        states.set(el, "visible");
+        return;
+      }
+
+      const prevAnim = activeAnimations.get(el);
+      if (prevAnim) {
+        prevAnim.cancel();
+        activeAnimations.delete(el);
+      }
+
+      const offsetY = direction === "bottom" ? 14 : -14;
+      el.dataset.scrollRevealing = direction;
+
+      // Use Web Animations API instead of toggling CSS classes so we NEVER
+      // re-trigger existing CSS mount animations (.settings-disclosure, .animate-card-stack-in)
+      // when the scroll reveal completes.
+      const anim = el.animate(
+        [
+          {
+            opacity: 0.12,
+            transform: `translate3d(0, ${offsetY}px, 0) scale(0.82)`,
+          },
+          {
+            opacity: 1,
+            transform: "translate3d(0, 0, 0) scale(1)",
+          },
+        ],
+        {
+          duration: REVEAL_DURATION_MS,
+          easing: REVEAL_EASING,
+        },
+      );
+
+      activeAnimations.set(el, anim);
+
+      const settle = () => {
+        if (activeAnimations.get(el) === anim) {
+          activeAnimations.delete(el);
+          el.removeAttribute("data-scroll-revealing");
+          states.set(el, "visible");
+        }
+      };
+
+      anim.onfinish = settle;
+      anim.oncancel = settle;
+    };
+
+    const checkAll = () => {
+      if (tracked.size === 0) return;
+
+      const enabled = document.documentElement?.dataset?.scrollReveal !== "off" && !reducedMotion;
+      const bounds = getViewportBounds();
+      if (bounds.height <= 0) return;
+
+      const toRemove: HTMLElement[] = [];
+      const pendingReveals: Array<{ el: HTMLElement; trigger: "top" | "bottom" }> = [];
+
+      // Pass 1: Pure DOM reads (avoid interleaving reads and writes / forced reflows)
+      for (const el of tracked) {
+        if (!el.isConnected) {
+          toRemove.push(el);
+          continue;
+        }
+
+        // Ignore hidden/display:none elements (e.g. inactive keep-alive tabs).
+        // Fixed and sticky elements are already excluded in isEligibleElement,
+        // so we avoid calling getComputedStyle() on every scroll frame.
+        if (el.offsetParent === null) {
+          continue;
+        }
+
+        const prevState = states.get(el);
+        if (prevState === "animating") {
+          continue;
+        }
+
+        const rect = el.getBoundingClientRect();
+        if (rect.height <= 0 || rect.width <= 0) continue;
+
+        // Skip oversized expanded containers (e.g. a huge open accordion)
+        if (rect.height > bounds.height * 0.85) {
+          states.set(el, "visible");
+          continue;
+        }
+
+        const { nextState, trigger } = evaluateScrollRevealTransition(
+          prevState,
+          rect.top,
+          rect.bottom,
+          bounds.top,
+          bounds.bottom,
+        );
+
+        states.set(el, nextState);
+
+        if (trigger && enabled) {
+          pendingReveals.push({ el, trigger });
+        } else if (trigger && !enabled) {
+          states.set(el, "visible");
+        }
+      }
+
+      // Pass 2: DOM writes & animations
+      for (const el of toRemove) {
+        tracked.delete(el);
+      }
+      for (const { el, trigger } of pendingReveals) {
+        runRevealAnimation(el, trigger);
+      }
+    };
+
+    // Leading-edge + trailing rAF scroll throttle:
+    // fires synchronously on the very first scroll event in a frame (zero 1-frame flash)
+    // and coalesces rapid events to at most one check per frame.
+    let frameLocked = false;
+    let needsTrailingCheck = false;
+
+    const handleScroll = () => {
+      if (!frameLocked) {
+        frameLocked = true;
+        checkAll();
+        window.requestAnimationFrame(() => {
+          frameLocked = false;
+          if (needsTrailingCheck) {
+            needsTrailingCheck = false;
+            checkAll();
+          }
+        });
+      } else {
+        needsTrailingCheck = true;
+      }
+    };
+
+    const scrollTarget: EventTarget = rootEl ?? window;
+    scrollTarget.addEventListener("scroll", handleScroll, { passive: true });
+    if (!rootEl) {
+      window.addEventListener("resize", handleScroll, { passive: true });
+      window.addEventListener(
+        "hashchange",
+        () => {
+          window.requestAnimationFrame(() => checkAll());
+        },
+        { passive: true },
+      );
+    }
+
+    const observeElement = (
+      el: HTMLElement,
+      cachedBounds?: { top: number; bottom: number; height: number },
+    ) => {
+      if (tracked.has(el)) return;
+      if (!isEligibleElement(el, rootEl)) return;
+      tracked.add(el);
+
+      // Snapshot initial position without triggering an animation
+      if (el.offsetParent !== null) {
+        const bounds = cachedBounds ?? getViewportBounds();
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0 && bounds.height > 0) {
+          const { nextState } = evaluateScrollRevealTransition(
+            undefined,
+            rect.top,
+            rect.bottom,
+            bounds.top,
+            bounds.bottom,
+          );
+          states.set(el, nextState);
+        }
+      }
+    };
+
+    return { observeElement, checkAll, getViewportBounds };
   };
 
-  const windowScope = createScopedObserver(null);
-  const containerScopes = new WeakMap<HTMLElement, ReturnType<typeof createScopedObserver>>();
+  const windowScope = createScope(null);
+  const containerScopes = new WeakMap<HTMLElement, ReturnType<typeof createScope>>();
 
   const getOrCreateContainerScope = (container: HTMLElement) => {
     let scope = containerScopes.get(container);
     if (!scope) {
-      scope = createScopedObserver(container);
+      scope = createScope(container);
       containerScopes.set(container, scope);
     }
     return scope;
@@ -231,8 +404,9 @@ export function installGlobalScrollReveal(): void {
 
     for (const container of containers) {
       const scope = getOrCreateContainerScope(container);
+      const bounds = scope.getViewportBounds();
       container.querySelectorAll("[data-scroll-reveal]").forEach((child) => {
-        if (child instanceof HTMLElement) scope.observeElement(child);
+        if (child instanceof HTMLElement) scope.observeElement(child, bounds);
       });
     }
 
@@ -240,20 +414,27 @@ export function installGlobalScrollReveal(): void {
       const nearestRoot = rootNode.closest(ROOT_SELECTOR);
       if (nearestRoot instanceof HTMLElement) {
         const scope = getOrCreateContainerScope(nearestRoot);
-        if (rootNode.matches("[data-scroll-reveal]")) scope.observeElement(rootNode);
+        const bounds = scope.getViewportBounds();
+        if (rootNode.matches("[data-scroll-reveal]")) scope.observeElement(rootNode, bounds);
         rootNode.querySelectorAll("[data-scroll-reveal]").forEach((child) => {
-          if (child instanceof HTMLElement) scope.observeElement(child);
+          if (child instanceof HTMLElement) scope.observeElement(child, bounds);
         });
         return;
       }
 
+      const winBounds = windowScope.getViewportBounds();
       if (rootNode.matches(TARGET_SELECTOR)) {
-        windowScope.observeElement(rootNode);
+        windowScope.observeElement(rootNode, winBounds);
       }
+      rootNode.querySelectorAll?.(TARGET_SELECTOR).forEach((node) => {
+        if (node instanceof HTMLElement) windowScope.observeElement(node, winBounds);
+      });
+      return;
     }
 
+    const winBounds = windowScope.getViewportBounds();
     rootNode.querySelectorAll?.(TARGET_SELECTOR).forEach((node) => {
-      if (node instanceof HTMLElement) windowScope.observeElement(node);
+      if (node instanceof HTMLElement) windowScope.observeElement(node, winBounds);
     });
   };
 

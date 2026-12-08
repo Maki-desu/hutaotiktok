@@ -68,7 +68,18 @@ describe("animation settings & CSS integrity", () => {
     expect(received).toEqual([...SCREEN_TRANSITIONS]);
   });
 
-  it("applies every dropdown animation mode and speed variable cleanly", () => {
+  it("defaults dropdown menus to liquid-expand (Liquid Glass horizontal unfold) and applies every mode cleanly", () => {
+    expect(loadDropdownAnimation()).toBe("liquid-expand");
+
+    // Migrates legacy default values ("bounce" / "smooth") once while respecting explicit custom selections
+    storage.clear();
+    storage.set("hutaotik-dropdown-animation", "bounce");
+    expect(loadDropdownAnimation()).toBe("liquid-expand");
+
+    storage.clear();
+    storage.set("hutaotik-dropdown-animation", "flip-3d");
+    expect(loadDropdownAnimation()).toBe("flip-3d");
+
     for (const mode of DROPDOWN_ANIMATIONS) {
       saveDropdownAnimation(mode);
       expect(loadDropdownAnimation()).toBe(mode);
@@ -89,6 +100,7 @@ describe("animation settings & CSS integrity", () => {
     const selectSrc = readFileSync(resolve(import.meta.dirname, "../components/ui/select.tsx"), "utf8");
     const dropdownSrc = readFileSync(resolve(import.meta.dirname, "../components/ui/dropdown-menu.tsx"), "utf8");
     const popoverSrc = readFileSync(resolve(import.meta.dirname, "../components/ui/popover.tsx"), "utf8");
+    const contextMenuSrc = readFileSync(resolve(import.meta.dirname, "../components/ui/context-menu.tsx"), "utf8");
     const dialogSrc = readFileSync(resolve(import.meta.dirname, "../components/ui/dialog.tsx"), "utf8");
 
     // LightningCSS minifies `blur(0)` to invalid `blur()`; enforce non-empty blur values.
@@ -103,6 +115,7 @@ describe("animation settings & CSS integrity", () => {
     expect(selectSrc).not.toContain("data-[state=open]:animate-in");
     expect(dropdownSrc).not.toContain("data-[state=open]:animate-in");
     expect(popoverSrc).not.toContain("data-[state=open]:animate-in");
+    expect(contextMenuSrc).not.toContain("data-[state=open]:animate-in");
 
     // Dialog centering must not depend on translate-x-[-50%].
     expect(dialogSrc).not.toContain("translate-x-[-50%]");

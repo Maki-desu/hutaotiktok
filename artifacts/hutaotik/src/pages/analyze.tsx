@@ -27,10 +27,10 @@ import {
   MonitorPlay,
   CloudDownload,
   BadgeCheck,
-  Play,
   LockKeyhole,
 } from "lucide-react";
 import { SiTiktok } from "react-icons/si";
+import { CustomImagePreview, CustomVideoPreview } from "@/components/custom-media-preview";
 
 type TiktokAnalysis = {
   id: string;
@@ -158,7 +158,6 @@ function MetaRow({ icon: Icon, label, value }: { icon: React.ElementType; label:
 export default function Analyze() {
   const [url, setUrl] = useState("");
   const [submittedUrl, setSubmittedUrl] = useState("");
-  const [videoPlaying, setVideoPlaying] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastFetchTime = useRef<number>(0);
@@ -211,7 +210,6 @@ export default function Analyze() {
 
     lastFetchTime.current = now;
     setSubmittedUrl(trimmed);
-    setVideoPlaying(false);
     analyzeMutation.mutate({ data: { url: trimmed } });
   };
 
@@ -318,35 +316,36 @@ export default function Analyze() {
       {data && !isPending && (
         <div className="space-y-4">
 
-          {/* Video Preview Player */}
+          {/* Custom Video Preview Player */}
           {previewVideoUrl && !data.isPhoto && (
-            <div className="relative rounded-2xl overflow-hidden bg-black border border-border shadow-lg">
-              <video
-                ref={videoRef}
-                src={previewVideoUrl}
-                poster={data.thumbnail ?? undefined}
-                controls
-                playsInline
-                preload="metadata"
-                className="w-full max-h-[420px] object-contain bg-black"
-                onPlay={() => setVideoPlaying(true)}
-                onPause={() => setVideoPlaying(false)}
-              />
-              {!videoPlaying && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="w-14 h-14 rounded-full bg-black/60 border border-white/20 flex items-center justify-center backdrop-blur-sm">
-                    <Play className="w-6 h-6 text-white ml-0.5" />
-                  </div>
-                </div>
-              )}
-            </div>
+            <CustomVideoPreview
+              ref={videoRef}
+              src={previewVideoUrl}
+              poster={data.thumbnail ?? undefined}
+              title={data.caption || "TikTok Video Preview"}
+              subtitle={
+                data.author.username
+                  ? `@${data.author.username.replace(/^@/, "")}`
+                  : data.author.displayName
+              }
+              preload="metadata"
+              maxHeightClassName="max-h-[420px]"
+            />
           )}
 
-          {/* Photo post thumbnail fallback */}
+          {/* Photo post thumbnail preview */}
           {(data.isPhoto || !previewVideoUrl) && data.thumbnail && (
-            <div className="rounded-2xl overflow-hidden border border-border">
-              <img src={data.thumbnail} alt="thumbnail" className="w-full object-cover" />
-            </div>
+            <CustomImagePreview
+              src={data.thumbnail}
+              alt={data.caption || "Post thumbnail"}
+              title={data.caption || "TikTok Photo"}
+              subtitle={
+                data.author.username
+                  ? `@${data.author.username.replace(/^@/, "")}`
+                  : data.author.displayName
+              }
+              maxHeightClassName="max-h-[420px]"
+            />
           )}
 
           {/* Stats Grid */}

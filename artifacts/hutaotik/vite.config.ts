@@ -15,6 +15,7 @@ const workspaceRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export default defineConfig({
   base: basePath,
+  envDir: workspaceRoot,
   plugins: [
     react(),
     tailwindcss(),

@@ -18,6 +18,7 @@ import { saveBlobToDevice, getStoredFolderName } from "@/lib/download-folder";
 import { type DownloadProgressState } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 
 export function BgRemoverSection({
   folderName,
@@ -42,10 +43,9 @@ export function BgRemoverSection({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const handleImageUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const { openMediaPicker } = useHutaoMediaPicker();
 
+  const loadImageFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = (evt) => {
       if (evt.target?.result) {
@@ -57,6 +57,22 @@ export function BgRemoverSection({
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleImageUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    loadImageFile(file);
+  };
+
+  const handleOpenPicker = async () => {
+    const files = await openMediaPicker({
+      accept: "image/*",
+      multiple: false,
+      title: "Select Photo for Background Removal",
+      subtitle: "Portrait, product, or subject image",
+    });
+    if (files[0]) loadImageFile(files[0]);
   };
 
   const removeBackground = () => {
@@ -242,7 +258,7 @@ export function BgRemoverSection({
       {/* Upload Box */}
       {!imageSrc ? (
         <div
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handleOpenPicker()}
           className="border-2 border-dashed border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10 rounded-2xl p-8 text-center flex flex-col items-center justify-center space-y-3 cursor-pointer transition-all active:scale-[0.99]"
         >
           <div className="w-14 h-14 rounded-2xl bg-primary/20 flex items-center justify-center text-primary shadow-md shadow-primary/10">

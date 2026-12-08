@@ -10,3 +10,5 @@ export * from "./app_installations";
 export * from "./app_update_requests";
 export * from "./suggestions";
 export * from "./custom_push_notifications";
+export * from "./cloud_broadcasts";
+

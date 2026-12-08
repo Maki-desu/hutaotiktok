@@ -62,8 +62,22 @@ interface CachedRedditEntry {
 }
 
 const CACHE_TTL_MS = 300_000;
+const MAX_CACHE_ENTRIES = 100;
 const redditCache = new Map<string, CachedRedditEntry>();
 const redditInFlight = new Map<string, Promise<CachedRedditEntry | null>>();
+
+function setRedditCacheEntry(key: string, entry: CachedRedditEntry): void {
+  const now = Date.now();
+  for (const [k, existing] of redditCache) {
+    if (existing.expiresAt <= now) redditCache.delete(k);
+  }
+  while (redditCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = redditCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    redditCache.delete(oldestKey);
+  }
+  redditCache.set(key, entry);
+}
 
 export function isRedditUrl(input: string): boolean {
   return parseSafeHttpUrl(input, REDDIT_HOSTS) !== null;
@@ -440,13 +454,13 @@ async function resolveRedditEntry(rawUrl: string): Promise<CachedRedditEntry | n
   const task = (async (): Promise<CachedRedditEntry | null> => {
     const direct = await resolveRedditEntryDirect(cleaned);
     if (direct) {
-      redditCache.set(cleaned, direct);
+      setRedditCacheEntry(cleaned, direct);
       return direct;
     }
 
     const yt = await resolveRedditViaYtDlp(cleaned);
     if (yt) {
-      redditCache.set(cleaned, yt);
+      setRedditCacheEntry(cleaned, yt);
       return yt;
     }
 
@@ -480,11 +494,13 @@ async function downloadDirectMediaToTemp(
   });
 
   if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Reddit media server returned HTTP ${response.status}`);
   }
 
   const ct = (response.headers.get("content-type") ?? "").toLowerCase();
   if (ct.includes("text/html") || ct.includes("application/json")) {
+    await response.body.cancel().catch(() => {});
     throw new Error("Reddit returned a web page instead of media.");
   }
 

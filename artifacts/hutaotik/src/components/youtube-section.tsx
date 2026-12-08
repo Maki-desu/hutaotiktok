@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, Music, Loader2, AlertCircle, LockKeyhole, FolderCheck, CheckCircle2 } from "lucide-react";
+import { Download, Music, Loader2, AlertCircle, LockKeyhole, FolderCheck, CheckCircle2, Maximize2, ExternalLink, ListMusic, Video } from "lucide-react";
 import { SiYoutube } from "react-icons/si";
+import { MediaPreviewModal } from "@/components/custom-media-preview";
+import { PlaylistDownloaderCard } from "@/components/playlist-downloader-card";
 import { apiUrl } from "@/lib/api-url";
 import { saveBlobToDevice } from "@/lib/download-folder";
 import {
@@ -12,13 +14,19 @@ import {
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { useToast } from "@/hooks/use-toast";
-import { isYouTubeUrl } from "@/lib/youtube-url";
+import {
+  hasYouTubeVideoId,
+  isYouTubePlaylistUrl,
+  isYouTubePurePlaylistUrl,
+  isYouTubeUrl,
+} from "@/lib/youtube-url";
 import { createTimedCache } from "@/lib/fetch-cache";
 import {
   downloadYouTubeOnDevice,
   fetchYouTubeInfoOnDevice,
   isNativeYouTubeAvailable,
 } from "@/lib/youtube-native";
+import type { PlaylistFormatOption, PlaylistTrack } from "@/lib/playlist-downloader";
 
 interface YTFormat {
   formatStr: string;
@@ -34,6 +42,25 @@ interface YTInfo {
   duration: number;
   formats: YTFormat[];
 }
+
+interface YTPlaylistInfo {
+  id: string;
+  title: string;
+  channelName: string;
+  thumbnail: string | null;
+  sourceUrl: string;
+  trackCount: number;
+  truncated: boolean;
+  tracks: PlaylistTrack[];
+}
+
+const YOUTUBE_PLAYLIST_FORMATS: PlaylistFormatOption[] = [
+  { id: "audio", label: "MP3 Audio", extension: "mp3", isAudio: true },
+  { id: "720p", label: "720p MP4", extension: "mp4", isAudio: false },
+  { id: "1080p", label: "1080p MP4", extension: "mp4", isAudio: false },
+  { id: "480p", label: "480p MP4", extension: "mp4", isAudio: false },
+  { id: "360p", label: "360p MP4", extension: "mp4", isAudio: false },
+];
 
 interface Props {
   url: string;
@@ -80,6 +107,7 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
 import { notifyWebFetchComplete } from "@/lib/notifications";
 
 const youtubeInfoCache = createTimedCache<YTInfo>(300_000, 60);
+const youtubePlaylistCache = createTimedCache<YTPlaylistInfo>(300_000, 40);
 
 export function seedYouTubeInfoCache(url: string, data: unknown): void {
   if (!data || typeof data !== "object") return;
@@ -98,7 +126,15 @@ export function seedYouTubeInfoCache(url: string, data: unknown): void {
 }
 
 export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
+  const hasPlaylist = isYouTubePlaylistUrl(url);
+  const hasVideo = hasYouTubeVideoId(url);
+  const isPurePlaylist = isYouTubePurePlaylistUrl(url);
+
+  const [viewMode, setViewMode] = useState<"video" | "playlist">(() =>
+    isPurePlaylist ? "playlist" : "video",
+  );
   const [info, setInfo] = useState<YTInfo | null>(null);
+  const [playlistInfo, setPlaylistInfo] = useState<YTPlaylistInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string>("Fetching YouTube video…");
   const [error, setError] = useState<string | null>(null);
@@ -107,18 +143,67 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [nativeOnDevice, setNativeOnDevice] = useState(false);
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{ filename: string; folder: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const { toast } = useToast();
+
+  // Sync default mode whenever the submitted URL changes
+  useEffect(() => {
+    setViewMode(isYouTubePurePlaylistUrl(url) ? "playlist" : "video");
+  }, [url]);
 
   useEffect(() => {
     if (!isYouTubeUrl(url)) {
       setInfo(null);
+      setPlaylistInfo(null);
       setError(null);
       setSelected(null);
       setNativeOnDevice(false);
       return;
     }
 
+    // ── Playlist mode fetch ──────────────────────────────────────────────────
+    if (viewMode === "playlist" && hasPlaylist) {
+      const cachedPlaylist = youtubePlaylistCache.get(url);
+      if (cachedPlaylist) {
+        setPlaylistInfo(cachedPlaylist);
+        setError(null);
+        setLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      setLoading(true);
+      setFetchStatus("Loading YouTube playlist tracks…");
+      setPlaylistInfo(null);
+      setError(null);
+
+      fetch(apiUrl(`/api/youtube/playlist?url=${encodeURIComponent(url)}`), {
+        signal: controller.signal,
+      })
+        .then((response) => parseApiResponse<YTPlaylistInfo>(response))
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          youtubePlaylistCache.set(url, data);
+          notifyWebFetchComplete("YouTube Playlist", data.title);
+          setPlaylistInfo(data);
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not load this YouTube playlist.",
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+
+      return () => controller.abort();
+    }
+
+    // ── Single Video mode fetch ──────────────────────────────────────────────
     const useNativeDownloader = isNativeYouTubeAvailable();
     setNativeOnDevice(useNativeDownloader);
 
@@ -174,7 +259,88 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       });
 
     return () => controller.abort();
-  }, [url]);
+  }, [url, viewMode, hasPlaylist]);
+
+  const fetchYouTubePlaylistTrackBlob = async (
+    track: PlaylistTrack,
+    format: PlaylistFormatOption,
+    signal: AbortSignal,
+    onProgress: (progress: DownloadProgressState) => void,
+  ): Promise<Blob> => {
+    const safeTitle =
+      track.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 70) ||
+      "YouTube Track";
+    const params = new URLSearchParams({
+      url: track.url,
+      title: safeTitle,
+    });
+    if (format.isAudio) {
+      params.set("audio", "true");
+    } else {
+      params.set("formatStr", format.id);
+      params.set("quality", format.id);
+    }
+
+    const res = await fetch(apiUrl(`/api/youtube/download?${params.toString()}`), {
+      signal,
+      referrerPolicy: "no-referrer",
+    });
+    if (!res.ok) {
+      await parseApiResponse<{ error?: string }>(res);
+      throw new Error(`YouTube download failed (${res.status}).`);
+    }
+    const blob = await fetchBlobWithProgress(res, onProgress, {
+      startPercent: 5,
+      endPercent: 95,
+      status: format.isAudio
+        ? `Downloading MP3: ${track.title}…`
+        : `Downloading ${format.id}: ${track.title}…`,
+    });
+    if (
+      blob.size === 0 ||
+      blob.type.includes("text/html") ||
+      blob.type.includes("application/json")
+    ) {
+      throw new Error("The server returned an invalid media file.");
+    }
+    return blob;
+  };
+
+  const modeSwitcher =
+    hasPlaylist && hasVideo ? (
+      <div
+        role="group"
+        aria-label="YouTube link mode"
+        className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-secondary/70 border border-border/70"
+      >
+        <button
+          type="button"
+          data-testid="youtube-mode-video"
+          onClick={() => setViewMode("video")}
+          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            viewMode === "video"
+              ? "bg-card text-foreground shadow-sm border border-border/80"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Video className="w-3.5 h-3.5 shrink-0 text-red-500" />
+          <span>This Video</span>
+        </button>
+        <button
+          type="button"
+          data-testid="youtube-mode-playlist"
+          onClick={() => setViewMode("playlist")}
+          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+            viewMode === "playlist"
+              ? "bg-card text-foreground shadow-sm border border-border/80"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ListMusic className="w-3.5 h-3.5 shrink-0 text-red-500" />
+          <span>Full Playlist</span>
+        </button>
+      </div>
+    ) : null;
 
   const handleDownload = async () => {
     if (!selected || !info) return;
@@ -283,6 +449,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
   if (loading) {
     return (
       <div className="bg-card rounded-2xl border border-border p-4 space-y-3">
+        {modeSwitcher}
         <div className="flex gap-4">
           <Skeleton className="w-32 shrink-0 aspect-video rounded-xl bg-secondary/60" />
           <div className="flex-1 space-y-3 pt-1">
@@ -305,10 +472,35 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
 
   if (error) {
     return (
-      <div className="animate-error-shake flex items-start gap-2.5 bg-destructive/10 border border-destructive/30 rounded-xl px-3 py-2.5">
-        <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
-        <p className="text-sm text-destructive leading-snug">{error}</p>
+      <div className="space-y-3">
+        {modeSwitcher}
+        <div className="animate-error-shake flex items-start gap-2.5 bg-destructive/10 border border-destructive/30 rounded-xl px-3 py-2.5">
+          <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+          <p className="text-sm text-destructive leading-snug">{error}</p>
+        </div>
       </div>
+    );
+  }
+
+  if (viewMode === "playlist" && hasPlaylist && playlistInfo) {
+    return (
+      <PlaylistDownloaderCard
+        platform="youtube"
+        collectionTypeLabel="YouTube Playlist"
+        title={playlistInfo.title}
+        subtitle={playlistInfo.channelName}
+        thumbnail={playlistInfo.thumbnail}
+        sourceUrl={playlistInfo.sourceUrl}
+        tracks={playlistInfo.tracks}
+        totalTrackCount={playlistInfo.trackCount}
+        truncated={playlistInfo.truncated}
+        folderName={folderName}
+        onOpenFolderPicker={onOpenFolderPicker}
+        formatOptions={YOUTUBE_PLAYLIST_FORMATS}
+        defaultFormatId="audio"
+        fetchTrackBlob={fetchYouTubePlaylistTrackBlob}
+        headerExtra={modeSwitcher}
+      />
     );
   }
 
@@ -324,20 +516,39 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
 
   return (
     <div className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
+      {modeSwitcher && <div className="px-4 pt-4">{modeSwitcher}</div>}
       {/* Header row */}
       <div className="flex gap-4 p-4">
-        <div className="relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border">
+        <button
+          type="button"
+          disabled={!info.thumbnail}
+          onClick={() => info.thumbnail && setPreviewOpen(true)}
+          aria-label="Open YouTube cover preview"
+          className="group/thumb relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-default cursor-pointer"
+        >
           {info.thumbnail ? (
-            <img src={info.thumbnail} alt={info.title} className="w-full h-full object-cover" />
+            <>
+              <img
+                src={info.thumbnail}
+                alt={info.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-[1.04]"
+              />
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15 transition-colors duration-150 group-hover/thumb:bg-black/35">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white shadow-md backdrop-blur-md opacity-90 transition-transform duration-150 group-hover/thumb:scale-105">
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </span>
+              </span>
+            </>
           ) : (
             <div className="w-full h-full flex items-center justify-center">
               <SiYoutube className="w-8 h-8 text-red-500/30" />
             </div>
           )}
-          <div className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-mono px-1 py-px rounded">
+          <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
             {fmtDuration(info.duration)}
           </div>
-        </div>
+        </button>
 
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <p className="text-sm font-semibold leading-snug line-clamp-2">{info.title}</p>
@@ -465,6 +676,32 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           </Button>
         )}
       </div>
+      {info.thumbnail && (
+        <MediaPreviewModal
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          kind="image"
+          src={info.thumbnail}
+          title={info.title}
+          subtitle={`${info.channelName}${info.duration > 0 ? ` · ${fmtDuration(info.duration)}` : ""}`}
+          footer={
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-white/70 truncate">
+                Cover preview · pick a quality in the card to save
+              </span>
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open on YouTube
+              </a>
+            </div>
+          }
+        />
+      )}
     </div>
   );
 }

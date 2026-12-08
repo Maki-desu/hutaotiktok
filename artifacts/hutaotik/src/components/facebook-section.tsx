@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, Music, Loader2, AlertCircle, LockKeyhole, FolderCheck, CheckCircle2 } from "lucide-react";
+import { Download, Music, Loader2, AlertCircle, LockKeyhole, FolderCheck, CheckCircle2, Play } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
+import { MediaPreviewModal } from "@/components/custom-media-preview";
 import { apiUrl } from "@/lib/api-url";
 import {
   downloadFacebookOnDevice,
@@ -89,6 +90,7 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
   const [downloading, setDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{ filename: string; folder: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const { toast } = useToast();
 
@@ -293,15 +295,30 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
     <div className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
       {/* Header row */}
       <div className="flex gap-4 p-4">
-        <div className="relative w-28 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          aria-label="Open Facebook video preview"
+          className="group/thumb relative w-28 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 cursor-pointer"
+        >
           {info.thumbnail ? (
-            <img src={info.thumbnail} alt={info.title} className="w-full h-full object-cover" />
+            <img
+              src={info.thumbnail}
+              alt={info.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-[1.04]"
+            />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
               <SiFacebook className="w-8 h-8 text-blue-500/30" />
             </div>
           )}
-        </div>
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition-colors duration-150 group-hover/thumb:bg-black/40">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white shadow-lg backdrop-blur-md transition-transform duration-150 group-hover/thumb:scale-105">
+              <Play className="w-4 h-4 fill-white ml-0.5" />
+            </span>
+          </span>
+        </button>
 
         <div className="flex-1 min-w-0 flex flex-col gap-1.5 pt-0.5">
           <p className="text-sm font-semibold leading-snug line-clamp-2">{info.title}</p>
@@ -424,6 +441,22 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
           </Button>
         )}
       </div>
+
+      {previewOpen && (
+        <MediaPreviewModal
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          kind="video"
+          src={
+            info.hdUrl ||
+            info.sdUrl ||
+            apiUrl(`/api/facebook/download?url=${encodeURIComponent(url)}&quality=hd`)
+          }
+          poster={info.thumbnail || undefined}
+          title={info.title || "Facebook Video"}
+          subtitle="Facebook Video Preview"
+        />
+      )}
     </div>
   );
 }

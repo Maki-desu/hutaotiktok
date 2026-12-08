@@ -27,6 +27,7 @@ import {
   type DownloadProgressState,
 } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
+import { MediaPreviewModal } from "@/components/custom-media-preview";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { createTimedCache } from "@/lib/fetch-cache";
 import { notifyWebFetchComplete } from "@/lib/notifications";
@@ -143,8 +144,14 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [requiresPasscode, setRequiresPasscode] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState("");
-  const [activePasscode, setActivePasscode] = useState("");
-  const [retryCount, setRetryCount] = useState(0);
+  const [passcodeState, setPasscodeState] = useState<{ url: string; code: string }>({
+    url,
+    code: "",
+  });
+  const [retryState, setRetryState] = useState<{ url: string; count: number }>({
+    url,
+    count: 0,
+  });
   const [downloadingFsId, setDownloadingFsId] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{
@@ -152,11 +159,14 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
     folder: string;
   } | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [previewFile, setPreviewFile] = useState<TeraboxFileItem | null>(null);
   const { toast } = useToast();
+
+  const activePasscode = passcodeState.url === url ? passcodeState.code : "";
+  const retryCount = retryState.url === url ? retryState.count : 0;
 
   useEffect(() => {
     setPasscodeInput("");
-    setActivePasscode("");
     setRequiresPasscode(false);
     setFailedThumbs({});
   }, [url]);
@@ -247,8 +257,8 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
     e.preventDefault();
     const trimmed = passcodeInput.trim();
     if (!trimmed) return;
-    setActivePasscode(trimmed);
-    setRetryCount((c) => c + 1);
+    setPasscodeState({ url, code: trimmed });
+    setRetryState((prev) => ({ url, count: prev.url === url ? prev.count + 1 : 1 }));
   };
 
   const downloadFile = async (file: TeraboxFileItem) => {
@@ -393,7 +403,9 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setRetryCount((count) => count + 1)}
+          onClick={() =>
+            setRetryState((prev) => ({ url, count: prev.url === url ? prev.count + 1 : 1 }))
+          }
           className="w-full h-9 rounded-xl text-xs font-semibold gap-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -480,10 +492,13 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
                 style={{ "--stack-index": Math.min(index, 8) } as React.CSSProperties}
                 className="animate-card-stack-in rounded-xl border border-border bg-secondary/20 p-3 flex items-center gap-3"
               >
-                <div
-                  className={`w-12 h-12 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center ${visual.bgClass}`}
-                >
-                  {thumbOk ? (
+                {thumbOk ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewFile(file)}
+                    aria-label={`Preview ${file.filename}`}
+                    className={`w-12 h-12 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${visual.bgClass}`}
+                  >
                     <img
                       src={file.thumbnail!}
                       alt=""
@@ -491,12 +506,16 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
                       onError={() =>
                         setFailedThumbs((prev) => ({ ...prev, [file.fsId]: true }))
                       }
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover transition-transform duration-150 hover:scale-105"
                     />
-                  ) : (
+                  </button>
+                ) : (
+                  <div
+                    className={`w-12 h-12 rounded-xl border shrink-0 overflow-hidden flex items-center justify-center ${visual.bgClass}`}
+                  >
                     <FileIcon className={`w-6 h-6 ${visual.iconClass}`} />
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm font-semibold truncate">{file.filename}</p>
@@ -540,6 +559,17 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
           </p>
         )}
       </div>
+
+      {previewFile && previewFile.thumbnail && (
+        <MediaPreviewModal
+          open={Boolean(previewFile)}
+          onOpenChange={(open) => !open && setPreviewFile(null)}
+          kind="image"
+          src={previewFile.thumbnail}
+          title={previewFile.filename}
+          subtitle={`${previewFile.sizeLabel}${previewFile.extension ? ` · .${previewFile.extension.toUpperCase()}` : ""}`}
+        />
+      )}
     </div>
   );
 }

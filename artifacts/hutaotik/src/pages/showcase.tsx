@@ -16,6 +16,7 @@ import { formatDistanceToNow } from "date-fns";
 import { apiUrl } from "@/lib/api-url";
 import { extractFirstHttpUrl } from "@/lib/pinterest-url";
 import { useToast } from "@/hooks/use-toast";
+import { CustomVideoPreview } from "@/components/custom-media-preview";
 
 function safeRelativeDate(raw: string): string {
   const parsed = new Date(raw);
@@ -275,14 +276,15 @@ function VideoModal({ video, onClose }: { video: ShowcaseVideo; onClose: () => v
           </div>
         </DialogHeader>
 
-        {/* Video player */}
-        <div className="bg-black">
-          <video
+        {/* Custom TaoTik Video Player */}
+        <div className="px-2">
+          <CustomVideoPreview
             src={video.playUrl}
-            controls
+            poster={video.thumbnail || undefined}
             autoPlay
-            className="w-full max-h-[60vh] object-contain"
-            playsInline
+            allowExpand={false}
+            maxHeightClassName="max-h-[60vh]"
+            className="rounded-xl border-border/60"
           />
         </div>
 

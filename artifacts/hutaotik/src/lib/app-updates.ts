@@ -39,6 +39,7 @@ export interface AdminUpdateDevice {
   deviceModel: string | null;
   androidVersion: string | null;
   lastSeenAt: string;
+  onlineNow?: boolean;
   status: "up_to_date" | "outdated";
 }
 

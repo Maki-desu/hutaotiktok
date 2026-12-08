@@ -88,6 +88,13 @@ import {
   TOP_BAR_OFFSET_STEP,
 } from "@/lib/display-scale";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
+import {
+  applyExternalAppIdentity,
+  loadExternalIdentitySync,
+  saveExternalIdentitySync,
+  supportsNativeLauncherIdentity,
+} from "@/lib/external-app-identity";
 import {
   applyThemeCustomization,
   clearThemeCustomization,
@@ -169,10 +176,30 @@ const COLOR_PRESETS: {
     id: "default",
     name: "Ember",
     colors: {
-      accent: "#f97316",
-      background: "#0a0a0a",
+      accent: "#eb833c",
+      background: "#14161b",
       gradientEnabled: false,
-      gradientEnd: "#7c2d12",
+      gradientEnd: "#5c2b18",
+    },
+  },
+  {
+    id: "soft-slate",
+    name: "Soft Slate",
+    colors: {
+      accent: "#60a5fa",
+      background: "#151820",
+      gradientEnabled: false,
+      gradientEnd: "#1e293b",
+    },
+  },
+  {
+    id: "warm-paper",
+    name: "Warm Paper",
+    colors: {
+      accent: "#c26a3d",
+      background: "#f5f1ea",
+      gradientEnabled: false,
+      gradientEnd: "#e8dfd2",
     },
   },
   {
@@ -342,7 +369,11 @@ export default function Settings() {
   const [cacheInfo, setCacheInfo] = useState<CacheStorageInfo | null>(null);
   const [loadingCache, setLoadingCache] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
+  const [externalIdentitySync, setExternalIdentitySync] = useState<boolean>(() =>
+    loadExternalIdentitySync(),
+  );
   const { toast } = useToast();
+  const { openMediaPicker } = useHutaoMediaPicker();
 
   const refreshCacheInfo = useCallback(async () => {
     setLoadingCache(true);
@@ -610,10 +641,20 @@ export default function Settings() {
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">{title}</span>
         <div className="flex items-center gap-1.5">
-          <label
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground ${
-              savingBrandingKey === key ? "pointer-events-none opacity-60" : ""
-            }`}
+          <button
+            type="button"
+            disabled={savingBrandingKey === key}
+            onClick={() => {
+              void openMediaPicker({
+                accept: "image/png,image/jpeg,image/webp",
+                multiple: false,
+                title: `Choose ${title}`,
+                subtitle: "PNG, JPG, or WebP image",
+              }).then((files) => {
+                if (files[0]) void updateBrandingImage(key, files[0]);
+              });
+            }}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium transition-colors hover:border-primary/50 hover:text-foreground disabled:pointer-events-none disabled:opacity-60`}
           >
             <ImagePlus className="h-3.5 w-3.5 text-primary" />
             {savingBrandingKey === key
@@ -621,18 +662,7 @@ export default function Settings() {
               : brandingImages[key]
                 ? "Change"
                 : "Upload"}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="sr-only"
-              disabled={savingBrandingKey === key}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                if (file) void updateBrandingImage(key, file);
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
+          </button>
           {brandingImages[key] && (
             <button
               type="button"
@@ -702,6 +732,26 @@ export default function Settings() {
   const toggleCompanionBrandingSync = (enabled: boolean) => {
     const saved = saveCompanionBrandingSync(enabled);
     setCompanionBrandingSync(saved);
+  };
+  const toggleExternalIdentitySync = (enabled: boolean) => {
+    const saved = saveExternalIdentitySync(enabled);
+    setExternalIdentitySync(saved);
+    void applyExternalAppIdentity({
+      characterId: companionCharacter,
+      syncEnabled: saved,
+      applyNativeLauncher: true,
+    }).then((result) => {
+      toast({
+        title: saved
+          ? `App identity synced to ${result.appName}`
+          : "App identity reset to HutaoTik",
+        description: result.nativeUpdated
+          ? "Your Android home screen icon and app name will refresh momentarily."
+          : supportsNativeLauncherIdentity()
+            ? "Launcher icon is already up to date."
+            : "Browser tab title, icon, and Home Screen shortcut manifest updated.",
+      });
+    });
   };
   const selectCompanionBrandingAsset = (
     kind: CompanionBrandingKind,
@@ -947,6 +997,29 @@ export default function Settings() {
               />
             </div>
 
+            <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
+              <label
+                htmlFor="companion-external-identity-switch"
+                className="cursor-pointer space-y-0.5"
+              >
+                <span className="block text-xs font-medium text-foreground">
+                  Match app icon &amp; name outside app
+                </span>
+                <span className="block text-[11px] leading-tight text-muted-foreground">
+                  {companionCharacter === "off"
+                    ? "Uses HutaoTik on home screen & browser tab"
+                    : `Shows ${activeCompanionMeta.name} icon & name on Android home screen & browser tab`}
+                </span>
+              </label>
+              <Switch
+                id="companion-external-identity-switch"
+                data-testid="companion-external-identity-switch"
+                checked={externalIdentitySync}
+                onCheckedChange={toggleExternalIdentitySync}
+                aria-label="Match app icon and name outside app"
+              />
+            </div>
+
             <div
               role="tablist"
               aria-label="Companion categories"
@@ -1163,18 +1236,30 @@ export default function Settings() {
                         {activeCompanionBrandingPack.banners.length}
                       </span>
                     </div>
-                    <label
-                      data-testid="add-companion-banner-button"
-                      className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary ${
-                        savingCompanionAssetKind === "banner" ? "pointer-events-none opacity-60" : ""
-                      }`}
-                    >
-                      {savingCompanionAssetKind === "banner" ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
-                      ) : (
-                        <ImagePlus className="h-3 w-3 text-primary" />
-                      )}
-                      <span>{savingCompanionAssetKind === "banner" ? "Adding…" : "Add Banner"}</span>
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        data-testid="add-companion-banner-button"
+                        disabled={savingCompanionAssetKind === "banner"}
+                        onClick={() => {
+                          void openMediaPicker({
+                            accept: "image/png,image/jpeg,image/webp,image/gif",
+                            multiple: false,
+                            title: `Add ${activeCompanionMeta.name} Banner`,
+                            subtitle: "Recommended 16:9 PNG, JPG, WebP, or GIF",
+                          }).then((files) => {
+                            if (files[0]) void handleAddCustomCompanionAsset("banner", files[0]);
+                          });
+                        }}
+                        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary disabled:pointer-events-none disabled:opacity-60"
+                      >
+                        {savingCompanionAssetKind === "banner" ? (
+                          <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                        ) : (
+                          <ImagePlus className="h-3 w-3 text-primary" />
+                        )}
+                        <span>{savingCompanionAssetKind === "banner" ? "Adding…" : "Add Banner"}</span>
+                      </button>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/gif"
@@ -1188,7 +1273,7 @@ export default function Settings() {
                           event.currentTarget.value = "";
                         }}
                       />
-                    </label>
+                    </div>
                   </div>
                   <div
                     data-testid="companion-banner-picker"
@@ -1264,18 +1349,30 @@ export default function Settings() {
                         {activeCompanionBrandingPack.icons.length}
                       </span>
                     </div>
-                    <label
-                      data-testid="add-companion-icon-button"
-                      className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary ${
-                        savingCompanionAssetKind === "icon" ? "pointer-events-none opacity-60" : ""
-                      }`}
-                    >
-                      {savingCompanionAssetKind === "icon" ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
-                      ) : (
-                        <ImagePlus className="h-3 w-3 text-primary" />
-                      )}
-                      <span>{savingCompanionAssetKind === "icon" ? "Adding…" : "Add Icon"}</span>
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        data-testid="add-companion-icon-button"
+                        disabled={savingCompanionAssetKind === "icon"}
+                        onClick={() => {
+                          void openMediaPicker({
+                            accept: "image/png,image/jpeg,image/webp,image/gif",
+                            multiple: false,
+                            title: `Add ${activeCompanionMeta.name} Icon`,
+                            subtitle: "Recommended 1:1 square PNG, JPG, WebP, or GIF",
+                          }).then((files) => {
+                            if (files[0]) void handleAddCustomCompanionAsset("icon", files[0]);
+                          });
+                        }}
+                        className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary disabled:pointer-events-none disabled:opacity-60"
+                      >
+                        {savingCompanionAssetKind === "icon" ? (
+                          <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                        ) : (
+                          <ImagePlus className="h-3 w-3 text-primary" />
+                        )}
+                        <span>{savingCompanionAssetKind === "icon" ? "Adding…" : "Add Icon"}</span>
+                      </button>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/gif"
@@ -1289,7 +1386,7 @@ export default function Settings() {
                           event.currentTarget.value = "";
                         }}
                       />
-                    </label>
+                    </div>
                   </div>
                   <div
                     data-testid="companion-icon-picker"

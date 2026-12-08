@@ -7,10 +7,14 @@ import android.content.Intent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.ContentValues;
+import android.content.ComponentName;
+import android.content.ContentUris;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.app.DownloadManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -19,6 +23,8 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.provider.MediaStore;
+import android.util.Base64;
+import android.util.Size;
 import android.widget.Toast;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
@@ -46,6 +52,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -84,6 +91,13 @@ public class MainActivity extends BridgeActivity {
     private static final String TAG = "HutaoTik";
     private static final int REQUEST_CODE_PICK_FOLDER = 9999;
     private static final int REQUEST_CODE_NOTIFICATIONS = 9998;
+    private static final int REQUEST_CODE_MEDIA_GALLERY = 9997;
+    private static final String LAUNCHER_IDENTITY_PREF = "active_launcher_character_id";
+    private static final String[] DYNAMIC_LAUNCHER_CHARACTERS = new String[] {
+        "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
+        "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
+        "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika"
+    };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();
     private static final AtomicReference<String> pendingNotificationRoute = new AtomicReference<>();
@@ -2071,6 +2085,351 @@ public class MainActivity extends BridgeActivity {
                 task.markCompleted(filename, null, MediaFolderSaver.inferMimeType(filename));
             } else {
                 task.markFailed(errorMessage);
+            }
+        }
+
+        // ── Dynamic Android Launcher Icon & Name Switcher ───────────────────────────
+
+        @JavascriptInterface
+        public boolean supportsDynamicLauncherIcon() {
+            return !"com.hutaotik.admin".equals(getPackageName());
+        }
+
+        @JavascriptInterface
+        public String getActiveLauncherCharacter() {
+            return getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE)
+                .getString(LAUNCHER_IDENTITY_PREF, "default");
+        }
+
+        @JavascriptInterface
+        public boolean setAppLauncherIdentity(String characterId) {
+            if (!supportsDynamicLauncherIcon()) return false;
+            String normalized = characterId == null ? "default" : characterId.trim().toLowerCase(Locale.US);
+            String targetAlias = ".LauncherDefault";
+            String savedKey = "default";
+            for (String known : DYNAMIC_LAUNCHER_CHARACTERS) {
+                if (known.equals(normalized)) {
+                    targetAlias = ".Launcher_" + known;
+                    savedKey = known;
+                    break;
+                }
+            }
+
+            try {
+                PackageManager pm = getPackageManager();
+                String pkg = getPackageName();
+                ComponentName targetComponent = new ComponentName(pkg, pkg + targetAlias);
+                pm.setComponentEnabledSetting(
+                    targetComponent,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                );
+
+                if (!".LauncherDefault".equals(targetAlias)) {
+                    pm.setComponentEnabledSetting(
+                        new ComponentName(pkg, pkg + ".LauncherDefault"),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    );
+                }
+                for (String known : DYNAMIC_LAUNCHER_CHARACTERS) {
+                    String alias = ".Launcher_" + known;
+                    if (!alias.equals(targetAlias)) {
+                        pm.setComponentEnabledSetting(
+                            new ComponentName(pkg, pkg + alias),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        );
+                    }
+                }
+
+                getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE)
+                    .edit()
+                    .putString(LAUNCHER_IDENTITY_PREF, savedKey)
+                    .apply();
+                return true;
+            } catch (Throwable e) {
+                Log.e(TAG, "Could not switch launcher alias to " + targetAlias, e);
+                return false;
+            }
+        }
+
+        // ── Native Android MediaStore Gallery Bridge (Custom HutaoTik Media Picker) ─
+
+        private boolean checkMediaReadPermissions() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                return ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+                    || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            }
+            return ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public boolean hasMediaGalleryAccess() {
+            return checkMediaReadPermissions();
+        }
+
+        @JavascriptInterface
+        public boolean requestMediaGalleryAccess() {
+            if (checkMediaReadPermissions()) return true;
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[] {
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            Manifest.permission.READ_MEDIA_AUDIO
+                        },
+                        REQUEST_CODE_MEDIA_GALLERY
+                    );
+                } else {
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[] { Manifest.permission.READ_EXTERNAL_STORAGE },
+                        REQUEST_CODE_MEDIA_GALLERY
+                    );
+                }
+            });
+            return false;
+        }
+
+        @JavascriptInterface
+        public String listDeviceMedia(String kind, String album, int limit, int offset) {
+            JSONObject root = new JSONObject();
+            try {
+                boolean granted = checkMediaReadPermissions();
+                root.put("permissionGranted", granted);
+                JSONArray items = new JSONArray();
+                java.util.LinkedHashSet<String> albums = new java.util.LinkedHashSet<>();
+
+                if (granted) {
+                    int safeLimit = Math.max(10, Math.min(limit <= 0 ? 90 : limit, 200));
+                    int safeOffset = Math.max(0, offset);
+                    String wantedKind = kind == null ? "all" : kind.trim().toLowerCase(Locale.US);
+                    String wantedAlbum = album == null ? "" : album.trim();
+
+                    List<JSONObject> combined = new ArrayList<>();
+                    if ("all".equals(wantedKind) || "image".equals(wantedKind)) {
+                        queryMediaCollection(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            "image",
+                            wantedAlbum,
+                            safeLimit + safeOffset,
+                            combined,
+                            albums
+                        );
+                    }
+                    if ("all".equals(wantedKind) || "video".equals(wantedKind)) {
+                        queryMediaCollection(
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                            "video",
+                            wantedAlbum,
+                            safeLimit + safeOffset,
+                            combined,
+                            albums
+                        );
+                    }
+                    if ("all".equals(wantedKind) || "audio".equals(wantedKind)) {
+                        queryMediaCollection(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            "audio",
+                            wantedAlbum,
+                            safeLimit + safeOffset,
+                            combined,
+                            albums
+                        );
+                    }
+
+                    combined.sort((a, b) -> Long.compare(b.optLong("modifiedAt", 0L), a.optLong("modifiedAt", 0L)));
+                    int end = Math.min(combined.size(), safeOffset + safeLimit);
+                    for (int i = safeOffset; i < end; i++) {
+                        items.put(combined.get(i));
+                    }
+                }
+
+                JSONArray albumArr = new JSONArray();
+                for (String alb : albums) {
+                    albumArr.put(alb);
+                }
+                root.put("items", items);
+                root.put("albums", albumArr);
+            } catch (Throwable e) {
+                Log.e(TAG, "Failed to list device media", e);
+            }
+            return root.toString();
+        }
+
+        private void queryMediaCollection(
+            Uri collectionUri,
+            String kind,
+            String wantedAlbum,
+            int maxRows,
+            List<JSONObject> out,
+            java.util.Set<String> albums
+        ) {
+            boolean isAudio = "audio".equals(kind);
+            boolean isVideo = "video".equals(kind);
+            List<String> proj = new ArrayList<>();
+            proj.add(MediaStore.MediaColumns._ID);
+            proj.add(MediaStore.MediaColumns.DISPLAY_NAME);
+            proj.add(MediaStore.MediaColumns.MIME_TYPE);
+            proj.add(MediaStore.MediaColumns.SIZE);
+            proj.add(MediaStore.MediaColumns.DATE_MODIFIED);
+            proj.add(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME);
+            if (isVideo || isAudio) {
+                proj.add(MediaStore.MediaColumns.DURATION);
+            }
+            if (!isAudio) {
+                proj.add(MediaStore.MediaColumns.WIDTH);
+                proj.add(MediaStore.MediaColumns.HEIGHT);
+            }
+
+            try (Cursor cursor = getContentResolver().query(
+                collectionUri,
+                proj.toArray(new String[0]),
+                null,
+                null,
+                MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
+            )) {
+                if (cursor == null) return;
+                int idCol = cursor.getColumnIndex(MediaStore.MediaColumns._ID);
+                int nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                int mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE);
+                int sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                int modCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                int bucketCol = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME);
+                int durCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION);
+                int wCol = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH);
+                int hCol = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT);
+
+                int added = 0;
+                while (cursor.moveToNext() && added < maxRows) {
+                    if (idCol < 0) continue;
+                    long id = cursor.getLong(idCol);
+                    String bucket = (bucketCol >= 0 && cursor.getString(bucketCol) != null)
+                        ? cursor.getString(bucketCol)
+                        : "Gallery";
+                    albums.add(bucket);
+                    if (!wantedAlbum.isEmpty() && !wantedAlbum.equals(bucket)) {
+                        continue;
+                    }
+                    long size = sizeCol >= 0 ? cursor.getLong(sizeCol) : 0L;
+                    if (size <= 0L) continue;
+
+                    Uri itemUri = ContentUris.withAppendedId(collectionUri, id);
+                    JSONObject obj = new JSONObject();
+                    obj.put("uri", itemUri.toString());
+                    obj.put("name", nameCol >= 0 && cursor.getString(nameCol) != null ? cursor.getString(nameCol) : ("media-" + id));
+                    obj.put("mimeType", mimeCol >= 0 && cursor.getString(mimeCol) != null ? cursor.getString(mimeCol) : (kind + "/*"));
+                    obj.put("kind", kind);
+                    obj.put("size", size);
+                    obj.put("modifiedAt", (modCol >= 0 ? cursor.getLong(modCol) : 0L) * 1000L);
+                    obj.put("album", bucket);
+                    if (durCol >= 0) obj.put("durationMs", cursor.getLong(durCol));
+                    if (wCol >= 0) obj.put("width", cursor.getInt(wCol));
+                    if (hCol >= 0) obj.put("height", cursor.getInt(hCol));
+                    out.add(obj);
+                    added++;
+                }
+            } catch (Throwable e) {
+                Log.w(TAG, "MediaStore query failed for " + kind, e);
+            }
+        }
+
+        @JavascriptInterface
+        public String getDeviceMediaThumbnail(String uriString, int sizePx) {
+            if (uriString == null || !uriString.startsWith("content://media/")) return "";
+            int dim = Math.max(96, Math.min(sizePx <= 0 ? 220 : sizePx, 360));
+            Bitmap bmp = null;
+            try {
+                Uri uri = Uri.parse(uriString);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    bmp = getContentResolver().loadThumbnail(uri, new Size(dim, dim), null);
+                } else {
+                    try (InputStream is = getContentResolver().openInputStream(uri)) {
+                        if (is != null) {
+                            BitmapFactory.Options opts = new BitmapFactory.Options();
+                            opts.inSampleSize = 4;
+                            bmp = BitmapFactory.decodeStream(is, null, opts);
+                        }
+                    }
+                }
+                if (bmp == null) return "";
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, 76, baos);
+                return "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+            } catch (Throwable e) {
+                return "";
+            } finally {
+                if (bmp != null && !bmp.isRecycled()) {
+                    bmp.recycle();
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public String readDeviceMediaFile(String uriString) {
+            JSONObject res = new JSONObject();
+            try {
+                if (uriString == null || !uriString.startsWith("content://media/")) {
+                    res.put("ok", false);
+                    res.put("error", "Invalid media URI.");
+                    return res.toString();
+                }
+                Uri uri = Uri.parse(uriString);
+                String mimeType = getContentResolver().getType(uri);
+                String displayName = "media";
+                try (Cursor c = getContentResolver().query(
+                    uri,
+                    new String[] { MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (c != null && c.moveToFirst()) {
+                        int nCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                        int sCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                        if (nCol >= 0 && c.getString(nCol) != null) displayName = c.getString(nCol);
+                        if (sCol >= 0 && c.getLong(sCol) > 48L * 1024L * 1024L) {
+                            res.put("ok", false);
+                            res.put("error", "File is larger than 48 MB. Use Device Files for very large media.");
+                            return res.toString();
+                        }
+                    }
+                }
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) {
+                        res.put("ok", false);
+                        res.put("error", "Could not open media file.");
+                        return res.toString();
+                    }
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int read;
+                    long total = 0;
+                    while ((read = is.read(buf)) != -1) {
+                        total += read;
+                        if (total > 48L * 1024L * 1024L) {
+                            res.put("ok", false);
+                            res.put("error", "File is larger than 48 MB. Use Device Files for very large media.");
+                            return res.toString();
+                        }
+                        baos.write(buf, 0, read);
+                    }
+                    res.put("ok", true);
+                    res.put("name", displayName);
+                    res.put("mimeType", mimeType != null ? mimeType : "application/octet-stream");
+                    res.put("base64", Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP));
+                    return res.toString();
+                }
+            } catch (Throwable e) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", e.getMessage() != null ? e.getMessage() : "Could not read media.");
+                } catch (JSONException ignored) {}
+                return res.toString();
             }
         }
     }

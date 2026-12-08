@@ -5,28 +5,16 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { loadScreenTransition, onScreenTransitionChanged } from "@/lib/screen-transitions";
 import {
-  applyBounceAnimation,
   loadBounceAnimationEnabled,
   onBounceAnimationChanged,
 } from "@/lib/bounce-animation";
-import { applyScrollReveal, loadScrollRevealEnabled } from "@/lib/scroll-reveal";
-import {
-  loadDropdownAnimation,
-  loadDropdownSpeed,
-  saveDropdownAnimation,
-  saveDropdownSpeed,
-} from "@/lib/dropdown-animations";
-import { applyThemeCustomization, loadThemeCustomization } from "@/lib/theme-customization";
-import { applyDisplayScale, applyTopBarOffset, loadDisplayScale, loadTopBarOffset } from "@/lib/display-scale";
-import { applyFontStyle, loadFontStyle } from "@/lib/font-style";
-import { loadUiStyle, saveUiStyle } from "@/lib/ui-style";
-import { applyVisualEffects, loadVisualEffects } from "@/lib/visual-effects";
 import { Layout } from "@/components/layout";
 import { NotificationGate } from "@/components/notification-gate";
 import { SplashIntro } from "@/components/splash-intro";
 import Home from "@/pages/home";
 import { setExtraHeaders } from "@workspace/api-client-react";
 import { AppUpdateChecker } from "@/components/app-update-checker";
+import { HutaoMediaPickerProvider } from "@/components/hutaotik-media-picker";
 
 const History = lazy(() => import("@/pages/history"));
 const Updates = lazy(() => import("@/pages/updates"));
@@ -277,22 +265,6 @@ function App() {
   );
 
   useEffect(() => {
-    try {
-      const customization = loadThemeCustomization();
-      if (customization) applyThemeCustomization(customization);
-      saveUiStyle(loadUiStyle());
-      applyDisplayScale(loadDisplayScale());
-      applyTopBarOffset(loadTopBarOffset());
-      applyFontStyle(loadFontStyle());
-      applyBounceAnimation(loadBounceAnimationEnabled());
-      applyScrollReveal(loadScrollRevealEnabled());
-      applyVisualEffects(loadVisualEffects());
-      saveDropdownAnimation(loadDropdownAnimation());
-      saveDropdownSpeed(loadDropdownSpeed());
-    } catch (error) {
-      console.error("Could not restore saved visual preferences.", error);
-    }
-
     const handleHashChange = () => {
       setPublishPreview(window.location.hash.replace("#", "").split("?")[0] === "/publish-preview");
     };
@@ -307,25 +279,27 @@ function App() {
       <ThemeProvider attribute="class" forcedTheme="dark" defaultTheme="dark" storageKey="hutaotik-theme">
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
-            {publishPreview ? (
-              <Suspense fallback={<RouteFallback />}>
-                <PublishPreview />
-              </Suspense>
-            ) : adminApp ? (
-              <Suspense fallback={<RouteFallback />}>
-                <AdminPublisher />
-              </Suspense>
-            ) : (
-              <>
-                <SplashIntro />
-                <NotificationGate>
-                  <Layout>
-                    <Router />
-                  </Layout>
-                  <AppUpdateChecker />
-                </NotificationGate>
-              </>
-            )}
+            <HutaoMediaPickerProvider>
+              {publishPreview ? (
+                <Suspense fallback={<RouteFallback />}>
+                  <PublishPreview />
+                </Suspense>
+              ) : adminApp ? (
+                <Suspense fallback={<RouteFallback />}>
+                  <AdminPublisher />
+                </Suspense>
+              ) : (
+                <>
+                  <SplashIntro />
+                  <NotificationGate>
+                    <Layout>
+                      <Router />
+                    </Layout>
+                    <AppUpdateChecker />
+                  </NotificationGate>
+                </>
+              )}
+            </HutaoMediaPickerProvider>
             <Toaster />
           </TooltipProvider>
         </QueryClientProvider>

@@ -26,7 +26,7 @@ export function createAdminToken(): string {
   return `${payload}.${signature}`;
 }
 
-function isValidAdminToken(token: string): boolean {
+export function isValidAdminToken(token: string): boolean {
   const secret = process.env.ADMIN_SESSION_SECRET;
   const [payload, signature, extra] = token.split(".");
   if (!payload || !signature || extra !== undefined || !secret) return false;

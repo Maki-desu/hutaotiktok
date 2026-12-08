@@ -10,6 +10,7 @@ export interface LocalHistoryRecord {
   platform:
     | "tiktok"
     | "youtube"
+    | "spotify"
     | "facebook"
     | "twitter"
     | "pinterest"
@@ -106,4 +107,61 @@ export function clearLocalHistory(): void {
   } catch {
     /* ignore */
   }
+}
+
+export type HistorySortMode = "newest" | "oldest" | "platform";
+
+export function filterAndSortHistoryRecords(
+  records: LocalHistoryRecord[],
+  options: {
+    platform?: "all" | LocalHistoryRecord["platform"];
+    query?: string;
+    sort?: HistorySortMode;
+  } = {},
+): LocalHistoryRecord[] {
+  const platform = options.platform ?? "all";
+  const normalizedQuery = (options.query ?? "").trim().toLowerCase();
+  const sort = options.sort ?? "newest";
+
+  const filtered = records.filter((record) => {
+    if (platform !== "all" && record.platform !== platform) return false;
+    if (!normalizedQuery) return true;
+    const haystack = [
+      record.title,
+      record.author,
+      record.authorUsername,
+      record.quality,
+      record.platform,
+      record.sourceUrl,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
+
+  const sorted = [...filtered];
+  if (sort === "oldest") {
+    sorted.sort((a, b) => {
+      const ta = Date.parse(a.downloadedAt) || 0;
+      const tb = Date.parse(b.downloadedAt) || 0;
+      return ta - tb;
+    });
+  } else if (sort === "platform") {
+    sorted.sort((a, b) => {
+      const cmp = a.platform.localeCompare(b.platform);
+      if (cmp !== 0) return cmp;
+      const ta = Date.parse(a.downloadedAt) || 0;
+      const tb = Date.parse(b.downloadedAt) || 0;
+      return tb - ta;
+    });
+  } else {
+    sorted.sort((a, b) => {
+      const ta = Date.parse(a.downloadedAt) || 0;
+      const tb = Date.parse(b.downloadedAt) || 0;
+      return tb - ta;
+    });
+  }
+
+  return sorted;
 }

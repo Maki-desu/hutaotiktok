@@ -3,8 +3,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import multer from "multer";
-import { and, desc, eq, lte, sql } from "drizzle-orm";
-import { db, suggestionsTable, suggestionVotesTable, type Suggestion } from "@workspace/db";
+import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import {
+  db,
+  suggestionCommentsTable,
+  suggestionsTable,
+  suggestionVotesTable,
+  type Suggestion,
+  type SuggestionComment,
+} from "@workspace/db";
 import { requireAdmin } from "../middlewares/admin";
 import { logger } from "../lib/logger";
 import {
@@ -45,10 +52,25 @@ export async function ensureSuggestionsSchema(): Promise<void> {
           ALTER TABLE suggestions
             ADD COLUMN IF NOT EXISTS image_urls text
         `);
+        await db.execute(sql`
+          CREATE TABLE IF NOT EXISTS suggestion_comments (
+            id serial PRIMARY KEY,
+            suggestion_id integer NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
+            author_name text NOT NULL DEFAULT 'Anonymous',
+            content text NOT NULL,
+            is_admin boolean NOT NULL DEFAULT false,
+            reply_to text,
+            created_at timestamp NOT NULL DEFAULT now()
+          )
+        `);
+        await db.execute(sql`
+          CREATE INDEX IF NOT EXISTS suggestion_comments_suggestion_created_idx
+            ON suggestion_comments (suggestion_id, created_at)
+        `);
       }
       suggestionsSchemaEnsured = true;
     } catch (err) {
-      logger.warn({ err }, "Could not auto-ensure suggestions.image_urls column.");
+      logger.warn({ err }, "Could not auto-ensure suggestions schema tables and columns.");
     } finally {
       suggestionsSchemaPromise = null;
     }
@@ -134,23 +156,50 @@ const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const RATE_LIMIT_MAX = 6;
 const recentSubmissionsByIp = new Map<string, number[]>();
 
-function isRateLimited(ip: string, nowMs = Date.now()): boolean {
-  const history = recentSubmissionsByIp.get(ip) ?? [];
+// Comment rate limiter (max 15 comments per 5 minutes per IP)
+const COMMENT_RATE_LIMIT_MAX = 15;
+const recentCommentsByIp = new Map<string, number[]>();
+
+function checkIpRateLimit(
+  bucket: Map<string, number[]>,
+  ip: string,
+  maxRequests: number,
+  nowMs = Date.now(),
+): boolean {
+  const history = bucket.get(ip) ?? [];
   const fresh = history.filter((ts) => nowMs - ts < RATE_LIMIT_WINDOW_MS);
-  if (fresh.length >= RATE_LIMIT_MAX) {
-    recentSubmissionsByIp.set(ip, fresh);
+  if (fresh.length >= maxRequests) {
+    bucket.set(ip, fresh);
     return true;
   }
   fresh.push(nowMs);
-  recentSubmissionsByIp.set(ip, fresh);
-  if (recentSubmissionsByIp.size > 500) {
-    for (const [key, timestamps] of recentSubmissionsByIp.entries()) {
+  bucket.set(ip, fresh);
+  if (bucket.size > 500) {
+    for (const [key, timestamps] of bucket.entries()) {
       if (timestamps.every((ts) => nowMs - ts >= RATE_LIMIT_WINDOW_MS)) {
-        recentSubmissionsByIp.delete(key);
+        bucket.delete(key);
       }
     }
   }
   return false;
+}
+
+function isRateLimited(ip: string, nowMs = Date.now()): boolean {
+  return checkIpRateLimit(recentSubmissionsByIp, ip, RATE_LIMIT_MAX, nowMs);
+}
+
+function isCommentRateLimited(ip: string, nowMs = Date.now()): boolean {
+  return checkIpRateLimit(recentCommentsByIp, ip, COMMENT_RATE_LIMIT_MAX, nowMs);
+}
+
+function extractClientIp(req: { headers: Record<string, string | string[] | undefined>; socket: { remoteAddress?: string } }): string {
+  return (
+    (typeof req.headers["x-forwarded-for"] === "string"
+      ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+      : undefined) ||
+    req.socket.remoteAddress ||
+    "unknown"
+  );
 }
 
 function isValidVoterId(value: unknown): value is string {
@@ -185,7 +234,62 @@ export async function archiveStaleSuggestions(now = new Date()): Promise<number>
   }
 }
 
-function serializeSuggestion(row: Suggestion, votedIds?: Set<number>) {
+interface SerializedSuggestionComment {
+  id: number;
+  suggestionId: number;
+  authorName: string;
+  content: string;
+  isAdmin: boolean;
+  replyTo: "admin" | null;
+  createdAt: string;
+}
+
+function serializeComment(row: SuggestionComment): SerializedSuggestionComment {
+  return {
+    id: row.id,
+    suggestionId: row.suggestionId,
+    authorName: row.authorName || (row.isAdmin ? "Admin" : "Anonymous"),
+    content: row.content,
+    isAdmin: Boolean(row.isAdmin),
+    replyTo: row.replyTo === "admin" ? "admin" : null,
+    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : new Date(row.createdAt).toISOString(),
+  };
+}
+
+async function loadCommentsBySuggestionId(
+  suggestionIds: number[],
+): Promise<Map<number, SerializedSuggestionComment[]>> {
+  const map = new Map<number, SerializedSuggestionComment[]>();
+  if (suggestionIds.length === 0) return map;
+
+  try {
+    const rows = await db
+      .select()
+      .from(suggestionCommentsTable)
+      .where(inArray(suggestionCommentsTable.suggestionId, suggestionIds))
+      .orderBy(asc(suggestionCommentsTable.createdAt), asc(suggestionCommentsTable.id));
+
+    for (const row of rows) {
+      const serialized = serializeComment(row);
+      const list = map.get(row.suggestionId);
+      if (list) {
+        list.push(serialized);
+      } else {
+        map.set(row.suggestionId, [serialized]);
+      }
+    }
+  } catch (err) {
+    logger.warn({ err }, "Could not load suggestion comments.");
+  }
+
+  return map;
+}
+
+function serializeSuggestion(
+  row: Suggestion,
+  votedIds?: Set<number>,
+  commentsBySuggestion?: Map<number, SerializedSuggestionComment[]>,
+) {
   const status: SuggestionStatus = ALLOWED_STATUSES.has(row.status as SuggestionStatus)
     ? (row.status as SuggestionStatus)
     : "reviewing";
@@ -193,6 +297,7 @@ function serializeSuggestion(row: Suggestion, votedIds?: Set<number>) {
     status === "reviewing"
       ? new Date(row.createdAt.getTime() + SUGGESTION_AUTO_ARCHIVE_MS).toISOString()
       : null;
+  const comments = commentsBySuggestion?.get(row.id) ?? [];
 
   return {
     id: row.id,
@@ -206,6 +311,8 @@ function serializeSuggestion(row: Suggestion, votedIds?: Set<number>) {
     reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : null,
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
     autoArchiveAt,
+    comments,
+    commentCount: comments.length,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -261,9 +368,10 @@ router.get("/suggestions", async (req, res): Promise<void> => {
   ]);
 
   const votedIds = new Set(voterRows.map((v) => v.suggestionId));
+  const commentsBySuggestion = await loadCommentsBySuggestionId(rows.map((row) => row.id));
 
   res.json({
-    suggestions: rows.map((row) => serializeSuggestion(row, votedIds)),
+    suggestions: rows.map((row) => serializeSuggestion(row, votedIds, commentsBySuggestion)),
     counts: buildCounts(rows),
     autoArchiveDays: SUGGESTION_AUTO_ARCHIVE_DAYS,
   });
@@ -447,6 +555,98 @@ router.post("/suggestions/:id/upvote", async (req, res): Promise<void> => {
   });
 });
 
+router.post("/suggestions/:id/comments", async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
+
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ error: "Invalid suggestion ID." });
+    return;
+  }
+
+  const clientIp = extractClientIp(req);
+  if (isCommentRateLimited(clientIp)) {
+    res.status(429).json({
+      error: "You are commenting too quickly. Please wait a few minutes and try again.",
+    });
+    return;
+  }
+
+  const rawContent = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  const rawAuthor = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "";
+  const rawReplyTo = req.body?.replyTo;
+
+  if (rawContent.length < 2 || rawContent.length > 600) {
+    res.status(400).json({
+      error: "Comment must be between 2 and 600 characters.",
+    });
+    return;
+  }
+
+  if (rawAuthor.length > 40) {
+    res.status(400).json({
+      error: "Name must be 40 characters or fewer.",
+    });
+    return;
+  }
+
+  if (rawReplyTo !== undefined && rawReplyTo !== null && rawReplyTo !== "admin") {
+    res.status(400).json({ error: "Invalid reply target." });
+    return;
+  }
+
+  const [existingSuggestion] = await db
+    .select({ id: suggestionsTable.id, adminNote: suggestionsTable.adminNote })
+    .from(suggestionsTable)
+    .where(eq(suggestionsTable.id, id))
+    .limit(1);
+
+  if (!existingSuggestion) {
+    res.status(404).json({ error: "Suggestion not found." });
+    return;
+  }
+
+  const replyTo: "admin" | null = rawReplyTo === "admin" ? "admin" : null;
+  if (replyTo === "admin" && !existingSuggestion.adminNote?.trim()) {
+    const existingAdminComment = await db
+      .select({ id: suggestionCommentsTable.id })
+      .from(suggestionCommentsTable)
+      .where(
+        and(
+          eq(suggestionCommentsTable.suggestionId, id),
+          eq(suggestionCommentsTable.isAdmin, true),
+        ),
+      )
+      .limit(1);
+    if (existingAdminComment.length === 0) {
+      res.status(400).json({ error: "There is no admin reply on this item to reply to yet." });
+      return;
+    }
+  }
+
+  const [created] = await db
+    .insert(suggestionCommentsTable)
+    .values({
+      suggestionId: id,
+      authorName: rawAuthor || "Anonymous",
+      content: rawContent,
+      isAdmin: false,
+      replyTo,
+      createdAt: new Date(),
+    })
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(suggestionCommentsTable)
+    .where(eq(suggestionCommentsTable.suggestionId, id));
+
+  res.status(201).json({
+    comment: serializeComment(created),
+    commentCount: Math.max(1, countRow?.count ?? 1),
+  });
+});
+
 /* ── Admin Suggestion Box Endpoints (Hutaotik-Admin.apk) ───── */
 
 router.get("/admin/suggestions", requireAdmin, async (req, res): Promise<void> => {
@@ -464,8 +664,10 @@ router.get("/admin/suggestions", requireAdmin, async (req, res): Promise<void> =
     )
     .limit(200);
 
+  const commentsBySuggestion = await loadCommentsBySuggestionId(rows.map((row) => row.id));
+
   res.json({
-    suggestions: rows.map((row) => serializeSuggestion(row)),
+    suggestions: rows.map((row) => serializeSuggestion(row, undefined, commentsBySuggestion)),
     counts: buildCounts(rows),
     autoArchiveDays: SUGGESTION_AUTO_ARCHIVE_DAYS,
   });
@@ -528,10 +730,97 @@ router.patch("/admin/suggestions/:id", requireAdmin, async (req, res): Promise<v
     return;
   }
 
-  res.json({ suggestion: serializeSuggestion(updated) });
+  const commentsBySuggestion = await loadCommentsBySuggestionId([updated.id]);
+  res.json({ suggestion: serializeSuggestion(updated, undefined, commentsBySuggestion) });
+});
+
+router.post("/admin/suggestions/:id/comments", requireAdmin, async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
+
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ error: "Invalid suggestion ID." });
+    return;
+  }
+
+  const rawContent = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  const rawAuthor = typeof req.body?.authorName === "string" ? req.body.authorName.trim() : "";
+
+  if (rawContent.length < 2 || rawContent.length > 600) {
+    res.status(400).json({ error: "Admin reply must be between 2 and 600 characters." });
+    return;
+  }
+
+  if (rawAuthor.length > 40) {
+    res.status(400).json({ error: "Author name must be 40 characters or fewer." });
+    return;
+  }
+
+  const [existingSuggestion] = await db
+    .select({ id: suggestionsTable.id })
+    .from(suggestionsTable)
+    .where(eq(suggestionsTable.id, id))
+    .limit(1);
+
+  if (!existingSuggestion) {
+    res.status(404).json({ error: "Suggestion not found." });
+    return;
+  }
+
+  const [created] = await db
+    .insert(suggestionCommentsTable)
+    .values({
+      suggestionId: id,
+      authorName: rawAuthor || "Admin",
+      content: rawContent,
+      isAdmin: true,
+      replyTo: null,
+      createdAt: new Date(),
+    })
+    .returning();
+
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(suggestionCommentsTable)
+    .where(eq(suggestionCommentsTable.suggestionId, id));
+
+  res.status(201).json({
+    comment: serializeComment(created),
+    commentCount: Math.max(1, countRow?.count ?? 1),
+  });
+});
+
+router.delete("/admin/suggestions/:id/comments/:commentId", requireAdmin, async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
+
+  const id = Number(req.params.id);
+  const commentId = Number(req.params.commentId);
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(commentId) || commentId < 1) {
+    res.status(400).json({ error: "Invalid suggestion or comment ID." });
+    return;
+  }
+
+  const [deleted] = await db
+    .delete(suggestionCommentsTable)
+    .where(
+      and(
+        eq(suggestionCommentsTable.id, commentId),
+        eq(suggestionCommentsTable.suggestionId, id),
+      ),
+    )
+    .returning({ id: suggestionCommentsTable.id });
+
+  if (!deleted) {
+    res.status(404).json({ error: "Comment not found." });
+    return;
+  }
+
+  res.json({ success: true, id: deleted.id, suggestionId: id });
 });
 
 router.delete("/admin/suggestions/:id", requireAdmin, async (req, res): Promise<void> => {
+  await ensureSuggestionsSchema();
+
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) {
     res.status(400).json({ error: "Invalid suggestion ID." });
@@ -547,6 +836,11 @@ router.delete("/admin/suggestions/:id", requireAdmin, async (req, res): Promise<
     res.status(404).json({ error: "Suggestion not found." });
     return;
   }
+
+  // Also explicitly clean up child comments for in-memory mock DB consistency (Postgres cascades via FK).
+  await db
+    .delete(suggestionCommentsTable)
+    .where(eq(suggestionCommentsTable.suggestionId, id));
 
   const storedUrls = parseStoredImageUrls(deleted.imageUrls);
   const pathsToRemove = storedUrls

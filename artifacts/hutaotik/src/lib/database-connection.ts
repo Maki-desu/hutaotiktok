@@ -62,9 +62,21 @@ function buildAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+export function normalizeDatabaseLinkInput(rawInput: string): string {
+  let cleaned = rawInput.trim().replace(/^["'`]+|["'`]+$/g, "").trim();
+  if (/^DATABASE_URL\s*=\s*/i.test(cleaned)) {
+    cleaned = cleaned
+      .replace(/^DATABASE_URL\s*=\s*/i, "")
+      .trim()
+      .replace(/^["'`]+|["'`]+$/g, "")
+      .trim();
+  }
+  return cleaned;
+}
+
 export function maskDatabaseLinkPreview(rawUrl: string): string {
   try {
-    const parsed = new URL(rawUrl.trim());
+    const parsed = new URL(normalizeDatabaseLinkInput(rawUrl));
     const userPart = parsed.username ? `${decodeURIComponent(parsed.username)}:****@` : "";
     const portPart = parsed.port ? `:${parsed.port}` : "";
     const dbPath = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
@@ -75,7 +87,7 @@ export function maskDatabaseLinkPreview(rawUrl: string): string {
 }
 
 export function validateDatabaseLinkInput(rawInput: string): string | null {
-  const trimmed = rawInput.trim();
+  const trimmed = normalizeDatabaseLinkInput(rawInput);
   if (!trimmed) {
     return "Paste a PostgreSQL database link first.";
   }
@@ -152,6 +164,7 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
 
 export async function fetchDatabaseStatus(): Promise<DatabaseStatusResponse> {
   const res = await safeFetch(apiUrl("/api/database/status"), {
+    cache: "no-store",
     headers: memoryDbAdminToken
       ? { Authorization: `Bearer ${memoryDbAdminToken}` }
       : undefined,
@@ -186,10 +199,11 @@ export async function unlockDatabaseAdmin(
 }
 
 export async function testDatabaseLink(url: string): Promise<TestDatabaseResponse> {
+  const normalized = normalizeDatabaseLinkInput(url);
   const res = await safeFetch(apiUrl("/api/database/test"), {
     method: "POST",
     headers: buildAuthHeaders(),
-    body: JSON.stringify({ url: url.trim() }),
+    body: JSON.stringify({ url: normalized }),
   });
   return parseJsonResponse<TestDatabaseResponse>(res);
 }
@@ -197,10 +211,11 @@ export async function testDatabaseLink(url: string): Promise<TestDatabaseRespons
 export async function connectDatabaseLink(
   url: string,
 ): Promise<DatabaseStatusResponse> {
+  const normalized = normalizeDatabaseLinkInput(url);
   const res = await safeFetch(apiUrl("/api/database/connect"), {
     method: "POST",
     headers: buildAuthHeaders(),
-    body: JSON.stringify({ url: url.trim(), confirmDataLoss: true }),
+    body: JSON.stringify({ url: normalized, confirmDataLoss: true }),
   });
   const data = await parseJsonResponse<{ status: DatabaseStatusResponse }>(res);
   return data.status;

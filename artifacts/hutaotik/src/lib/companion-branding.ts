@@ -139,6 +139,9 @@ export const COMPANION_BRANDING_PACKS: Readonly<
   eula: createPack("eula", 9, 10),
   yoimiya: createPack("yoimiya", 9, 9),
   shorekeeper: createPack("shorekeeper", 10, 10),
+  phoebe: createPack("phoebe", 10, 8),
+  si: createPack("si", 9, 9),
+  sigrika: createPack("sigrika", 8, 13),
 };
 
 export function isActiveCompanionCharacterId(

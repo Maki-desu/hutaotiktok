@@ -1,3 +1,4 @@
+import "./load-env";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,8 +13,8 @@ import { ensureAppUpdatesSchema } from "./artifacts/api-server/src/routes/app-up
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, "artifacts/hutaotik");
 const distPublicDir = path.resolve(frontendDir, "dist/public");
-const port = 3000;
 const isProduction = process.env.NODE_ENV === "production";
+const port = isProduction ? Number(process.env.PORT ?? 3000) || 3000 : 3000;
 
 async function startServer() {
   if (!isProduction) {

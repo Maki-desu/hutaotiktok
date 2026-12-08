@@ -31,8 +31,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DownloadProgressCard } from "@/components/download-progress-card";
+import { CustomImagePreview, CustomVideoPreview } from "@/components/custom-media-preview";
 import type { DownloadProgressState } from "@/lib/download-progress";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 import { inspectMediaFile, type DetectedMediaInfo } from "@/lib/tao-converter";
 import {
   releaseConvertedMediaOutput,
@@ -180,10 +182,9 @@ export function TaoCropperSection({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const { openMediaPicker } = useHutaoMediaPicker();
 
+  const loadSelectedFile = async (file: File) => {
     if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
     clearCroppedResult();
 
@@ -212,6 +213,23 @@ export function TaoCropperSection({
     } finally {
       setInspecting(false);
     }
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    await loadSelectedFile(file);
+  };
+
+  const handleOpenPicker = async () => {
+    const files = await openMediaPicker({
+      accept:
+        "video/*,image/*,.mp4,.mov,.webm,.mkv,.avi,.3gp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,.svg",
+      multiple: false,
+      title: "Select Video or Image to Crop",
+      subtitle: "MP4, MOV, WebM, PNG, JPG, GIF, or WebP",
+    });
+    if (files[0]) await loadSelectedFile(files[0]);
   };
 
   const applyAspectPreset = (nextId: CropAspectId) => {
@@ -422,7 +440,7 @@ export function TaoCropperSection({
           <button
             type="button"
             data-testid="tao-cropper-pick-btn"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => void handleOpenPicker()}
             className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
           >
             <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
@@ -491,7 +509,7 @@ export function TaoCropperSection({
                 variant="outline"
                 size="sm"
                 disabled={isCropping || isSaving}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => void handleOpenPicker()}
                 className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
               >
                 Change
@@ -775,19 +793,23 @@ export function TaoCropperSection({
                 </Badge>
               </div>
 
-              <div className="rounded-lg overflow-hidden border border-border/60 bg-black/45 flex items-center justify-center max-h-44">
+              <div>
                 {croppedOutput.mimeType.startsWith("video/") ? (
-                  <video
+                  <CustomVideoPreview
                     src={croppedOutput.previewUrl}
-                    controls
-                    playsInline
-                    className="max-h-44 w-full object-contain"
+                    title={`Cropped Video (.${croppedOutput.extension})`}
+                    subtitle={`${pixelCrop.width}×${pixelCrop.height} · ${formatBytes(croppedOutput.size)}`}
+                    compact
+                    maxHeightClassName="max-h-44"
+                    className="rounded-xl"
                   />
                 ) : (
-                  <img
+                  <CustomImagePreview
                     src={croppedOutput.previewUrl}
                     alt="Cropped output preview"
-                    className="max-h-44 w-auto object-contain"
+                    title={`Cropped Image (.${croppedOutput.extension})`}
+                    subtitle={`${pixelCrop.width}×${pixelCrop.height} · ${formatBytes(croppedOutput.size)}`}
+                    maxHeightClassName="max-h-44"
                   />
                 )}
               </div>

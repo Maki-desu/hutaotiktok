@@ -375,6 +375,175 @@ export async function saveBlobToDevice(
   emitSaveProgress(1);
 }
 
+export function sanitizeFolderSegment(raw: string, fallback = "Playlist"): string {
+  const cleaned = raw
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+    .replace(/\.\.+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 72);
+  if (!cleaned || cleaned === "." || cleaned === "..") return fallback;
+  return cleaned;
+}
+
+export interface PreparedSubfolderTarget {
+  baseFolder: string;
+  subFolder: string;
+  displayPath: string;
+  dirHandle: FileSystemDirectoryHandle | null;
+  usedNativeOrFsApi: boolean;
+}
+
+export function supportsDirectFolderCreation(): boolean {
+  if (typeof window === "undefined") return false;
+  const bridge = getNativeStorageBridge();
+  if (bridge?.beginTempSave) return true;
+  if ("showDirectoryPicker" in window) return true;
+  return Boolean((window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+}
+
+/**
+ * Prepares a newly created subfolder for saving a batch/playlist of tracks.
+ * - On Android native bridge / Capacitor: creates the subfolder under Documents/<base>/<subFolder>.
+ * - On Desktop browsers with File System Access API: prompts for a parent folder if not already selected,
+ *   then creates the subfolder directly inside it using getDirectoryHandle(subFolder, { create: true }).
+ * - On browsers without local folder APIs: returns gracefully so files still download cleanly.
+ */
+export async function preparePlaylistSubfolder(
+  baseFolderName: string,
+  requestedSubFolderName: string,
+): Promise<PreparedSubfolderTarget> {
+  await ensureStoragePermissions();
+  const baseFolder = sanitizeFolderSegment(baseFolderName || "HutaoTik Downloads", "HutaoTik Downloads");
+  const subFolder = sanitizeFolderSegment(requestedSubFolderName, "Playlist");
+  const combinedPath = `${baseFolder}/${subFolder}`;
+
+  const bridge = getNativeStorageBridge();
+  if (bridge?.beginTempSave) {
+    try {
+      await Filesystem.mkdir({
+        path: combinedPath,
+        directory: Directory.Documents,
+        recursive: true,
+      });
+    } catch {
+      /* Android MediaFolderSaver also creates nested folders automatically */
+    }
+    return {
+      baseFolder,
+      subFolder,
+      displayPath: `${baseFolder}/${subFolder}`,
+      dirHandle: null,
+      usedNativeOrFsApi: true,
+    };
+  }
+
+  // Desktop File System Access API: create a genuine new subfolder inside the user's chosen directory
+  let parentHandle = currentDirHandle;
+  if (!parentHandle && typeof window !== "undefined" && "showDirectoryPicker" in window) {
+    try {
+      parentHandle = await (
+        window as unknown as {
+          showDirectoryPicker: (opts: { mode: string }) => Promise<FileSystemDirectoryHandle>;
+        }
+      ).showDirectoryPicker({ mode: "readwrite" });
+      if (parentHandle) {
+        setDirHandle(parentHandle);
+      }
+    } catch {
+      parentHandle = null;
+    }
+  }
+
+  if (parentHandle) {
+    try {
+      const subHandle = await parentHandle.getDirectoryHandle(subFolder, { create: true });
+      return {
+        baseFolder: parentHandle.name || baseFolder,
+        subFolder,
+        displayPath: `${parentHandle.name || baseFolder}/${subFolder}`,
+        dirHandle: subHandle,
+        usedNativeOrFsApi: true,
+      };
+    } catch {
+      /* fall through */
+    }
+  }
+
+  // Capacitor Filesystem fallback (native mobile without custom bridge)
+  const isNativeCapacitor = Boolean(
+    typeof window !== "undefined" &&
+      (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+  );
+  if (isNativeCapacitor) {
+    try {
+      await Filesystem.mkdir({
+        path: combinedPath,
+        directory: Directory.Documents,
+        recursive: true,
+      });
+      return {
+        baseFolder,
+        subFolder,
+        displayPath: combinedPath,
+        dirHandle: null,
+        usedNativeOrFsApi: true,
+      };
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return {
+    baseFolder,
+    subFolder,
+    displayPath: combinedPath,
+    dirHandle: null,
+    usedNativeOrFsApi: false,
+  };
+}
+
+export async function saveBlobToSubfolder(
+  blob: Blob,
+  filename: string,
+  target: PreparedSubfolderTarget,
+  onProgress?: (progress: DownloadProgressState) => void,
+  progressRange?: { startPercent?: number; endPercent?: number },
+): Promise<void> {
+  const startPercent = progressRange?.startPercent ?? 88;
+  const endPercent = progressRange?.endPercent ?? 100;
+
+  if (target.dirHandle) {
+    try {
+      const fileHandle = await target.dirHandle.getFileHandle(filename, { create: true });
+      const writable = await (
+        fileHandle as unknown as {
+          createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
+        }
+      ).createWritable();
+      await writable.write(blob);
+      await writable.close();
+      onProgress?.({
+        percent: clampPercent(endPercent),
+        loadedBytes: blob.size,
+        totalBytes: blob.size,
+        status: `Saved to ${target.subFolder}`,
+      });
+      return;
+    } catch {
+      /* fall through to standard save */
+    }
+  }
+
+  await saveBlobToDevice(
+    blob,
+    filename,
+    `${target.baseFolder}/${target.subFolder}`,
+    onProgress,
+    { startPercent, endPercent },
+  );
+}
+
 export async function saveUrlToDevice(
   url: string,
   filename: string,

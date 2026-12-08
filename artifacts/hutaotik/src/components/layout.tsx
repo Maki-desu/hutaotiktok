@@ -56,6 +56,15 @@ import {
   getCompanionOrbitSpec,
 } from "@/lib/companion-orbit-motifs";
 import { CompanionFooterPair, CompanionMascot } from "@/components/companion-mascot";
+import {
+  ReplyNotificationsMenu,
+  SuggestionsUnreadBadge,
+} from "@/components/reply-notifications-menu";
+import { OptCloudMenu } from "@/components/opt-cloud-menu";
+import {
+  applyExternalAppIdentity,
+  onExternalIdentityChanged,
+} from "@/lib/external-app-identity";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
 
@@ -63,6 +72,26 @@ function normalizeUrl(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
   if (/^https?:\/\//i.test(url)) return url;
   return `https://${url}`;
+}
+
+const prefetchedRouteChunks = new Set<string>();
+const ROUTE_CHUNK_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  "/history": () => import("@/pages/history"),
+  "/taotools": () => import("@/pages/taotools"),
+  "/updates": () => import("@/pages/updates"),
+  "/suggestions": () => import("@/pages/suggestions"),
+  "/settings": () => import("@/pages/settings"),
+  "/database": () => import("@/pages/database-connection"),
+};
+
+function prefetchRouteChunk(path: string): void {
+  if (prefetchedRouteChunks.has(path)) return;
+  const loader = ROUTE_CHUNK_PREFETCHERS[path];
+  if (!loader) return;
+  prefetchedRouteChunks.add(path);
+  void loader().catch(() => {
+    prefetchedRouteChunks.delete(path);
+  });
 }
 
 const ORBIT_SLOTS = [
@@ -156,26 +185,31 @@ const LobbyHintPill = memo(function LobbyHintPill({
   const [showLobbyHint, setShowLobbyHint] = useState(false);
   const initialHintDoneRef = useRef(false);
 
-  // Isolated from Layout so toggling this hint never re-renders the active page
+  // Isolated from Layout so toggling this hint never re-renders the active page.
+  // Only remind users on sub-pages so the Home screen stays calm and distraction-free.
   useEffect(() => {
+    if (location === "/") {
+      setShowLobbyHint(false);
+      return;
+    }
     let timer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
 
     const showCycle = () => {
       if (cancelled) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        timer = setTimeout(showCycle, 10_000);
+        timer = setTimeout(showCycle, 12_000);
         return;
       }
       setShowLobbyHint(true);
       timer = setTimeout(() => {
         if (cancelled) return;
         setShowLobbyHint(false);
-        timer = setTimeout(showCycle, 10_000);
+        timer = setTimeout(showCycle, 14_000);
       }, 3_000);
     };
 
-    const initialDelay = !initialHintDoneRef.current ? 2_550 : 120;
+    const initialDelay = !initialHintDoneRef.current ? 2_550 : 240;
     initialHintDoneRef.current = true;
     timer = setTimeout(showCycle, initialDelay);
 
@@ -365,16 +399,27 @@ export function Layout({ children }: { children: ReactNode }) {
     activeCompanionId,
     publicSettings?.siteTitle || "HutaoTik",
   );
-  useEffect(() => {
-    if (typeof document !== "undefined") {
-      document.title = brandTitle;
-    }
-  }, [brandTitle]);
 
   const logoSrc =
     companionBranding.iconSrc || brandingImages.logo || publicSettings?.logoUrl || logoFallback;
   const bannerSrc =
     companionBranding.bannerSrc || brandingImages.banner || publicSettings?.bannerUrl || bannerFallback;
+
+  useEffect(() => {
+    const syncIdentity = () => {
+      void applyExternalAppIdentity({
+        characterId: activeCompanionId,
+        iconSrc: logoSrc,
+        defaultTitle: publicSettings?.siteTitle || "HutaoTik",
+        applyNativeLauncher: true,
+      });
+    };
+    syncIdentity();
+    const unsubExternal = onExternalIdentityChanged(syncIdentity);
+    return () => {
+      unsubExternal();
+    };
+  }, [activeCompanionId, logoSrc, publicSettings?.siteTitle]);
 
   const profileUrl = normalizeUrl(publicSettings?.tiktokProfileUrl);
 
@@ -459,6 +504,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <img
           src={bannerSrc}
           alt=""
+          loading="lazy"
           decoding="async"
           className="liquid-glass-wallpaper"
         />
@@ -474,6 +520,8 @@ export function Layout({ children }: { children: ReactNode }) {
             src={bannerSrc}
             alt="banner"
             data-testid="app-hero-banner"
+            loading="eager"
+            fetchPriority="high"
             decoding="async"
             className="w-full h-full object-cover object-center"
           />
@@ -505,17 +553,18 @@ export function Layout({ children }: { children: ReactNode }) {
             <LobbyHintPill location={location} onNavigate={navigateTo} />
           </div>
 
-          <nav className="nav-pill-group flex items-center justify-end">
+          <nav className="nav-pill-group flex items-center justify-end gap-2">
+            <ReplyNotificationsMenu onNavigate={navigateTo} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   data-testid="nav-menu-trigger"
                   aria-label="Open navigation menu"
-                  className={`nav-pill-btn group relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
+                  className={`nav-pill-btn group relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 ${
                     activeSubItem
-                      ? "nav-pill-active text-white border-primary/80 bg-primary/35 shadow-[0_4px_16px_rgba(0,0,0,0.58),0_0_14px_hsl(var(--primary)/0.45)]"
-                      : "text-white border-white/25 bg-black/55 hover:bg-black/70 shadow-[0_4px_14px_rgba(0,0,0,0.55),0_1px_3px_rgba(0,0,0,0.65)]"
+                      ? "nav-pill-active text-white border-primary/55 bg-black/65 shadow-md"
+                      : "text-white/95 border-white/20 bg-black/50 hover:bg-black/65 shadow-sm"
                   }`}
                 >
                   <span
@@ -550,6 +599,9 @@ export function Layout({ children }: { children: ReactNode }) {
                     <DropdownMenuItem
                       key={item.path}
                       data-testid={item.testId}
+                      onMouseEnter={() => prefetchRouteChunk(item.path)}
+                      onFocus={() => prefetchRouteChunk(item.path)}
+                      onTouchStart={() => prefetchRouteChunk(item.path)}
                       onSelect={() => navigateTo(item.path)}
                       className={`cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 transition-colors ${
                         isActive
@@ -574,6 +626,7 @@ export function Layout({ children }: { children: ReactNode }) {
                           {item.description}
                         </span>
                       </span>
+                      {item.path === "/suggestions" && <SuggestionsUnreadBadge />}
                       {isActive && (
                         <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                       )}
@@ -585,6 +638,9 @@ export function Layout({ children }: { children: ReactNode }) {
 
                 <DropdownMenuItem
                   data-testid={settingsNavItem.testId}
+                  onMouseEnter={() => prefetchRouteChunk(settingsNavItem.path)}
+                  onFocus={() => prefetchRouteChunk(settingsNavItem.path)}
+                  onTouchStart={() => prefetchRouteChunk(settingsNavItem.path)}
                   onSelect={() => navigateTo(settingsNavItem.path)}
                   className={`cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 transition-colors ${
                     location === settingsNavItem.path
@@ -621,35 +677,42 @@ export function Layout({ children }: { children: ReactNode }) {
         <CompanionMascot pose="peek" variant="hero" slot="hero" />
       </div>
 
-      {/* Admin TikTok profile card */}
-      {profileUrl && publicSettings?.tiktokAvatarUrl && (
-        <div className="w-full max-w-2xl mx-auto px-4 pt-4" style={{ animation: "slide-up-fade-in 0.45s 0.1s ease backwards" }}>
+      {/* Slim utility row below the hero banner (keeps banner artwork 100% unobstructed) */}
+      <div className="w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+        {profileUrl && publicSettings?.tiktokAvatarUrl ? (
           <a
             href={profileRedirectUrl}
             onClick={handleProfileClick}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="link-admin-profile"
-            className="inline-flex items-center gap-3 bg-card border border-border hover:border-primary/50 px-4 py-2.5 rounded-2xl transition-all duration-200 group shadow-sm hover:shadow-lg hover:shadow-primary/10 hover:-translate-y-0.5 active:translate-y-0"
+            className="inline-flex items-center gap-3 bg-card border border-border hover:border-primary/50 px-3.5 py-2 rounded-2xl transition-all duration-200 group shadow-sm hover:shadow-lg hover:shadow-primary/10 hover:-translate-y-0.5 active:translate-y-0"
+            style={{ animation: "slide-up-fade-in 0.45s 0.1s ease backwards" }}
           >
             <img
               src={publicSettings.tiktokAvatarUrl}
               alt="admin"
-              className="w-9 h-9 rounded-full border border-primary/40 object-cover shrink-0 transition-transform duration-200 group-hover:scale-105"
+              loading="lazy"
+              decoding="async"
+              className="w-8 h-8 rounded-full border border-primary/40 object-cover shrink-0 transition-transform duration-200 group-hover:scale-105"
             />
             <div>
-              <p className="text-xs text-muted-foreground leading-none mb-0.5">TikTok</p>
-              <p className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors duration-200 leading-none">
+              <p className="text-[11px] text-muted-foreground leading-none mb-0.5">TikTok</p>
+              <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors duration-200 leading-none">
                 {publicSettings?.adminName || "Follow Us"}
               </p>
             </div>
             <ExternalLink className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors duration-200 ml-auto" />
           </a>
-        </div>
-      )}
+        ) : (
+          <span aria-hidden="true" />
+        )}
+
+        <OptCloudMenu />
+      </div>
 
       {/* ── Main Content ──────────────────────────────── */}
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-6 pb-24 space-y-4">
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5">
         {children}
       </main>
 
@@ -657,7 +720,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <DialogTrigger asChild>
           <button
             type="button"
-            className="coffee-fab animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-primary/40 bg-card/95 px-4 py-3 text-sm font-semibold text-foreground shadow-lg shadow-primary/15 backdrop-blur-md hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="coffee-fab animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border/80 bg-card/90 px-4 py-2.5 text-xs font-semibold text-muted-foreground shadow-md backdrop-blur-md hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
             style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", animationDelay: "220ms" }}
           >
             <Coffee className="fab-icon-motion h-4 w-4 shrink-0 text-primary" />

@@ -7,6 +7,7 @@ import path from "path";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   db,
+  getDatabaseConnectionStatus,
   appReleasesTable,
   appUpdateDevicesTable,
   appInstallationsTable,
@@ -18,8 +19,18 @@ import {
 import { requireAdmin, requireAdminSse } from "../middlewares/admin";
 import { extractApkManifestMeta } from "../lib/apk-manifest";
 import { logger } from "../lib/logger";
-import { notifyAppUpdateDevices, type PushResult } from "../lib/push-notifications";
-import { emitFleetEvent, subscribeFleetEvents } from "../lib/fleet-events";
+import {
+  getUserPushSubscriberCount,
+  notifyAppUpdateDevices,
+  type PushResult,
+} from "../lib/push-notifications";
+import {
+  emitFleetEvent,
+  getFleetSubscriberCount,
+  getRecentFleetActivity,
+  subscribeFleetEvents,
+} from "../lib/fleet-events";
+import { getCloudBroadcastHealthSummary } from "./cloud-broadcasts";
 
 const router: IRouter = Router();
 const DEFAULT_APP_VERSION_CODE = 58;
@@ -629,6 +640,7 @@ router.get("/app-updates/:id/download", async (req, res): Promise<void> => {
       logger.warn({ err, releaseId: id }, "Could not increment APK download count.");
     });
 
+  emitFleetEvent("release_download", `v${release.versionName} APK downloaded`);
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.download(apkPath, `Hutaotik-${release.versionName}.apk`);
 });
@@ -669,6 +681,7 @@ export interface AdminFleetDevice {
   deviceModel: string | null;
   androidVersion: string | null;
   lastSeenAt: string;
+  onlineNow: boolean;
   status: "up_to_date" | "outdated";
 }
 
@@ -682,6 +695,8 @@ export function buildAdminFleetSnapshot(params: {
   nowMs?: number;
 }) {
   const nowMs = params.nowMs ?? Date.now();
+  const fifteenMinsMs = 15 * 60 * 1000;
+  const twentyFourHoursMs = 24 * 60 * 60 * 1000;
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
   const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
@@ -707,6 +722,8 @@ export function buildAdminFleetSnapshot(params: {
     })
     .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime());
 
+  let onlineNowCount = 0;
+  let activeLast24Hours = 0;
   let activeLast7Days = 0;
   let upToDateCount = 0;
   let outdatedCount = 0;
@@ -716,6 +733,13 @@ export function buildAdminFleetSnapshot(params: {
 
   for (const device of activeInstallations) {
     const ageMs = nowMs - device.lastSeenAt.getTime();
+    const onlineNow = ageMs <= fifteenMinsMs;
+    if (onlineNow) {
+      onlineNowCount += 1;
+    }
+    if (ageMs <= twentyFourHoursMs) {
+      activeLast24Hours += 1;
+    }
     if (ageMs <= sevenDaysMs) {
       activeLast7Days += 1;
     }
@@ -770,6 +794,7 @@ export function buildAdminFleetSnapshot(params: {
       deviceModel: device.deviceModel ?? null,
       androidVersion: device.androidVersion ?? null,
       lastSeenAt: device.lastSeenAt.toISOString(),
+      onlineNow,
       status: isUpToDate ? "up_to_date" : "outdated",
     });
 
@@ -789,14 +814,21 @@ export function buildAdminFleetSnapshot(params: {
     (a, b) => b.versionCode - a.versionCode,
   );
   const totalDownloads = sortedReleases.reduce((sum, release) => sum + release.downloadCount, 0);
+  const adoptionRatePercent =
+    devices.length === 0 || latestActiveVersionCode === null
+      ? 100
+      : Math.round((upToDateCount / devices.length) * 100);
 
   return {
     releases: sortedReleases.map((release) => serializeRelease(release)),
     devices,
     stats: {
       totalDevices: devices.length,
+      onlineNowCount,
+      activeLast24Hours,
       activeLast7Days,
       activeLast30Days: devices.length,
+      adoptionRatePercent,
       pushTokenCount: params.pushTokenCount,
       firebaseConfigured: params.firebaseConfigured,
       githubUploadConfigured: params.githubUploadConfigured,
@@ -888,7 +920,10 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
       },
     });
 
-  emitFleetEvent("device_checkin");
+  emitFleetEvent(
+    "device_checkin",
+    `${deviceModel || "Android device"} · v${versionName.trim()}`,
+  );
   res.status(204).end();
 });
 
@@ -1014,7 +1049,10 @@ router.post("/app-updates/request", async (req, res): Promise<void> => {
     })
     .returning();
 
-  emitFleetEvent("update_request");
+  emitFleetEvent(
+    "update_request",
+    `${deviceModel || "Android"} requested help (${reason})`,
+  );
   res.status(201).json({
     ok: true,
     deduplicated: false,
@@ -1064,16 +1102,30 @@ router.get("/admin/app-updates", requireAdmin, async (_req, res): Promise<void> 
       .where(eq(appUpdateRequestsTable.status, "pending")),
   ]);
 
-  res.json(
-    buildAdminFleetSnapshot({
-      releases,
-      installations,
-      pushTokenCount: pushTokens.length,
-      updateRequestsPending: pendingRequests.length,
-      firebaseConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-      githubUploadConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
-    }),
-  );
+  const snapshot = buildAdminFleetSnapshot({
+    releases,
+    installations,
+    pushTokenCount: pushTokens.length,
+    updateRequestsPending: pendingRequests.length,
+    firebaseConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    githubUploadConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
+  });
+  const memoryUsage = process.memoryUsage();
+
+  res.json({
+    ...snapshot,
+    systemHealth: {
+      uptimeSeconds: Math.floor(process.uptime()),
+      rssMb: Math.round(memoryUsage.rss / (1024 * 1024)),
+      heapUsedMb: Math.round(memoryUsage.heapUsed / (1024 * 1024)),
+      database: getDatabaseConnectionStatus(),
+      sseAdminClients: getFleetSubscriberCount(),
+      sseUserPushClients: getUserPushSubscriberCount(),
+      cloudBroadcasts: getCloudBroadcastHealthSummary(),
+      serverTime: new Date().toISOString(),
+    },
+    recentActivity: getRecentFleetActivity(30),
+  });
 });
 
 router.get("/admin/app-updates/stream", requireAdminSse, (req, res): void => {
@@ -1460,7 +1512,7 @@ router.post(
         (entry): entry is string => Boolean(entry),
       );
 
-      emitFleetEvent("release_changed");
+      emitFleetEvent("release_changed", `Published v${release.versionName}`);
       res.status(201).json({
         release: serializeRelease(release),
         push,

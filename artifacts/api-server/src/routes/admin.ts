@@ -54,6 +54,13 @@ async function getOrCreateSettings() {
   return created;
 }
 
+const PUBLIC_SETTINGS_TTL_MS = 30_000;
+let cachedPublicSettings: { expiresAt: number; payload: Record<string, unknown> } | null = null;
+
+export function invalidatePublicSettingsCache(): void {
+  cachedPublicSettings = null;
+}
+
 router.get("/admin/settings", requireAdmin, async (_req, res): Promise<void> => {
   const settings = await getOrCreateSettings();
   res.json(settings);
@@ -73,12 +80,20 @@ router.put("/admin/settings", requireAdmin, async (req, res): Promise<void> => {
     .where(eq(adminSettingsTable.id, settings.id))
     .returning();
 
+  cachedPublicSettings = null;
   res.json(updated);
 });
 
 router.get("/admin/settings/public", async (_req, res): Promise<void> => {
+  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  const now = Date.now();
+  if (cachedPublicSettings && cachedPublicSettings.expiresAt > now) {
+    res.json(cachedPublicSettings.payload);
+    return;
+  }
+
   const settings = await getOrCreateSettings();
-  res.json({
+  const payload = {
     logoUrl: settings.logoUrl ?? null,
     bannerUrl: settings.bannerUrl ?? null,
     tiktokProfileUrl: settings.tiktokProfileUrl ?? null,
@@ -93,7 +108,9 @@ router.get("/admin/settings/public", async (_req, res): Promise<void> => {
     youtubeEnabled: settings.youtubeEnabled,
     facebookEnabled: settings.facebookEnabled,
     analyzeEnabled: settings.analyzeEnabled,
-  });
+  };
+  cachedPublicSettings = { expiresAt: now + PUBLIC_SETTINGS_TTL_MS, payload };
+  res.json(payload);
 });
 
 export default router;

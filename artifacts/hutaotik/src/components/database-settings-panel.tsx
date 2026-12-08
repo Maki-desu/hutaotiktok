@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -42,12 +43,15 @@ import {
   type DatabaseStatusResponse,
 } from "@/lib/database-connection";
 
+import { triggerCloudBroadcastSync } from "@/lib/cloud-broadcasts";
+
 export function DatabaseSettingsPanel({
   defaultOpen = false,
 }: {
   defaultOpen?: boolean;
 } = {}) {
   const { toast } = useToast();
+  const queryClient = useContext(QueryClientContext);
   const [status, setStatus] = useState<DatabaseStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -175,6 +179,11 @@ export function DatabaseSettingsPanel({
     setConfirmAction("connect");
   };
 
+  const refreshAppAfterDbChange = useCallback(() => {
+    void queryClient?.invalidateQueries();
+    triggerCloudBroadcastSync();
+  }, [queryClient]);
+
   const handleConfirmConnect = async () => {
     setMutating(true);
     setActionError(null);
@@ -184,9 +193,10 @@ export function DatabaseSettingsPanel({
       setDbUrlInput("");
       setTestResult(null);
       setConfirmAction(null);
+      refreshAppAfterDbChange();
       toast({
-        title: "Database connected",
-        description: `Switched to ${next.host ?? "new PostgreSQL database"}. You can undo anytime if needed.`,
+        title: "Database connected & initialized",
+        description: `Switched to ${next.host ?? "new PostgreSQL database"} and verified all tables. Fetching is ready.`,
       });
     } catch (err) {
       setActionError(
@@ -206,6 +216,7 @@ export function DatabaseSettingsPanel({
       setStatus(next);
       setTestResult(null);
       setConfirmAction(null);
+      refreshAppAfterDbChange();
       toast({
         title: "Database connection removed",
         description:
@@ -228,6 +239,7 @@ export function DatabaseSettingsPanel({
       const next = await restorePreviousDatabase();
       setStatus(next);
       setTestResult(null);
+      refreshAppAfterDbChange();
       toast({
         title: "Previous database restored",
         description: next.maskedUrl
@@ -250,6 +262,7 @@ export function DatabaseSettingsPanel({
       const next = await redoDatabaseChange();
       setStatus(next);
       setTestResult(null);
+      refreshAppAfterDbChange();
       toast({
         title: "Change re-applied",
         description:
@@ -566,6 +579,12 @@ export function DatabaseSettingsPanel({
                       setDbUrlInput(e.target.value);
                       setTestResult(null);
                       setActionError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && dbUrlInput.trim() && !testingLink && !mutating) {
+                        e.preventDefault();
+                        handleRequestConnect();
+                      }
                     }}
                     placeholder="postgresql://user:password@host:5432/database"
                     autoComplete="off"

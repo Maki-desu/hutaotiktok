@@ -20,7 +20,15 @@ export interface DropdownAnimationMeta {
   description: string;
 }
 
+export const DEFAULT_DROPDOWN_ANIMATION: DropdownAnimation = "liquid-expand";
+
 export const DROPDOWN_ANIMATION_OPTIONS: readonly DropdownAnimationMeta[] = [
+  {
+    id: "liquid-expand",
+    label: "Liquid Glass — Horizontal unfold",
+    shortLabel: "Liquid Glass",
+    description: "Fluid horizontal pill expansion with staggered gliding items",
+  },
   {
     id: "bounce",
     label: "Bounce — Playful spring",
@@ -32,12 +40,6 @@ export const DROPDOWN_ANIMATION_OPTIONS: readonly DropdownAnimationMeta[] = [
     label: "Liquid — Silky iOS unfold",
     shortLabel: "Liquid",
     description: "Fluid scale-morph from trigger with cascading wave",
-  },
-  {
-    id: "liquid-expand",
-    label: "Liquid Expand — Horizontal unfold",
-    shortLabel: "Expand",
-    description: "Horizontal pill expansion with staggered side-gliding items",
   },
   {
     id: "fab-spring",
@@ -101,6 +103,7 @@ export type DropdownSpeed = (typeof DROPDOWN_SPEEDS)[number];
 const STORAGE_KEY = "hutaotik-dropdown-animation";
 const SPEED_STORAGE_KEY = "hutaotik-dropdown-speed";
 const BOUNCY_DEFAULT_MIGRATION_KEY = "hutaotik-bouncy-dropdown-v1";
+const LIQUID_EXPAND_DEFAULT_MIGRATION_KEY = "hutaotik-liquid-expand-dropdown-v1";
 const SPEED_VARIABLES: Record<DropdownSpeed, [string, string, string, string]> = {
   slow: ["480ms", "190ms", "340ms", "28ms"],
   normal: ["320ms", "140ms", "240ms", "18ms"],
@@ -110,23 +113,25 @@ const SPEED_VARIABLES: Record<DropdownSpeed, [string, string, string, string]> =
 export function loadDropdownAnimation(): DropdownAnimation {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (!localStorage.getItem(BOUNCY_DEFAULT_MIGRATION_KEY)) {
+    if (!localStorage.getItem(LIQUID_EXPAND_DEFAULT_MIGRATION_KEY)) {
       localStorage.setItem(BOUNCY_DEFAULT_MIGRATION_KEY, "1");
-      if (!stored || stored === "smooth") {
-        localStorage.setItem(STORAGE_KEY, "bounce");
-        return "bounce";
+      localStorage.setItem(LIQUID_EXPAND_DEFAULT_MIGRATION_KEY, "1");
+      if (!stored || stored === "smooth" || stored === "bounce") {
+        localStorage.setItem(STORAGE_KEY, DEFAULT_DROPDOWN_ANIMATION);
+        return DEFAULT_DROPDOWN_ANIMATION;
       }
     }
-    return DROPDOWN_ANIMATIONS.find((animation) => animation === stored) ?? "bounce";
+    return DROPDOWN_ANIMATIONS.find((animation) => animation === stored) ?? DEFAULT_DROPDOWN_ANIMATION;
   } catch (error) {
     console.error("Could not load the saved dropdown animation.", error);
-    return "bounce";
+    return DEFAULT_DROPDOWN_ANIMATION;
   }
 }
 
 export function saveDropdownAnimation(animation: DropdownAnimation): void {
   document.documentElement.dataset.dropdownAnimation = animation;
   localStorage.setItem(BOUNCY_DEFAULT_MIGRATION_KEY, "1");
+  localStorage.setItem(LIQUID_EXPAND_DEFAULT_MIGRATION_KEY, "1");
   localStorage.setItem(STORAGE_KEY, animation);
 }
 

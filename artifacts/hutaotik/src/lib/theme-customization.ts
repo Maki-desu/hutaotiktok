@@ -102,7 +102,7 @@ function relativeLuminance(hex: string): number {
 }
 
 function contrastingForeground(hex: string): string {
-  return relativeLuminance(hex) > 0.179 ? "0 0% 7%" : "0 0% 98%";
+  return relativeLuminance(hex) > 0.179 ? "224 16% 14%" : "220 14% 92%";
 }
 
 export function applyThemeCustomization(theme: ThemeCustomization): void {
@@ -157,9 +157,9 @@ export function applyThemeCustomization(theme: ThemeCustomization): void {
     root.style.setProperty(
       "--app-surface-gradient",
       [
-        `radial-gradient(ellipse at 12% 28%, hsl(${accent.value} / 0.14), transparent 56%)`,
-        `radial-gradient(ellipse at 88% 78%, hsl(${gradientEnd.value} / 0.18), transparent 58%)`,
-        `linear-gradient(135deg, ${theme.background} 0%, ${theme.background} 55%, ${theme.gradientEnd} 100%)`,
+        `radial-gradient(ellipse at 12% 28%, hsl(${accent.value} / 0.10), transparent 58%)`,
+        `radial-gradient(ellipse at 88% 78%, hsl(${gradientEnd.value} / 0.13), transparent 60%)`,
+        `linear-gradient(135deg, ${theme.background} 0%, ${theme.background} 58%, ${theme.gradientEnd} 100%)`,
       ].join(", "),
     );
   } else {

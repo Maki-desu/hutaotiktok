@@ -13,15 +13,20 @@ router.get("/reddit/info", async (req, res): Promise<void> => {
     return;
   }
 
-  const info = await fetchRedditInfo(url);
-  if (!info) {
-    res.status(400).json({
-      error: "Could not fetch this Reddit post. It may be text-only, private, removed, or unsupported.",
-    });
-    return;
-  }
+  try {
+    const info = await fetchRedditInfo(url);
+    if (!info) {
+      res.status(400).json({
+        error: "Could not fetch this Reddit post. It may be text-only, private, removed, or unsupported.",
+      });
+      return;
+    }
 
-  res.json(info);
+    res.json(info);
+  } catch (err) {
+    logger.error({ err, url }, "reddit: info route error");
+    res.status(500).json({ error: "Could not fetch this Reddit post right now. Please try again shortly." });
+  }
 });
 
 router.get("/reddit/download", async (req, res): Promise<void> => {

@@ -25,7 +25,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CustomAudioPreview,
+  CustomImagePreview,
+  CustomVideoPreview,
+} from "@/components/custom-media-preview";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 import { getStoredFolderName, saveBlobToDevice } from "@/lib/download-folder";
 import {
   buildTaggedFilename,
@@ -189,15 +195,15 @@ export function TaoMetadataSection({
     }
   };
 
+  const { openMediaPicker } = useHutaoMediaPicker();
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     void loadFileIntoInspector(file, false);
   };
 
-  const handleCoverArtChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const applyCoverArtFile = async (file: File) => {
     try {
       const converted = await convertCoverImageFile(file);
       setCoverDraft(converted);
@@ -210,9 +216,38 @@ export function TaoMetadataSection({
         description: err instanceof Error ? err.message : "Choose a valid PNG, JPEG, or WebP image.",
         variant: "destructive",
       });
+    }
+  };
+
+  const handleCoverArtChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      await applyCoverArtFile(file);
     } finally {
       event.target.value = "";
     }
+  };
+
+  const handleOpenMediaPicker = async () => {
+    const files = await openMediaPicker({
+      accept:
+        "audio/*,video/*,image/*,.mp3,.wav,.flac,.m4a,.ogg,.opus,.aac,.mp4,.mov,.webm,.mkv,.png,.jpg,.jpeg,.gif,.webp",
+      multiple: false,
+      title: "Select Media to Inspect or Tag",
+      subtitle: "Audio, Video, or Image · Lossless editor for MP3, M4A, FLAC & WAV",
+    });
+    if (files[0]) void loadFileIntoInspector(files[0], false);
+  };
+
+  const handleOpenCoverPicker = async () => {
+    const files = await openMediaPicker({
+      accept: "image/png,image/jpeg,image/webp",
+      multiple: false,
+      title: "Select Cover Artwork",
+      subtitle: "PNG, JPEG, or WebP",
+    });
+    if (files[0]) await applyCoverArtFile(files[0]);
   };
 
   const handleFieldChange = (field: keyof AudioTagFields, value: string) => {
@@ -389,7 +424,7 @@ export function TaoMetadataSection({
         <button
           type="button"
           data-testid="tao-metadata-pick-btn"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handleOpenMediaPicker()}
           className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
         >
           <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
@@ -458,7 +493,7 @@ export function TaoMetadataSection({
                   variant="outline"
                   size="sm"
                   disabled={inspecting || isWriting}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handleOpenMediaPicker()}
                   className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                 >
                   Change
@@ -478,27 +513,30 @@ export function TaoMetadataSection({
             </div>
 
             {sourcePreviewUrl && metadata && (
-              <div className="rounded-lg overflow-hidden border border-border/60 bg-black/40 flex items-center justify-center">
+              <div>
                 {metadata.category === "audio" ? (
-                  <audio
+                  <CustomAudioPreview
                     src={sourcePreviewUrl}
-                    controls
-                    preload="metadata"
-                    className="w-full h-10"
+                    title={metadata.fileName}
+                    subtitle={metadata.formatLabel}
                   />
                 ) : metadata.category === "video" ? (
-                  <video
+                  <CustomVideoPreview
                     src={sourcePreviewUrl}
-                    controls
-                    playsInline
+                    title={metadata.fileName}
+                    subtitle={metadata.formatLabel}
+                    compact
                     preload="metadata"
-                    className="max-h-40 w-full object-contain"
+                    maxHeightClassName="max-h-40"
+                    className="rounded-xl"
                   />
                 ) : metadata.category === "image" ? (
-                  <img
+                  <CustomImagePreview
                     src={sourcePreviewUrl}
                     alt={metadata.fileName}
-                    className="max-h-40 w-auto object-contain"
+                    title={metadata.fileName}
+                    subtitle={metadata.formatLabel}
+                    maxHeightClassName="max-h-40"
                   />
                 ) : null}
               </div>
@@ -583,7 +621,7 @@ export function TaoMetadataSection({
                       size="sm"
                       variant="outline"
                       disabled={isWriting}
-                      onClick={() => coverInputRef.current?.click()}
+                      onClick={() => void handleOpenCoverPicker()}
                       className="h-7 rounded-lg px-2.5 text-[11px] font-semibold gap-1 cursor-pointer"
                     >
                       <ImagePlus className="w-3.5 h-3.5 text-primary" />

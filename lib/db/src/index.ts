@@ -6,6 +6,7 @@ import {
   sanitizeDatabaseError,
   validateDatabaseUrl,
 } from "./connection-url";
+import { ensureAllDatabaseTables } from "./bootstrap-schema";
 
 const { Pool } = pg;
 
@@ -105,6 +106,25 @@ function evaluateCondition(row: Row, condition: unknown, table: unknown): boolea
   }
   if (joinedStrings.includes("is null")) {
     return actual === null || actual === undefined;
+  }
+
+  const collectAllParams = (items: unknown[]): unknown[] => {
+    const out: unknown[] = [];
+    for (const item of items) {
+      if (isParam(item)) {
+        out.push(item.value);
+      } else if (Array.isArray(item)) {
+        out.push(...collectAllParams(item));
+      } else if (isChunkSql(item)) {
+        out.push(...collectAllParams(item.queryChunks));
+      }
+    }
+    return out;
+  };
+
+  if (joinedStrings.includes(" in ")) {
+    const values = collectAllParams(chunks).flat();
+    return values.includes(actual);
   }
 
   const param = chunks.find(isParam);
@@ -547,6 +567,9 @@ function createInitialSnapshot(): DatabaseSnapshot {
     pool = createManagedPool(buildPgPoolConfig(envUrl, parsedMeta.useSsl));
     activeDb = drizzle(pool, { schema });
     isUsingMockDb = false;
+    void ensureAllDatabaseTables(pool).catch((err) => {
+      console.warn("[db] Could not auto-bootstrap tables on startup:", sanitizeDatabaseError(err));
+    });
     return {
       mode: "connected",
       source: "env",
@@ -588,6 +611,36 @@ async function closePoolQuietly(targetPool: pg.Pool | null): Promise<void> {
   }
 }
 
+function isSslUnsupportedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return /does not support ssl/i.test(message);
+}
+
+async function createVerifiedPool(
+  connectionUrl: string,
+  useSsl: boolean,
+  explicitSslMode: string,
+): Promise<pg.Pool> {
+  let candidate = createManagedPool(buildPgPoolConfig(connectionUrl, useSsl));
+  try {
+    await candidate.query("SELECT 1");
+    return candidate;
+  } catch (err) {
+    await closePoolQuietly(candidate);
+    if (useSsl && !explicitSslMode && isSslUnsupportedError(err)) {
+      candidate = createManagedPool(buildPgPoolConfig(connectionUrl, false));
+      try {
+        await candidate.query("SELECT 1");
+        return candidate;
+      } catch (retryErr) {
+        await closePoolQuietly(candidate);
+        throw retryErr;
+      }
+    }
+    throw err;
+  }
+}
+
 export async function testDatabaseConnection(
   rawUrl: string,
 ): Promise<{
@@ -602,13 +655,22 @@ export async function testDatabaseConnection(
     return validated;
   }
 
-  const probePool = createManagedPool({
-    ...buildPgPoolConfig(validated.parsed.normalizedUrl, validated.parsed.useSsl),
-    max: 1,
-  });
+  const explicitSslMode = (() => {
+    try {
+      return (new URL(validated.parsed.normalizedUrl).searchParams.get("sslmode") ?? "").toLowerCase();
+    } catch {
+      return "";
+    }
+  })();
+
   const startedAt = Date.now();
+  let probePool: pg.Pool | null = null;
   try {
-    await probePool.query("SELECT 1");
+    probePool = await createVerifiedPool(
+      validated.parsed.normalizedUrl,
+      validated.parsed.useSsl,
+      explicitSslMode,
+    );
     const latencyMs = Math.max(1, Date.now() - startedAt);
     return {
       ok: true,
@@ -633,13 +695,15 @@ async function applySnapshot(target: DatabaseSnapshot): Promise<{ ok: true } | {
         return "";
       }
     })();
-    const nextPool = createManagedPool(
-      buildPgPoolConfig(target.connectionUrl, sslMode !== "disable"),
-    );
+    let nextPool: pg.Pool;
     try {
-      await nextPool.query("SELECT 1");
+      nextPool = await createVerifiedPool(
+        target.connectionUrl,
+        sslMode !== "disable",
+        sslMode,
+      );
+      await ensureAllDatabaseTables(nextPool);
     } catch (err) {
-      await closePoolQuietly(nextPool);
       return { ok: false, error: sanitizeDatabaseError(err) };
     }
     const previousPool = pool;

@@ -25,6 +25,7 @@ import {
   syncNotificationsToNative,
   triggerUpdateNotification,
 } from "@/lib/notifications";
+import { syncCloudBroadcastsFromServer } from "@/lib/cloud-broadcasts";
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -211,6 +212,7 @@ export function AppUpdateChecker() {
       void sendDeviceCheckIn().catch(() => {});
     });
     void checkCustomPushNotifications();
+    void syncCloudBroadcastsFromServer();
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -218,6 +220,7 @@ export function AppUpdateChecker() {
           void sendDeviceCheckIn().catch(() => {});
         });
         void checkCustomPushNotifications();
+        void syncCloudBroadcastsFromServer();
       }
     };
     const onManualCheck = () => {
@@ -225,11 +228,13 @@ export function AppUpdateChecker() {
         void sendDeviceCheckIn().catch(() => {});
       });
       void checkCustomPushNotifications();
+      void syncCloudBroadcastsFromServer();
     };
 
     const customPushTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void checkCustomPushNotifications();
+        void syncCloudBroadcastsFromServer();
       }
     }, 60_000);
 

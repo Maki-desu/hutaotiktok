@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { SiDiscord } from "react-icons/si";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
@@ -17,9 +17,28 @@ import {
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.2.42";
 const DISCORD_INVITE_URL = "https://discord.gg/wu6ndP3Qgf";
+const SPLASH_SEEN_KEY = "hutaotik_splash_seen";
+
+function hasSeenSplashInSession(): boolean {
+  try {
+    return typeof sessionStorage !== "undefined" && sessionStorage.getItem(SPLASH_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markSplashSeenInSession(): void {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(SPLASH_SEEN_KEY, "1");
+    }
+  } catch {
+    /* ignore restricted storage */
+  }
+}
 
 export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
-  const [isVisible, setIsVisible] = useState(true);
+  const [isVisible, setIsVisible] = useState(() => !hasSeenSplashInSession());
   const [isFading, setIsFading] = useState(false);
   const [customLogo, setCustomLogo] = useState<string | null>(null);
   const [activeCompanionId, setActiveCompanionId] = useState<CompanionCharacterId>(() =>
@@ -28,8 +47,25 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
   const [companionIcon, setCompanionIcon] = useState<string | null>(
     () => resolveEffectiveCompanionBranding().iconSrc,
   );
+  const finishedRef = useRef(false);
+
+  const completeSplash = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    markSplashSeenInSession();
+    setIsVisible(false);
+    if (onFinish) onFinish();
+  }, [onFinish]);
+
+  const dismissNow = useCallback(() => {
+    if (isFading || finishedRef.current) return;
+    markSplashSeenInSession();
+    setIsFading(true);
+    window.setTimeout(completeSplash, 260);
+  }, [completeSplash, isFading]);
 
   useEffect(() => {
+    if (!isVisible) return;
     let mounted = true;
     const refreshLogo = () => {
       void loadBrandingImages()
@@ -65,29 +101,39 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
       unsubChar();
       unsubBrand();
     };
-  }, []);
+  }, [isVisible]);
 
   useEffect(() => {
+    if (!isVisible) {
+      if (!finishedRef.current) {
+        finishedRef.current = true;
+        if (onFinish) onFinish();
+      }
+      return;
+    }
+
+    markSplashSeenInSession();
     let finishTimer: ReturnType<typeof setTimeout> | null = null;
     const timer = setTimeout(() => {
       setIsFading(true);
-      finishTimer = setTimeout(() => {
-        setIsVisible(false);
-        if (onFinish) onFinish();
-      }, 520);
-    }, 2000);
+      finishTimer = setTimeout(completeSplash, 300);
+    }, 850);
 
     return () => {
       clearTimeout(timer);
       if (finishTimer) clearTimeout(finishTimer);
     };
-  }, [onFinish]);
+  }, [isVisible, completeSplash, onFinish]);
 
   if (!isVisible) return null;
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background text-foreground transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] select-none ${
+      onClick={(e) => {
+        if ((e.target as HTMLElement)?.closest("a")) return;
+        dismissNow();
+      }}
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background text-foreground transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none ${
         isFading ? "opacity-0 scale-105 pointer-events-none" : "opacity-100 scale-100"
       }`}
     >
@@ -103,6 +149,7 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
             <img
               src={companionIcon || customLogo || logoFallback}
               alt={`${getCompanionDisplayTitle(activeCompanionId)} Logo`}
+              decoding="async"
               className="w-full h-full object-cover scale-105"
             />
           </div>

@@ -43,6 +43,8 @@ describe("AdminPublisher SSR & integration checks", () => {
     expect(html).toContain('data-testid="one-day-notice-switch"');
     expect(html).toMatch(/id="one-day-notice-switch"[^>]*aria-checked="false"|aria-checked="false"[^>]*id="one-day-notice-switch"/);
     expect(html).not.toContain("This update will only last 1 day — 24h 0m remaining");
+    expect(html).toContain('data-testid="admin-opt-menu-trigger"');
+    expect(html).toContain("OPT Cloud");
     expect(html).not.toMatch(/Suggestions?\s*Box/i);
     expect(html).not.toMatch(/>Box</i);
   });

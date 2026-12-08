@@ -1,19 +1,22 @@
-import { useState, useEffect, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import {
   fetchTiktokVideo,
   useGetPublicSettings,
   getGetPublicSettingsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { formatDistanceToNow } from "date-fns";
 import {
-  Loader2,
+  Check,
+  Copy,
   History as HistoryIcon,
   Download,
   HardDrive,
   LockKeyhole,
+  Maximize2,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,14 +29,20 @@ import {
   SiInstagram,
   SiReddit,
   SiThreads,
+  SiSpotify,
 } from "react-icons/si";
 import {
   getLocalHistory,
   clearLocalHistory,
   removeLocalHistoryRecord,
   onLocalHistoryChanged,
+  filterAndSortHistoryRecords,
+  type HistorySortMode,
   type LocalHistoryRecord,
 } from "@/lib/local-history";
+const MediaPreviewModal = lazy(() =>
+  import("@/components/custom-media-preview").then((m) => ({ default: m.MediaPreviewModal })),
+);
 import { getStoredFolderName, saveBlobToDevice } from "@/lib/download-folder";
 import {
   fetchBlobWithProgress,
@@ -74,13 +83,21 @@ function safeRelativeDate(raw: string): string {
 export default function History() {
   const [localRecords, setLocalRecords] = useState<LocalHistoryRecord[]>(() => getLocalHistory());
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortMode, setSortMode] = useState<HistorySortMode>("newest");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [previewRecord, setPreviewRecord] = useState<LocalHistoryRecord | null>(null);
   const [redownloadingId, setRedownloadingId] = useState<string | null>(null);
   const [progressState, setProgressState] = useState<DownloadProgressState>({ percent: 0 });
 
   const { toast } = useToast();
 
   const { data: publicSettings } = useGetPublicSettings({
-    query: { queryKey: getGetPublicSettingsQueryKey() },
+    query: {
+      queryKey: getGetPublicSettingsQueryKey(),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    },
   });
 
   const isEnabled = publicSettings?.historyEnabled !== false;
@@ -102,15 +119,23 @@ export default function History() {
     return Array.from(set);
   }, [localRecords]);
 
-  const visibleRecords = useMemo(() => {
-    if (platformFilter === "all") return localRecords;
-    return localRecords.filter((r) => r.platform === platformFilter);
-  }, [localRecords, platformFilter]);
+  const visibleRecords = useMemo(
+    () =>
+      filterAndSortHistoryRecords(localRecords, {
+        platform: platformFilter,
+        query: searchQuery,
+        sort: sortMode,
+      }),
+    [localRecords, platformFilter, searchQuery, sortMode],
+  );
+
+  const hasActiveFilter = platformFilter !== "all" || searchQuery.trim().length > 0;
 
   const handleClearHistory = () => {
     clearLocalHistory();
     setLocalRecords([]);
     setPlatformFilter("all");
+    setSearchQuery("");
     toast({
       title: "History Cleared",
       description: "Saved download history has been removed.",
@@ -120,6 +145,35 @@ export default function History() {
   const handleRemoveOne = (id: string) => {
     const updated = removeLocalHistoryRecord(id);
     setLocalRecords(updated);
+  };
+
+  const handleCopyLink = async (record: LocalHistoryRecord) => {
+    const link = record.sourceUrl || record.downloadUrl;
+    if (!link) {
+      toast({
+        title: "Link unavailable",
+        description: "This record has no saved source URL.",
+        variant: "destructive",
+      });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedId(record.id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === record.id ? null : prev));
+      }, 1800);
+      toast({
+        title: "Link Copied",
+        description: "Source link copied to your clipboard.",
+      });
+    } catch {
+      toast({
+        title: "Copy failed",
+        description: "Clipboard permission was denied.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleRedownload = async (record: LocalHistoryRecord) => {
@@ -366,6 +420,20 @@ export default function History() {
         );
       }
 
+      // 3c. Spotify
+      if (record.platform === "spotify" && record.sourceUrl) {
+        if (/zip|folder/i.test(record.quality)) {
+          throw new Error("Copy and paste this Spotify playlist link on the Home screen to select and download tracks again.");
+        }
+        downloadUrl = apiUrl(
+          `/api/spotify/download?${new URLSearchParams({
+            url: record.sourceUrl,
+            title: safeTitle,
+            artist: record.author || "",
+          }).toString()}`,
+        );
+      }
+
       // 4. YouTube
       if (record.platform === "youtube" && record.sourceUrl && isNativeYouTubeAvailable()) {
         setProgressState({ percent: 5, status: "Fetching YouTube streams…" });
@@ -474,19 +542,21 @@ export default function History() {
             Download History
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-            Tap Re-download to save any past video, GIF, or audio again. Clearing cache in Settings also clears this list.
+            Tap any thumbnail to preview, copy the original link, or re-download past media.
           </p>
         </div>
         {localRecords.length > 0 && (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Badge variant="outline" className="bg-primary/10 border-primary/30 text-primary font-bold font-mono text-[11px]">
-              {localRecords.length}
-            </Badge>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-xs font-mono font-bold tabular-nums text-muted-foreground whitespace-nowrap">
+              {visibleRecords.length === localRecords.length
+                ? `${localRecords.length} saved`
+                : `${visibleRecords.length} / ${localRecords.length}`}
+            </span>
             <Button
               size="sm"
               variant="outline"
               onClick={handleClearHistory}
-              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-destructive border-border gap-1 rounded-xl"
+              className="h-9 px-3 text-xs text-muted-foreground hover:text-destructive border-border gap-1.5 rounded-xl whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Clear</span>
@@ -495,98 +565,196 @@ export default function History() {
         )}
       </header>
 
-      {/* Platform filter pills when multiple platforms exist */}
-      {availablePlatforms.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setPlatformFilter("all")}
-            className={`rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-              platformFilter === "all"
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            All ({localRecords.length})
-          </button>
-          {availablePlatforms.map((plat) => (
-            <button
-              key={plat}
-              type="button"
-              onClick={() => setPlatformFilter(plat)}
-              className={`rounded-full border px-3 py-1 text-[11px] font-bold capitalize transition-colors ${
-                platformFilter === plat
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
+      {/* Search + Sort toolbar */}
+      {localRecords.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title, creator, quality, or link…"
+                aria-label="Search download history"
+                data-testid="input-history-search"
+                className="h-10 pl-9 pr-9 rounded-xl bg-card border-border text-sm"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Sort downloads"
+              className="inline-flex items-center rounded-xl border border-border bg-card p-1 shrink-0 self-start sm:self-auto"
             >
-              {plat === "twitter" ? "X / Twitter" : plat === "terabox" ? "TeraBox" : plat}
-            </button>
-          ))}
+              {(
+                [
+                  { id: "newest", label: "Newest" },
+                  { id: "oldest", label: "Oldest" },
+                  { id: "platform", label: "Platform" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortMode(opt.id)}
+                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    sortMode === opt.id
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Platform filter bar when multiple platforms exist */}
+          {availablePlatforms.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPlatformFilter("all")}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  platformFilter === "all"
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All ({localRecords.length})
+              </button>
+              {availablePlatforms.map((plat) => (
+                <button
+                  key={plat}
+                  type="button"
+                  onClick={() => setPlatformFilter(plat)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold capitalize whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    platformFilter === plat
+                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {plat === "twitter" ? "X / Twitter" : plat === "terabox" ? "TeraBox" : plat}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {visibleRecords.length === 0 ? (
-        <div className="animate-card-bounce-in text-center py-16 border border-border border-dashed rounded-2xl bg-card p-6 space-y-3">
-          <div className="w-16 h-16 bg-primary/10 border border-primary/25 rounded-2xl flex items-center justify-center mx-auto text-primary">
-            <HistoryIcon className="w-8 h-8" />
+        <div className="animate-card-bounce-in text-center py-14 border border-border border-dashed rounded-2xl bg-card p-6 space-y-3">
+          <div className="w-14 h-14 bg-primary/10 border border-primary/25 rounded-2xl flex items-center justify-center mx-auto text-primary">
+            {hasActiveFilter ? (
+              <Search className="w-7 h-7" />
+            ) : (
+              <HistoryIcon className="w-7 h-7" />
+            )}
           </div>
-          <h2 className="text-xl font-syne font-bold">No Download History Yet</h2>
+          <h2 className="text-lg font-syne font-bold">
+            {hasActiveFilter ? "No Matching Downloads" : "No Download History Yet"}
+          </h2>
           <p className="text-muted-foreground text-xs max-w-xs mx-auto leading-relaxed">
-            Videos, GIFs, and audio you download will appear here automatically so you can re-download them anytime.
+            {hasActiveFilter
+              ? "Try a different keyword or switch back to all platforms."
+              : "Videos, GIFs, and audio you download will appear here automatically so you can re-download them anytime."}
           </p>
+          {hasActiveFilter && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearchQuery("");
+                setPlatformFilter("all");
+              }}
+              className="h-9 rounded-xl px-4 text-xs font-semibold"
+            >
+              Reset search &amp; filter
+            </Button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
           {visibleRecords.map((record, index) => {
             const isDownloadingThis = redownloadingId === record.id;
+            const isCopied = copiedId === record.id;
             const PlatformIcon =
               record.platform === "youtube"
                 ? SiYoutube
-                : record.platform === "facebook"
-                  ? SiFacebook
-                  : record.platform === "twitter"
-                    ? SiX
-                    : record.platform === "pinterest"
-                      ? SiPinterest
-                      : record.platform === "instagram"
-                        ? SiInstagram
-                        : record.platform === "reddit"
-                          ? SiReddit
-                          : record.platform === "threads"
-                            ? SiThreads
-                            : record.platform === "terabox"
-                              ? HardDrive
-                              : SiTiktok;
+                : record.platform === "spotify"
+                  ? SiSpotify
+                  : record.platform === "facebook"
+                    ? SiFacebook
+                    : record.platform === "twitter"
+                      ? SiX
+                      : record.platform === "pinterest"
+                        ? SiPinterest
+                        : record.platform === "instagram"
+                          ? SiInstagram
+                          : record.platform === "reddit"
+                            ? SiReddit
+                            : record.platform === "threads"
+                              ? SiThreads
+                              : record.platform === "terabox"
+                                ? HardDrive
+                                : SiTiktok;
 
             return (
               <Card
-                key={`${platformFilter}-${record.id}`}
+                key={`${platformFilter}-${sortMode}-${record.id}`}
                 data-scroll-reveal=""
                 style={
-                  { "--stack-index": Math.min(index, 8) } as React.CSSProperties
+                  {
+                    "--stack-index": Math.min(index, 8),
+                    contentVisibility: "auto",
+                    containIntrinsicSize: "auto 156px",
+                  } as React.CSSProperties
                 }
                 className="animate-card-stack-in border-border bg-card overflow-hidden hover:border-primary/40 transition-all duration-200 shadow-sm rounded-2xl"
               >
                 <CardContent className="p-3 space-y-2.5">
                   <div className="flex gap-3 items-center">
-                    <div className="w-16 h-16 rounded-xl bg-secondary shrink-0 relative overflow-hidden border border-border">
-                      {record.thumbnail ? (
+                    {record.thumbnail ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRecord(record)}
+                        aria-label={`Preview ${record.title || "media"}`}
+                        className="group w-16 h-16 rounded-xl bg-secondary shrink-0 relative overflow-hidden border border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
                         <img
                           src={record.thumbnail}
                           alt={record.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <Download className="w-5 h-5 text-muted-foreground" />
+                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
+                          <Maximize2 className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
                         </div>
-                      )}
-                      <div className="absolute top-1 left-1 bg-black/75 p-1 rounded-md text-white">
-                        <PlatformIcon className="w-2.5 h-2.5" />
+                        <div className="absolute top-1 left-1 bg-black/75 p-1 rounded-md text-white">
+                          <PlatformIcon className="w-2.5 h-2.5" />
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl bg-secondary shrink-0 relative overflow-hidden border border-border flex items-center justify-center">
+                        <Download className="w-5 h-5 text-muted-foreground" />
+                        <div className="absolute top-1 left-1 bg-black/75 p-1 rounded-md text-white">
+                          <PlatformIcon className="w-2.5 h-2.5" />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     <div className="flex-1 min-w-0 space-y-1">
                       <h3 className="font-bold text-xs line-clamp-2 leading-snug">
@@ -596,17 +764,11 @@ export default function History() {
                         @{String(record.authorUsername || record.author).replace(/^@/, "")}
                       </p>
 
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <Badge
-                          variant="secondary"
-                          className="text-[9px] px-2 py-0 h-4 bg-primary/15 border-primary/30 text-primary font-bold uppercase"
-                        >
-                          {record.quality}
-                        </Badge>
-                        <span className="text-[10px] text-muted-foreground font-mono">
-                          {safeRelativeDate(record.downloadedAt)}
-                        </span>
-                      </div>
+                      <p className="text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                        <span className="font-bold uppercase text-primary">{record.quality}</span>
+                        <span className="mx-1.5 opacity-50">·</span>
+                        <span>{safeRelativeDate(record.downloadedAt)}</span>
+                      </p>
                     </div>
 
                     <button
@@ -614,7 +776,7 @@ export default function History() {
                       disabled={isDownloadingThis}
                       onClick={() => handleRemoveOne(record.id)}
                       aria-label="Remove from history"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center self-start rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center self-start rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -627,22 +789,82 @@ export default function History() {
                       className=""
                     />
                   ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleRedownload(record)}
-                      disabled={redownloadingId !== null}
-                      className="h-9 w-full px-3 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl flex items-center justify-center gap-1.5 shadow-sm"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Re-download</span>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleRedownload(record)}
+                        disabled={redownloadingId !== null}
+                        className="h-10 flex-1 px-3 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>Re-download</span>
+                      </Button>
+                      {(record.sourceUrl || record.downloadUrl) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleCopyLink(record)}
+                          aria-label="Copy source link"
+                          className="h-10 px-3 text-xs font-semibold rounded-xl border-border text-muted-foreground hover:text-foreground whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              <span className="text-emerald-500">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </CardContent>
               </Card>
             );
           })}
         </div>
+      )}
+
+      {previewRecord && previewRecord.thumbnail && (
+        <Suspense fallback={null}>
+          <MediaPreviewModal
+            open={Boolean(previewRecord)}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) setPreviewRecord(null);
+            }}
+            kind="image"
+            src={previewRecord.thumbnail}
+            title={previewRecord.title || "Downloaded Media"}
+            subtitle={`@${String(previewRecord.authorUsername || previewRecord.author).replace(/^@/, "")} · ${previewRecord.quality} · ${safeRelativeDate(previewRecord.downloadedAt)}`}
+            footer={
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-white/70 truncate capitalize">
+                  {previewRecord.platform === "twitter"
+                    ? "X / Twitter"
+                    : previewRecord.platform === "terabox"
+                      ? "TeraBox"
+                      : previewRecord.platform}
+                </span>
+                {(previewRecord.sourceUrl || previewRecord.downloadUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink(previewRecord)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy Source Link
+                  </button>
+                )}
+              </div>
+            }
+          />
+        </Suspense>
       )}
     </div>
   );

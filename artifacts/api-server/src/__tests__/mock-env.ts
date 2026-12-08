@@ -38,6 +38,7 @@ const ALL_TABLES: Array<Record<string, unknown>> = [
   schema.announcementsTable as unknown as Record<string, unknown>,
   schema.suggestionsTable as unknown as Record<string, unknown>,
   schema.suggestionVotesTable as unknown as Record<string, unknown>,
+  schema.suggestionCommentsTable as unknown as Record<string, unknown>,
   schema.downloadHistoryTable as unknown as Record<string, unknown>,
   schema.adminSettingsTable as unknown as Record<string, unknown>,
   schema.monitoredAccountsTable as unknown as Record<string, unknown>,
@@ -331,6 +332,10 @@ function applyDefaults(tableName: string, values: Row): Row {
     row.reviewedAt ??= null;
     row.archivedAt ??= null;
     row.updatedAt ??= now;
+  } else if (tableName === "suggestion_comments") {
+    row.authorName ??= "Anonymous";
+    row.isAdmin ??= false;
+    row.replyTo ??= null;
   } else if (tableName === "download_history") {
     row.downloadedAt ??= now;
   }
@@ -573,20 +578,50 @@ export async function setupTestEnv() {
     const mockDb = buildMockDb();
     const mockModule = (mock.module as unknown as (
       specifier: string,
-      options: { exports: Record<string, unknown> },
+      options: { namedExports: Record<string, unknown> },
     ) => void).bind(mock);
 
+    const mockDbStatus = {
+      mode: "fallback" as const,
+      source: "none" as const,
+      maskedUrl: null,
+      host: null,
+      databaseName: null,
+      connected: false,
+      isUsingMockDb: true,
+      canUndo: false,
+      canRedo: false,
+      previousSummary: null,
+      redoSummary: null,
+      lastAction: "initial" as const,
+      lastChangedAt: null,
+    };
+
     mockModule("@workspace/db", {
-      exports: {
+      namedExports: {
         ...schema,
         db: mockDb,
         pool: {},
+        isUsingMockDb: true,
+        getActivePool: () => null,
+        getDatabaseConnectionStatus: () => mockDbStatus,
+        testDatabaseConnection: async () => ({ ok: false as const, error: "Mock database in tests" }),
+        connectDatabaseUrl: async () => ({ ok: true as const, status: mockDbStatus }),
+        removeDatabaseConnection: async () => mockDbStatus,
+        restorePreviousDatabaseConnection: async () => ({
+          ok: false as const,
+          error: "No previous database connection is available to restore.",
+        }),
+        redoDatabaseConnection: async () => ({
+          ok: false as const,
+          error: "No undone database change is available to re-apply.",
+        }),
       },
     });
 
     const mockApps: Array<{ name: string }> = [];
     mockModule("firebase-admin/app", {
-      exports: {
+      namedExports: {
         cert: (sa: unknown) => sa,
         getApps: () => mockApps,
         initializeApp: (_opts: unknown, name = "[DEFAULT]") => {
@@ -598,7 +633,7 @@ export async function setupTestEnv() {
     });
 
     mockModule("firebase-admin/messaging", {
-      exports: {
+      namedExports: {
         getMessaging: () => ({
           async sendEachForMulticast(payload: MulticastCall) {
             mockStore.multicastCalls.push(payload);

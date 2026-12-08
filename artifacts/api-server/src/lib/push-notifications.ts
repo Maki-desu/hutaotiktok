@@ -11,14 +11,25 @@ export type PushResult =
   | { status: "skipped"; deviceCount: number; deliveredCount: 0 };
 
 export interface UserPushStreamEvent {
-  type: "connected" | "custom_push" | "announcement" | "app_update";
+  type:
+    | "connected"
+    | "custom_push"
+    | "announcement"
+    | "app_update"
+    | "cloud_update"
+    | "cloud_announcement";
   id?: number;
+  broadcastId?: string;
   versionCode?: number;
   timestamp: string;
 }
 
 type UserPushListener = (event: UserPushStreamEvent) => void;
 const userPushListeners = new Set<UserPushListener>();
+
+export function getUserPushSubscriberCount(): number {
+  return userPushListeners.size;
+}
 
 export function subscribeUserPushEvents(listener: UserPushListener): () => void {
   userPushListeners.add(listener);
@@ -199,5 +210,45 @@ export async function notifyCustomPushDevices(
       route: targetRoute,
     },
     contextLabel: "custom push",
+  });
+}
+
+export async function notifyCloudBroadcastDevices(params: {
+  id: string;
+  kind: "update" | "announcement";
+  versionName?: string | null;
+  title: string;
+  message: string;
+  accentType: string;
+  actionUrl?: string | null;
+}): Promise<PushResult> {
+  emitUserPushEvent({
+    type: params.kind === "update" ? "cloud_update" : "cloud_announcement",
+    broadcastId: params.id,
+  });
+
+  const heading =
+    params.kind === "update"
+      ? params.versionName?.trim()
+        ? `HutaoTik ${params.versionName.trim()} — ${params.title.trim()}`
+        : params.title.trim() || "HutaoTik Cloud Update"
+      : params.title.trim() || "HutaoTik Announcement";
+
+  const body = params.message.trim().slice(0, 240);
+
+  return sendMulticastToRegisteredDevices({
+    title: heading.slice(0, 120),
+    body: body || "Open OPT in HutaoTik to view this message.",
+    channelId:
+      params.kind === "update" ? "hutaotik_updates" : "hutaotik_announcements",
+    data: {
+      type: params.kind === "update" ? "cloud_update" : "cloud_announcement",
+      broadcastId: params.id,
+      kind: params.kind,
+      accentType: params.accentType,
+      ...(params.versionName ? { versionName: params.versionName } : {}),
+      ...(params.actionUrl ? { actionUrl: params.actionUrl } : {}),
+    },
+    contextLabel: params.kind === "update" ? "cloud update" : "cloud announcement",
   });
 }

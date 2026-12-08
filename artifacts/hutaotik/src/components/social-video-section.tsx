@@ -7,8 +7,10 @@ import {
   Image as ImageIcon,
   Loader2,
   LockKeyhole,
+  Play,
   RefreshCw,
 } from "lucide-react";
+import { MediaPreviewModal } from "@/components/custom-media-preview";
 import { SiInstagram, SiPinterest, SiReddit, SiThreads } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -159,12 +161,19 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [error, setError] = useState<string | null>(null);
   const [thumbFailed, setThumbFailed] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [retryState, setRetryState] = useState<{ key: string; count: number }>({
+    key: `${platform}:${url}`,
+    count: 0,
+  });
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{
     filename: string;
     folder: string;
   } | null>(null);
   const { toast } = useToast();
+
+  const currentCacheKey = `${platform}:${url}`;
+  const retryCount = retryState.key === currentCacheKey ? retryState.count : 0;
 
   useEffect(() => {
     const cacheKey = `${platform}:${url}`;
@@ -402,7 +411,12 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setRetryCount((count) => count + 1)}
+          onClick={() =>
+            setRetryState((prev) => ({
+              key: currentCacheKey,
+              count: prev.key === currentCacheKey ? prev.count + 1 : 1,
+            }))
+          }
           className="w-full h-9 rounded-xl text-xs font-semibold gap-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -419,26 +433,40 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
   return (
     <div className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
       <div className="flex gap-4 p-4">
-        <div className="relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          aria-label={`Open ${providerName} ${isImage ? "image" : "video"} preview`}
+          className="group/thumb relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 cursor-pointer"
+        >
           {info.thumbnail && !thumbFailed ? (
             <img
               src={info.thumbnail}
               alt=""
               referrerPolicy="no-referrer"
               onError={() => setThumbFailed(true)}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-[1.04]"
             />
           ) : (
             <ProviderIcon
               className={`w-8 h-8 ${mutedIconClass}`}
             />
           )}
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition-colors duration-150 group-hover/thumb:bg-black/40">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white shadow-lg backdrop-blur-md transition-transform duration-150 group-hover/thumb:scale-105">
+              {isImage ? (
+                <ImageIcon className="w-4 h-4" />
+              ) : (
+                <Play className="w-4 h-4 fill-white ml-0.5" />
+              )}
+            </span>
+          </span>
           {!isImage && info.duration > 0 && (
-            <div className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-mono px-1 py-px rounded">
+            <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
               {formatDuration(info.duration)}
             </div>
           )}
-        </div>
+        </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ProviderIcon
@@ -529,6 +557,23 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
           </p>
         )}
       </div>
+
+      {previewOpen && (
+        <MediaPreviewModal
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          kind={isImage ? "image" : "video"}
+          src={
+            isImage
+              ? info.directUrl || info.thumbnail || undefined
+              : info.directUrl ||
+                apiUrl(`/api/${platform}/download?${new URLSearchParams({ url, title: info.title || providerName }).toString()}`)
+          }
+          poster={info.thumbnail || undefined}
+          title={info.title || `${providerName} ${isImage ? "Image" : "Video"}`}
+          subtitle={`${providerName} · ${info.channelName}`}
+        />
+      )}
     </div>
   );
 }

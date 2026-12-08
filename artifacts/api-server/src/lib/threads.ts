@@ -55,8 +55,22 @@ interface CachedThreadsEntry {
 }
 
 const CACHE_TTL_MS = 300_000;
+const MAX_CACHE_ENTRIES = 100;
 const threadsCache = new Map<string, CachedThreadsEntry>();
 const threadsInFlight = new Map<string, Promise<CachedThreadsEntry | null>>();
+
+function setThreadsCacheEntry(key: string, entry: CachedThreadsEntry): void {
+  const now = Date.now();
+  for (const [k, existing] of threadsCache) {
+    if (existing.expiresAt <= now) threadsCache.delete(k);
+  }
+  while (threadsCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = threadsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    threadsCache.delete(oldestKey);
+  }
+  threadsCache.set(key, entry);
+}
 
 export function isThreadsUrl(input: string): boolean {
   const parsed = parseSafeHttpUrl(input, THREADS_HOSTS);
@@ -305,13 +319,13 @@ async function resolveThreadsEntry(rawUrl: string): Promise<CachedThreadsEntry |
   const task = (async (): Promise<CachedThreadsEntry | null> => {
     const direct = await resolveThreadsDirect(cleaned);
     if (direct) {
-      threadsCache.set(cleaned, direct);
+      setThreadsCacheEntry(cleaned, direct);
       return direct;
     }
 
     const yt = await resolveThreadsViaYtDlp(cleaned);
     if (yt) {
-      threadsCache.set(cleaned, yt);
+      setThreadsCacheEntry(cleaned, yt);
       return yt;
     }
 
@@ -345,11 +359,13 @@ async function downloadDirectMediaToTemp(
   });
 
   if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Threads media server returned HTTP ${response.status}`);
   }
 
   const ct = (response.headers.get("content-type") ?? "").toLowerCase();
   if (ct.includes("text/html") || ct.includes("application/json")) {
+    await response.body.cancel().catch(() => {});
     throw new Error("Threads returned a web page instead of media.");
   }
 

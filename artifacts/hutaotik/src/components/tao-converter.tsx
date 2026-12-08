@@ -29,8 +29,14 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { DownloadProgressCard } from "@/components/download-progress-card";
+import {
+  CustomAudioPreview,
+  CustomImagePreview,
+  CustomVideoPreview,
+} from "@/components/custom-media-preview";
 import type { DownloadProgressState } from "@/lib/download-progress";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 import {
   buildConvertedFilename,
   DEFAULT_CONVERSION_OPTIONS,
@@ -171,10 +177,9 @@ export function TaoConverterSection({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const { openMediaPicker } = useHutaoMediaPicker();
 
+  const loadSelectedFile = async (file: File) => {
     if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
     clearConvertedResult();
 
@@ -194,6 +199,23 @@ export function TaoConverterSection({
     } finally {
       setInspecting(false);
     }
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    await loadSelectedFile(file);
+  };
+
+  const handleOpenPicker = async () => {
+    const files = await openMediaPicker({
+      accept:
+        "video/*,audio/*,image/*,.webp,.gif,.mp4,.mov,.mkv,.webm,.avi,.3gp,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.png,.jpg,.jpeg,.bmp,.avif,.svg",
+      multiple: false,
+      title: "Select Media for TaoConverter",
+      subtitle: "Video, Audio, Image, GIF, or WebP",
+    });
+    if (files[0]) await loadSelectedFile(files[0]);
   };
 
   const handleSelectTarget = (targetId: TargetFormatId) => {
@@ -329,7 +351,7 @@ export function TaoConverterSection({
         <button
           type="button"
           data-testid="tao-converter-pick-btn"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handleOpenPicker()}
           className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
         >
           <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
@@ -388,7 +410,7 @@ export function TaoConverterSection({
                   variant="outline"
                   size="sm"
                   disabled={isConverting || isSaving}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handleOpenPicker()}
                   className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                 >
                   Change
@@ -408,24 +430,30 @@ export function TaoConverterSection({
             </div>
 
             {sourcePreviewUrl && detected && (
-              <div className="rounded-lg overflow-hidden border border-border/60 bg-black/40 flex items-center justify-center max-h-36">
+              <div>
                 {detected.kind === "video" ? (
-                  <video
+                  <CustomVideoPreview
                     src={sourcePreviewUrl}
-                    controls
-                    playsInline
+                    title={activeSummary.name}
+                    subtitle={detected.format.toUpperCase()}
+                    compact
                     preload="metadata"
-                    className="max-h-36 w-full object-contain"
+                    maxHeightClassName="max-h-36"
+                    className="rounded-xl"
                   />
                 ) : detected.kind === "audio" ? (
-                  <div className="w-full p-2.5">
-                    <audio src={sourcePreviewUrl} controls className="w-full h-9" />
-                  </div>
+                  <CustomAudioPreview
+                    src={sourcePreviewUrl}
+                    title={activeSummary.name}
+                    subtitle={detected.format.toUpperCase()}
+                  />
                 ) : (
-                  <img
+                  <CustomImagePreview
                     src={sourcePreviewUrl}
                     alt={activeSummary.name}
-                    className="max-h-36 w-auto object-contain"
+                    title={activeSummary.name}
+                    subtitle={detected.format.toUpperCase()}
+                    maxHeightClassName="max-h-36"
                   />
                 )}
               </div>
@@ -721,23 +749,29 @@ export function TaoConverterSection({
                     </Badge>
                   </div>
 
-                  <div className="rounded-lg overflow-hidden border border-border/60 bg-black/45 flex items-center justify-center max-h-44">
+                  <div>
                     {convertedOutput.mimeType.startsWith("video/") ? (
-                      <video
+                      <CustomVideoPreview
                         src={convertedOutput.previewUrl}
-                        controls
-                        playsInline
-                        className="max-h-44 w-full object-contain"
+                        title={`${selectedTarget.label} (.${convertedOutput.extension})`}
+                        subtitle={formatBytes(convertedOutput.size)}
+                        compact
+                        maxHeightClassName="max-h-44"
+                        className="rounded-xl"
                       />
                     ) : convertedOutput.mimeType.startsWith("audio/") ? (
-                      <div className="w-full p-2.5">
-                        <audio src={convertedOutput.previewUrl} controls className="w-full h-9" />
-                      </div>
+                      <CustomAudioPreview
+                        src={convertedOutput.previewUrl}
+                        title={`${selectedTarget.label} (.${convertedOutput.extension})`}
+                        subtitle={formatBytes(convertedOutput.size)}
+                      />
                     ) : (
-                      <img
+                      <CustomImagePreview
                         src={convertedOutput.previewUrl}
                         alt="Converted output preview"
-                        className="max-h-44 w-auto object-contain"
+                        title={`${selectedTarget.label} (.${convertedOutput.extension})`}
+                        subtitle={formatBytes(convertedOutput.size)}
+                        maxHeightClassName="max-h-44"
                       />
                     )}
                   </div>

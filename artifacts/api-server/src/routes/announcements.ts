@@ -13,9 +13,22 @@ import { requireAdmin } from "../middlewares/admin";
 import { notifyAnnouncementDevices } from "../lib/push-notifications";
 
 const router: IRouter = Router();
+const ANNOUNCEMENTS_TTL_MS = 30_000;
+let cachedAnnouncements: { expiresAt: number; payload: unknown } | null = null;
+
+export function invalidateAnnouncementsCache(): void {
+  cachedAnnouncements = null;
+}
 
 router.get("/announcements", async (_req, res): Promise<void> => {
-  const now = new Date();
+  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  const nowMs = Date.now();
+  if (cachedAnnouncements && cachedAnnouncements.expiresAt > nowMs) {
+    res.json(cachedAnnouncements.payload);
+    return;
+  }
+
+  const now = new Date(nowMs);
   const announcements = await db
     .select()
     .from(announcementsTable)
@@ -34,11 +47,13 @@ router.get("/announcements", async (_req, res): Promise<void> => {
     )
     .orderBy(announcementsTable.createdAt);
 
-  res.json(ListAnnouncementsResponse.parse(announcements.map(a => ({
+  const payload = ListAnnouncementsResponse.parse(announcements.map(a => ({
     ...a,
     expiresAt: a.expiresAt ? a.expiresAt.toISOString() : null,
     createdAt: a.createdAt.toISOString(),
-  }))));
+  })));
+  cachedAnnouncements = { expiresAt: nowMs + ANNOUNCEMENTS_TTL_MS, payload };
+  res.json(payload);
 });
 
 router.get("/admin/announcements", requireAdmin, async (_req, res): Promise<void> => {
@@ -74,6 +89,7 @@ router.post("/admin/announcements", requireAdmin, async (req, res): Promise<void
     .values({ content, colorType, expiresAt, isPermanent, isActive: true })
     .returning();
 
+  cachedAnnouncements = null;
   const push = await notifyAnnouncementDevices(announcement.id, announcement.colorType, announcement.content);
 
   res.status(201).json({
@@ -125,6 +141,7 @@ router.put("/admin/announcements/:id", requireAdmin, async (req, res): Promise<v
     return;
   }
 
+  cachedAnnouncements = null;
   res.json({
     ...announcement,
     expiresAt: announcement.expiresAt ? announcement.expiresAt.toISOString() : null,
@@ -149,6 +166,7 @@ router.delete("/admin/announcements/:id", requireAdmin, async (req, res): Promis
     return;
   }
 
+  cachedAnnouncements = null;
   res.json({ success: true });
 });
 

@@ -9,8 +9,10 @@ import {
   Film,
   FolderCheck,
   Loader2,
+  Play,
 } from "lucide-react";
 import { SiX } from "react-icons/si";
+import { MediaPreviewModal } from "@/components/custom-media-preview";
 import { apiUrl } from "@/lib/api-url";
 import { saveBlobToDevice } from "@/lib/download-folder";
 import {
@@ -117,6 +119,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
     filename: string;
     folder: string;
   } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const { toast } = useToast();
 
   const downloading = downloadingMode !== null;
@@ -494,25 +497,40 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
   return (
     <div className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
       <div className="flex gap-4 p-4">
-        <div className="relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          aria-label="Open X video preview"
+          className="group/thumb relative w-32 shrink-0 rounded-xl overflow-hidden aspect-video bg-secondary border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 cursor-pointer"
+        >
           {info.thumbnail ? (
-            <img src={info.thumbnail} alt={info.title} className="w-full h-full object-cover" />
+            <img
+              src={info.thumbnail}
+              alt={info.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-[1.04]"
+            />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
               <SiX className="w-8 h-8 text-foreground/30" />
             </div>
           )}
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition-colors duration-150 group-hover/thumb:bg-black/40">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white shadow-lg backdrop-blur-md transition-transform duration-150 group-hover/thumb:scale-105">
+              <Play className="w-4 h-4 fill-white ml-0.5" />
+            </span>
+          </span>
           {isGifPost && (
             <div className="absolute top-1 left-1 bg-primary text-primary-foreground text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shadow">
               GIF
             </div>
           )}
           {info.duration > 0 && (
-            <div className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-mono px-1 py-px rounded">
+            <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
               {formatDuration(info.duration)}
             </div>
           )}
-        </div>
+        </button>
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <div className="flex items-start gap-1.5">
             <p className="text-sm font-semibold leading-snug line-clamp-2 flex-1">{info.title}</p>
@@ -673,6 +691,19 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
           </>
         )}
       </div>
+      <MediaPreviewModal
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        kind="video"
+        src={
+          selectedFormat?.downloadUrl ||
+          info.formats[0]?.downloadUrl ||
+          apiUrl(`/api/twitter/download?url=${encodeURIComponent(url)}&quality=best`)
+        }
+        poster={info.thumbnail || undefined}
+        title={info.title}
+        subtitle={`@${info.channelName}${info.duration > 0 ? ` · ${formatDuration(info.duration)}` : ""}${isGifPost ? " · GIF" : ""}`}
+      />
     </div>
   );
 }

@@ -19,11 +19,6 @@
             android:launchMode="singleTask"
             android:exported="true">
 
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- Share target filter for receiving shared TikTok, YouTube, or Facebook links -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -32,6 +27,86 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Default launcher entry (HutaoTik or Hutaotik Admin) -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity=".MainActivity"
+            android:label="${appLabel}"
+            android:icon="@mipmap/${appIcon}"
+            android:roundIcon="@mipmap/${appRoundIcon}"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Character-themed launcher aliases toggled via PackageManager -->
+        <activity-alias android:name=".Launcher_lily" android:targetActivity=".MainActivity" android:label="Lily" android:icon="@mipmap/ic_launcher_char_lily" android:roundIcon="@mipmap/ic_launcher_char_lily" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_robin" android:targetActivity=".MainActivity" android:label="Robin" android:icon="@mipmap/ic_launcher_char_robin" android:roundIcon="@mipmap/ic_launcher_char_robin" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_yangyang" android:targetActivity=".MainActivity" android:label="Yangyang" android:icon="@mipmap/ic_launcher_char_yangyang" android:roundIcon="@mipmap/ic_launcher_char_yangyang" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_phrolova" android:targetActivity=".MainActivity" android:label="Phrolova" android:icon="@mipmap/ic_launcher_char_phrolova" android:roundIcon="@mipmap/ic_launcher_char_phrolova" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_furina" android:targetActivity=".MainActivity" android:label="Furina" android:icon="@mipmap/ic_launcher_char_furina" android:roundIcon="@mipmap/ic_launcher_char_furina" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_sandrone" android:targetActivity=".MainActivity" android:label="Sandrone" android:icon="@mipmap/ic_launcher_char_sandrone" android:roundIcon="@mipmap/ic_launcher_char_sandrone" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_perlica" android:targetActivity=".MainActivity" android:label="Perlica" android:icon="@mipmap/ic_launcher_char_perlica" android:roundIcon="@mipmap/ic_launcher_char_perlica" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_frieren" android:targetActivity=".MainActivity" android:label="Frieren" android:icon="@mipmap/ic_launcher_char_frieren" android:roundIcon="@mipmap/ic_launcher_char_frieren" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_denia" android:targetActivity=".MainActivity" android:label="Denia" android:icon="@mipmap/ic_launcher_char_denia" android:roundIcon="@mipmap/ic_launcher_char_denia" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_columbina" android:targetActivity=".MainActivity" android:label="Columbina" android:icon="@mipmap/ic_launcher_char_columbina" android:roundIcon="@mipmap/ic_launcher_char_columbina" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_hutao" android:targetActivity=".MainActivity" android:label="Hu Tao" android:icon="@mipmap/ic_launcher_char_hutao" android:roundIcon="@mipmap/ic_launcher_char_hutao" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_yaemiko" android:targetActivity=".MainActivity" android:label="Yae Miko" android:icon="@mipmap/ic_launcher_char_yaemiko" android:roundIcon="@mipmap/ic_launcher_char_yaemiko" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_zibai" android:targetActivity=".MainActivity" android:label="Zibai" android:icon="@mipmap/ic_launcher_char_zibai" android:roundIcon="@mipmap/ic_launcher_char_zibai" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_linnea" android:targetActivity=".MainActivity" android:label="Linnea" android:icon="@mipmap/ic_launcher_char_linnea" android:roundIcon="@mipmap/ic_launcher_char_linnea" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_kurumi" android:targetActivity=".MainActivity" android:label="Kurumi" android:icon="@mipmap/ic_launcher_char_kurumi" android:roundIcon="@mipmap/ic_launcher_char_kurumi" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_eula" android:targetActivity=".MainActivity" android:label="Eula" android:icon="@mipmap/ic_launcher_char_eula" android:roundIcon="@mipmap/ic_launcher_char_eula" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_yoimiya" android:targetActivity=".MainActivity" android:label="Yoimiya" android:icon="@mipmap/ic_launcher_char_yoimiya" android:roundIcon="@mipmap/ic_launcher_char_yoimiya" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_shorekeeper" android:targetActivity=".MainActivity" android:label="Shorekeeper" android:icon="@mipmap/ic_launcher_char_shorekeeper" android:roundIcon="@mipmap/ic_launcher_char_shorekeeper" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_phoebe" android:targetActivity=".MainActivity" android:label="Phoebe" android:icon="@mipmap/ic_launcher_char_phoebe" android:roundIcon="@mipmap/ic_launcher_char_phoebe" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_si" android:targetActivity=".MainActivity" android:label="Si" android:icon="@mipmap/ic_launcher_char_si" android:roundIcon="@mipmap/ic_launcher_char_si" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_sigrika" android:targetActivity=".MainActivity" android:label="Sigrika" android:icon="@mipmap/ic_launcher_char_sigrika" android:roundIcon="@mipmap/ic_launcher_char_sigrika" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
 
         <service
             android:name=".DownloadForegroundService"

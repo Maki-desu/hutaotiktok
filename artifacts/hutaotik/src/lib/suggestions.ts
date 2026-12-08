@@ -15,6 +15,16 @@ export const ALLOWED_REPORT_IMAGE_TYPES = new Set([
 ]);
 const SAFE_SUGGESTION_IMAGE_PATTERN = /^\/api\/uploads\/suggestions\/[a-f0-9]{16,64}\.(png|jpg|webp|gif)$/i;
 
+export interface SuggestionComment {
+  id: number;
+  suggestionId: number;
+  authorName: string;
+  content: string;
+  isAdmin: boolean;
+  replyTo: "admin" | null;
+  createdAt: string;
+}
+
 export interface SuggestionItem {
   id: number;
   authorName: string;
@@ -27,6 +37,8 @@ export interface SuggestionItem {
   reviewedAt: string | null;
   archivedAt: string | null;
   autoArchiveAt: string | null;
+  comments?: SuggestionComment[];
+  commentCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -155,13 +167,42 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
+function normalizeComment(raw: Record<string, unknown>, fallbackSuggestionId = 0): SuggestionComment {
+  const item = raw as unknown as Partial<SuggestionComment>;
+  const isAdmin = item.isAdmin === true;
+  return {
+    id: typeof item.id === "number" ? item.id : 0,
+    suggestionId: typeof item.suggestionId === "number" ? item.suggestionId : fallbackSuggestionId,
+    authorName:
+      typeof item.authorName === "string" && item.authorName.trim()
+        ? item.authorName
+        : isAdmin
+          ? "Admin"
+          : "Anonymous",
+    content: typeof item.content === "string" ? item.content : "",
+    isAdmin,
+    replyTo: item.replyTo === "admin" ? "admin" : null,
+    createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+  };
+}
+
 function normalizeSuggestion(raw: Record<string, unknown>): SuggestionItem {
   const item = raw as unknown as Partial<SuggestionItem>;
+  const id = typeof item.id === "number" ? item.id : 0;
   const imageUrls = Array.isArray(item.imageUrls)
     ? item.imageUrls.filter(isSafeSuggestionImagePath).slice(0, MAX_REPORT_IMAGES)
     : [];
+  const comments = Array.isArray(raw.comments)
+    ? raw.comments
+        .filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
+        .map((entry) => normalizeComment(entry, id))
+    : [];
+  const commentCount =
+    typeof item.commentCount === "number" && Number.isFinite(item.commentCount)
+      ? Math.max(comments.length, item.commentCount)
+      : comments.length;
   return {
-    id: typeof item.id === "number" ? item.id : 0,
+    id,
     authorName: typeof item.authorName === "string" && item.authorName ? item.authorName : "Anonymous",
     content: typeof item.content === "string" ? item.content : "",
     imageUrls,
@@ -177,6 +218,8 @@ function normalizeSuggestion(raw: Record<string, unknown>): SuggestionItem {
     reviewedAt: typeof item.reviewedAt === "string" ? item.reviewedAt : null,
     archivedAt: typeof item.archivedAt === "string" ? item.archivedAt : null,
     autoArchiveAt: typeof item.autoArchiveAt === "string" ? item.autoArchiveAt : null,
+    comments,
+    commentCount,
     createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
     updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
   };
@@ -270,4 +313,33 @@ export async function toggleSuggestionUpvote(
     upvotes: typeof data.upvotes === "number" ? Math.max(0, data.upvotes) : 0,
     hasUpvoted: data.hasUpvoted === true,
   };
+}
+
+export async function submitSuggestionComment(input: {
+  suggestionId: number;
+  authorName: string;
+  content: string;
+  replyTo?: "admin" | null;
+}): Promise<{ comment: SuggestionComment; commentCount: number }> {
+  const res = await fetch(apiUrl(`/api/suggestions/${input.suggestionId}/comments`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      authorName: input.authorName.trim(),
+      content: input.content.trim(),
+      replyTo: input.replyTo === "admin" ? "admin" : null,
+    }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data.comment || typeof data.comment !== "object") {
+    throw new Error(
+      typeof data.error === "string" ? data.error : `Could not post comment (HTTP ${res.status}).`,
+    );
+  }
+  const comment = normalizeComment(data.comment as Record<string, unknown>, input.suggestionId);
+  const commentCount =
+    typeof data.commentCount === "number" && Number.isFinite(data.commentCount)
+      ? Math.max(1, data.commentCount)
+      : 1;
+  return { comment, commentCount };
 }

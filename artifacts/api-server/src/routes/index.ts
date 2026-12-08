@@ -22,6 +22,8 @@ import teraboxRouter from "./terabox";
 import suggestionsRouter from "./suggestions";
 import customPushRouter from "./custom-push";
 import databaseRouter from "./database";
+import cloudBroadcastsRouter from "./cloud-broadcasts";
+import spotifyRouter from "./spotify";
 
 const router: IRouter = Router();
 
@@ -48,5 +50,7 @@ router.use(teraboxRouter);
 router.use(suggestionsRouter);
 router.use(customPushRouter);
 router.use(databaseRouter);
+router.use(cloudBroadcastsRouter);
+router.use(spotifyRouter);
 
 export default router;

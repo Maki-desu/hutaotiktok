@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  Activity,
   AlertTriangle,
   Archive,
   ArrowUpCircle,
@@ -7,7 +8,10 @@ import {
   BellRing,
   Bug,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Cloud,
+  CornerDownRight,
   Database,
   Download,
   ExternalLink,
@@ -18,6 +22,7 @@ import {
   Loader2,
   LogOut,
   Megaphone,
+  MessageCircle,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -27,6 +32,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   ThumbsUp,
   Trash2,
   Upload,
@@ -43,6 +49,17 @@ import {
 } from "@/lib/app-updates";
 import { ReportImageGallery } from "@/components/report-image-gallery";
 import { isBugReportContent } from "@/pages/suggestions";
+import {
+  AdminCloudBroadcastPanel,
+  type AdminCloudBroadcastItem,
+} from "@/components/admin-cloud-broadcast-panel";
+import {
+  AdminMonitoringPanel,
+  type AdminSystemHealth,
+  type FleetActivityItem,
+} from "@/components/admin-monitoring-panel";
+import { DatabaseSettingsPanel } from "@/components/database-settings-panel";
+import type { CloudBroadcastAccent, CloudBroadcastKind } from "@/lib/cloud-broadcasts";
 import {
   cancelNativeApkUpload,
   consumePendingAdminUploadResult,
@@ -88,6 +105,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -127,8 +152,11 @@ type AdminRelease = {
 
 type FleetStats = {
   totalDevices: number;
+  onlineNowCount?: number;
+  activeLast24Hours?: number;
   activeLast7Days: number;
   activeLast30Days: number;
+  adoptionRatePercent?: number;
   pushTokenCount: number;
   firebaseConfigured: boolean;
   githubUploadConfigured?: boolean;
@@ -142,7 +170,6 @@ type FleetStats = {
 };
 
 type UpdateRequestFilter = "pending" | "resolved" | "dismissed" | "all";
-type DeviceStatusFilter = "all" | "outdated" | "up_to_date";
 
 function formatUpdateRequestReason(reason: string): string {
   switch (reason) {
@@ -381,11 +408,12 @@ export default function AdminPublisher() {
   const [customPushAccent, setCustomPushAccent] = useState<CustomPushAccent>("info");
   const [customPushRoute, setCustomPushRoute] = useState<CustomPushRoute>("/");
 
-  // Database state
+  // Database & live monitoring state
   const [releases, setReleases] = useState<AdminRelease[]>([]);
   const [devices, setDevices] = useState<AdminUpdateDevice[]>([]);
-  const [deviceFilter, setDeviceFilter] = useState<DeviceStatusFilter>("all");
   const [stats, setStats] = useState<FleetStats | null>(null);
+  const [systemHealth, setSystemHealth] = useState<AdminSystemHealth | null>(null);
+  const [recentActivity, setRecentActivity] = useState<FleetActivityItem[]>([]);
   const [updateRequests, setUpdateRequests] = useState<AdminUpdateRequest[]>([]);
   const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   const [requestFilter, setRequestFilter] = useState<UpdateRequestFilter>("pending");
@@ -396,6 +424,15 @@ export default function AdminPublisher() {
   const [announcements, setAnnouncements] = useState<AdminAnnouncement[]>([]);
   const [customPushes, setCustomPushes] = useState<AdminCustomPush[]>([]);
   const [busyCustomPushId, setBusyCustomPushId] = useState<number | null>(null);
+  const [cloudBroadcasts, setCloudBroadcasts] = useState<AdminCloudBroadcastItem[]>([]);
+  const [cloudStorageSource, setCloudStorageSource] = useState<
+    "database+mirror" | "mirror_fallback" | null
+  >(null);
+  const [cloudConnectedStreams, setCloudConnectedStreams] = useState(0);
+  const [cloudKind, setCloudKind] = useState<CloudBroadcastKind>("update");
+  const [sendingCloudBroadcast, setSendingCloudBroadcast] = useState(false);
+  const [deletingCloudId, setDeletingCloudId] = useState<string | null>(null);
+  const [dbDialogOpen, setDbDialogOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
   const [suggestionCounts, setSuggestionCounts] = useState<SuggestionCounts>({
     total: 0,
@@ -408,6 +445,8 @@ export default function AdminPublisher() {
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>("top");
   const [busySuggestionId, setBusySuggestionId] = useState<number | null>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<number, string>>({});
+  const [adminCommentDrafts, setAdminCommentDrafts] = useState<Record<number, string>>({});
+  const [busyCommentId, setBusyCommentId] = useState<number | null>(null);
   const [loadingDb, setLoadingDb] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -463,12 +502,13 @@ export default function AdminPublisher() {
     }
     try {
       const headers = getAdminHeaders(false);
-      const [releasesRes, annRes, sugRes, pushRes, reqRes] = await Promise.all([
+      const [releasesRes, annRes, sugRes, pushRes, reqRes, cloudRes] = await Promise.all([
         fetch(apiUrl("/api/admin/app-updates"), { headers, cache: "no-store" }),
         fetch(apiUrl("/api/admin/announcements"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl(`/api/admin/suggestions?sort=${suggestionSort}`), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/push-notifications"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/app-update-requests"), { headers, cache: "no-store" }).catch(() => null),
+        fetch(apiUrl("/api/admin/cloud-broadcasts"), { headers, cache: "no-store" }).catch(() => null),
       ]);
 
       if (releasesRes.status === 401) {
@@ -491,6 +531,12 @@ export default function AdminPublisher() {
       setReleases(loadedReleases);
       setDevices(loadedDevices);
       setStats(loadedStats);
+      setSystemHealth(
+        isRecord(data.systemHealth) ? (data.systemHealth as unknown as AdminSystemHealth) : null,
+      );
+      setRecentActivity(
+        Array.isArray(data.recentActivity) ? (data.recentActivity as FleetActivityItem[]) : [],
+      );
       setLastSyncedAt(new Date().toISOString());
 
       if (loadedReleases.length > 0) {
@@ -543,6 +589,22 @@ export default function AdminPublisher() {
         setPendingRequestsCount(pendingFromPayload);
       } else if (typeof loadedStats?.updateRequestsPending === "number") {
         setPendingRequestsCount(loadedStats.updateRequestsPending);
+      }
+
+      if (cloudRes && cloudRes.ok) {
+        const cloudData = await readApiResponse(cloudRes);
+        if (Array.isArray(cloudData.items)) {
+          setCloudBroadcasts(cloudData.items as AdminCloudBroadcastItem[]);
+        }
+        if (
+          cloudData.storageSource === "database+mirror" ||
+          cloudData.storageSource === "mirror_fallback"
+        ) {
+          setCloudStorageSource(cloudData.storageSource);
+        }
+        if (typeof cloudData.connectedUserStreams === "number") {
+          setCloudConnectedStreams(cloudData.connectedUserStreams);
+        }
       }
     } catch (cause) {
       if (!options?.silent) {
@@ -1220,6 +1282,65 @@ export default function AdminPublisher() {
     }
   };
 
+  const postAdminSuggestionComment = async (suggestionId: number) => {
+    const content = (adminCommentDrafts[suggestionId] ?? "").trim();
+    if (content.length < 2) return;
+    setBusySuggestionId(suggestionId);
+    setDbError(null);
+    try {
+      const response = await fetch(apiUrl(`/api/admin/suggestions/${suggestionId}/comments`), {
+        method: "POST",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify({ content, authorName: "Admin" }),
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string" ? data.error : "Could not post admin follow-up reply.",
+        );
+      }
+      setAdminCommentDrafts((prev) => ({ ...prev, [suggestionId]: "" }));
+      await loadDatabase();
+    } catch (cause) {
+      setDbError(cause instanceof Error ? cause.message : "Could not post admin reply.");
+    } finally {
+      setBusySuggestionId(null);
+    }
+  };
+
+  const deleteSuggestionComment = async (suggestionId: number, commentId: number) => {
+    setBusyCommentId(commentId);
+    setDbError(null);
+    try {
+      const response = await fetch(
+        apiUrl(`/api/admin/suggestions/${suggestionId}/comments/${commentId}`),
+        {
+          method: "DELETE",
+          headers: getAdminHeaders(false),
+        },
+      );
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string" ? data.error : "Could not delete comment.",
+        );
+      }
+      await loadDatabase();
+    } catch (cause) {
+      setDbError(cause instanceof Error ? cause.message : "Could not delete comment.");
+    } finally {
+      setBusyCommentId(null);
+    }
+  };
+
   const deleteCustomPush = async (id: number) => {
     setBusyCustomPushId(id);
     setDbError(null);
@@ -1330,6 +1451,92 @@ export default function AdminPublisher() {
     setLastSyncedAt(null);
     setAnnouncements([]);
     setCustomPushes([]);
+    setCloudBroadcasts([]);
+    setSystemHealth(null);
+    setRecentActivity([]);
+  };
+
+  const sendCloudBroadcast = async (payload: {
+    kind: CloudBroadcastKind;
+    versionName?: string;
+    title: string;
+    message: string;
+    accentType: CloudBroadcastAccent;
+    actionUrl?: string;
+    sendPush: boolean;
+  }): Promise<boolean> => {
+    setSendingCloudBroadcast(true);
+    setDbError(null);
+    setResult(null);
+    try {
+      const response = await fetch(apiUrl("/api/admin/cloud-broadcasts"), {
+        method: "POST",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify(payload),
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return false;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : `Could not send cloud broadcast (HTTP ${response.status}).`,
+        );
+      }
+      const push = isRecord(data.push) ? (data.push as unknown as PushStatus) : undefined;
+      setResult({
+        message:
+          payload.kind === "update"
+            ? "Cloud Update sent! Saved locally in users' OPT dropdown with push alerts."
+            : "Local Announcement sent! Saved locally in users' OPT dropdown with push alerts.",
+        push,
+      });
+      await loadDatabase({ silent: true });
+      return true;
+    } catch (cause) {
+      setDbError(
+        cause instanceof Error ? cause.message : "Could not send cloud broadcast.",
+      );
+      return false;
+    } finally {
+      setSendingCloudBroadcast(false);
+    }
+  };
+
+  const deleteCloudBroadcast = async (id: string): Promise<void> => {
+    setDeletingCloudId(id);
+    setDbError(null);
+    try {
+      const response = await fetch(
+        apiUrl(`/api/admin/cloud-broadcasts/${encodeURIComponent(id)}`),
+        {
+          method: "DELETE",
+          headers: getAdminHeaders(false),
+        },
+      );
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : `Could not delete cloud broadcast (HTTP ${response.status}).`,
+        );
+      }
+      setCloudBroadcasts((prev) => prev.filter((item) => item.id !== id));
+    } catch (cause) {
+      setDbError(
+        cause instanceof Error ? cause.message : "Could not delete cloud broadcast.",
+      );
+    } finally {
+      setDeletingCloudId(null);
+    }
   };
 
   const directApkPreview =
@@ -1339,35 +1546,149 @@ export default function AdminPublisher() {
   return (
     <main className="min-h-screen bg-background px-4 py-6 pb-16 pt-safe text-foreground">
       <div className="mx-auto max-w-2xl space-y-5">
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-primary">
+        <header className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border/80 bg-card/85 px-4 py-3.5 backdrop-blur-sm">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
               <Database className="h-3.5 w-3.5 shrink-0" />
-              App Update Database
-            </p>
+              <span>App Update Database</span>
+              {isUnlocked && (
+                <span className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold normal-case tracking-normal text-muted-foreground">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      liveConnected ? "bg-emerald-400 animate-pulse" : "bg-muted-foreground/60"
+                    }`}
+                  />
+                  {liveConnected ? "Live" : "Syncing"}
+                </span>
+              )}
+            </div>
             <h1 className="mt-1 font-syne text-2xl font-extrabold tracking-tight sm:text-3xl">
               Hutaotik Admin
             </h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Manage releases, send updates to every user, and monitor installed versions.
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Publish releases, send DB-resilient OPT cloud broadcasts, and monitor live users.
             </p>
           </div>
           {isUnlocked && (
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => {
-                  setServerUrlDraft(serverUrl);
-                  setServerDialogError(null);
-                  setServerDialogOpen(true);
-                }}
-                title="API Server URL"
-                className="h-9 w-9 rounded-xl"
-              >
-                <Globe className="h-4 w-4" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="admin-opt-menu-trigger"
+                    className="h-9 gap-1.5 rounded-xl border-primary/40 bg-primary/10 px-3 text-xs font-bold text-foreground hover:bg-primary/20"
+                  >
+                    <Cloud className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>OPT</span>
+                    {cloudBroadcasts.length > 0 && (
+                      <span className="font-mono text-[10px] text-primary tabular-nums">
+                        ({cloudBroadcasts.length})
+                      </span>
+                    )}
+                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  sideOffset={8}
+                  className="w-64 rounded-2xl border border-border/85 bg-popover/95 p-1.5 shadow-xl backdrop-blur-xl"
+                >
+                  <DropdownMenuLabel className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    OPT Cloud &amp; Controls
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    data-testid="admin-opt-cloud-update"
+                    onSelect={() => {
+                      setCloudKind("update");
+                      setActiveTab("opt");
+                    }}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <Sparkles className="h-4 w-4 text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">Send Cloud Update</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Saved permanently locally + push
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="admin-opt-local-announcement"
+                    onSelect={() => {
+                      setCloudKind("announcement");
+                      setActiveTab("opt");
+                    }}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <Megaphone className="h-4 w-4 text-sky-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">Send Local Announcement</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Saved locally on user devices + push
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setMode("push");
+                      setActiveTab("publish");
+                    }}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <BellRing className="h-4 w-4 text-amber-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">Custom Push Alert</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Send one-time notification alert
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator className="my-1 bg-border/70" />
+                  <DropdownMenuItem
+                    onSelect={() => setActiveTab("fleet")}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <Activity className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">Live Fleet Monitoring</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        System health, devices &amp; activity
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setDbDialogOpen(true)}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <Database className="h-4 w-4 text-primary shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">Database Connection</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Switch or recover PostgreSQL link
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setServerUrlDraft(serverUrl);
+                      setServerDialogError(null);
+                      setServerDialogOpen(true);
+                    }}
+                    className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5"
+                  >
+                    <Globe className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold leading-tight">API Server URL</p>
+                      <p className="truncate text-[10px] text-muted-foreground">
+                        {serverUrl}
+                      </p>
+                    </div>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
                 type="button"
                 variant="outline"
@@ -1450,24 +1771,29 @@ export default function AdminPublisher() {
           <>
             {/* Quick Summary Strip */}
             {stats && (
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-2xl border border-border bg-card p-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded-2xl border border-border/80 bg-card p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Live Version
                   </p>
-                  <p className="mt-1 truncate font-mono text-base font-extrabold text-primary">
+                  <p className="mt-1 truncate font-mono text-base font-extrabold text-primary tabular-nums">
                     {stats.latestActiveVersionName ? `v${stats.latestActiveVersionName}` : "None"}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
                     {stats.latestActiveVersionName ? "Live for all users" : "No active release"}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border bg-card p-3">
+                <div className="rounded-2xl border border-border/80 bg-card p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Active Users
+                    Active Fleet
                   </p>
-                  <p className="mt-1 font-mono text-base font-extrabold text-foreground">
+                  <p className="mt-1 font-mono text-base font-extrabold text-foreground tabular-nums">
                     {stats.totalDevices}
+                    {typeof stats.onlineNowCount === "number" && stats.onlineNowCount > 0 && (
+                      <span className="ml-1.5 text-[11px] font-semibold text-emerald-400">
+                        {stats.onlineNowCount} now
+                      </span>
+                    )}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
                     {stats.outdatedCount === 0
@@ -1475,17 +1801,32 @@ export default function AdminPublisher() {
                       : `${stats.outdatedCount} need update`}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border bg-card p-3">
+                <div className="rounded-2xl border border-border/80 bg-card p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Adoption Rate
+                  </p>
+                  <p className="mt-1 font-mono text-base font-extrabold text-emerald-400 tabular-nums">
+                    {typeof stats.adoptionRatePercent === "number"
+                      ? `${stats.adoptionRatePercent}%`
+                      : stats.totalDevices > 0
+                        ? `${Math.round((stats.upToDateCount / stats.totalDevices) * 100)}%`
+                        : "100%"}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground tabular-nums">
+                    {stats.upToDateCount} on latest build
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border/80 bg-card p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Update Taps
                   </p>
-                  <p className="mt-1 font-mono text-base font-extrabold text-emerald-400">
+                  <p className="mt-1 font-mono text-base font-extrabold text-foreground tabular-nums">
                     {stats.totalDownloads}
                   </p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-[10px] text-muted-foreground tabular-nums">
                     {pendingRequestsCount > 0
-                      ? `${pendingRequestsCount} update request${pendingRequestsCount === 1 ? "" : "s"}`
-                      : `${releases.length} releases in DB`}
+                      ? `${pendingRequestsCount} pending request${pendingRequestsCount === 1 ? "" : "s"}`
+                      : `${cloudBroadcasts.length} OPT cloud saved`}
                   </p>
                 </div>
               </div>
@@ -1530,34 +1871,60 @@ export default function AdminPublisher() {
             )}
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-              <TabsList className="grid w-full grid-cols-4 rounded-2xl border border-border bg-card p-1">
-                <TabsTrigger value="publish" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
-                  <Send className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Publish</span>
-                </TabsTrigger>
-                <TabsTrigger value="releases" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
-                  <Database className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">DB ({releases.length})</span>
-                </TabsTrigger>
-                <TabsTrigger value="suggestions" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
-                  <Bug className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Bug Report &amp; Suggestions</span>
-                  {suggestionCounts.reviewing > 0 && (
-                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-400">
-                      {suggestionCounts.reviewing}
-                    </span>
-                  )}
-                </TabsTrigger>
-                <TabsTrigger value="fleet" className="gap-1 rounded-xl px-1.5 text-[11px] font-bold sm:text-xs">
-                  <Users className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Users</span>
-                  {pendingRequestsCount > 0 && (
-                    <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] text-rose-400">
-                      {pendingRequestsCount}
-                    </span>
-                  )}
-                </TabsTrigger>
-              </TabsList>
+              <div className="overflow-x-auto pb-1 -mx-1 px-1">
+                <TabsList className="inline-flex min-w-full w-max items-center justify-between gap-1 rounded-2xl border border-border/80 bg-card p-1">
+                  <TabsTrigger value="publish" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
+                    <Send className="h-3.5 w-3.5 shrink-0" />
+                    <span>Publish</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="opt" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
+                    <Cloud className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>OPT Cloud</span>
+                    {cloudBroadcasts.length > 0 && (
+                      <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                        ({cloudBroadcasts.length})
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="releases" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
+                    <Database className="h-3.5 w-3.5 shrink-0" />
+                    <span>DB ({releases.length})</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="suggestions" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
+                    <Bug className="h-3.5 w-3.5 shrink-0" />
+                    <span>Bug Report &amp; Suggestions</span>
+                    {suggestionCounts.reviewing > 0 && (
+                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-400 tabular-nums">
+                        {suggestionCounts.reviewing}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="fleet" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    <span>Users</span>
+                    {pendingRequestsCount > 0 && (
+                      <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] text-rose-400 tabular-nums">
+                        {pendingRequestsCount}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+
+              {/* ── TAB: OPT CLOUD BROADCASTS (LOCAL SAVE + PUSH) ────── */}
+              <TabsContent value="opt" className="mt-4 space-y-4">
+                <AdminCloudBroadcastPanel
+                  kind={cloudKind}
+                  onKindChange={setCloudKind}
+                  items={cloudBroadcasts}
+                  storageSource={cloudStorageSource}
+                  connectedUserStreams={cloudConnectedStreams}
+                  sending={sendingCloudBroadcast}
+                  deletingId={deletingCloudId}
+                  onSend={sendCloudBroadcast}
+                  onDelete={deleteCloudBroadcast}
+                />
+              </TabsContent>
 
               {/* ── TAB 1: PUBLISH UPDATE / ANNOUNCEMENT ───────────── */}
               <TabsContent value="publish" className="mt-4 space-y-4">
@@ -2704,215 +3071,15 @@ export default function AdminPublisher() {
                   </CardContent>
                 </Card>
 
-                <Card className="rounded-2xl border-border bg-card">
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CardTitle className="flex items-center gap-2 text-base">
-                        <Users className="h-4 w-4 text-primary" />
-                        User Fleet Overview
-                      </CardTitle>
-                      <Badge
-                        variant="outline"
-                        data-testid="fleet-live-indicator"
-                        className={`gap-1 text-[10px] font-bold ${
-                          liveConnected
-                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
-                            : "border-border bg-background/60 text-muted-foreground"
-                        }`}
-                      >
-                        <Radio className={`h-3 w-3 ${liveConnected ? "animate-pulse" : ""}`} />
-                        {liveConnected ? "Live Real-Time" : "Auto-Sync (15s)"}
-                      </Badge>
-                    </div>
-                    <CardDescription className="text-xs">
-                      Active Android APK users (last 30 days) matched by app version and APK SHA-256 checksum. Web visitors are excluded.
-                      {lastSyncedAt ? ` · Synced ${formatRelativeTime(lastSyncedAt)}` : ""}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {stats ? (
-                      <>
-                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                          <div className="rounded-xl border border-border bg-background/60 p-3">
-                            <p className="text-[10px] uppercase text-muted-foreground">Total Devices</p>
-                            <p className="mt-0.5 font-mono text-lg font-bold">{stats.totalDevices}</p>
-                          </div>
-                          <div className="rounded-xl border border-border bg-background/60 p-3">
-                            <p className="text-[10px] uppercase text-muted-foreground">Active 7d</p>
-                            <p className="mt-0.5 font-mono text-lg font-bold text-primary">
-                              {stats.activeLast7Days}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-border bg-background/60 p-3">
-                            <p className="text-[10px] uppercase text-muted-foreground">Up to Date</p>
-                            <p className="mt-0.5 font-mono text-lg font-bold text-emerald-400">
-                              {stats.upToDateCount}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-border bg-background/60 p-3">
-                            <p className="text-[10px] uppercase text-muted-foreground">Outdated</p>
-                            <p className="mt-0.5 font-mono text-lg font-bold text-amber-400">
-                              {stats.outdatedCount}
-                            </p>
-                          </div>
-                        </div>
-
-                        {stats.totalDevices > 0 && stats.outdatedCount === 0 && (
-                          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-400">
-                            <CheckCircle2 className="h-4 w-4 shrink-0" />
-                            <span>All active Android users are up to date (0 outdated).</span>
-                          </div>
-                        )}
-
-                        <div className="space-y-2">
-                          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            Installed Versions
-                          </p>
-                          {stats.versionBreakdown.length === 0 ? (
-                            <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                              No device check-ins recorded yet. Devices appear here once users open the updated app.
-                            </p>
-                          ) : (
-                            <div className="space-y-2">
-                              {stats.versionBreakdown.map((row) => {
-                                const pct =
-                                  stats.totalDevices > 0
-                                    ? Math.round((row.count / stats.totalDevices) * 100)
-                                    : 0;
-                                const isCurrent =
-                                  stats.latestActiveVersionCode !== null &&
-                                  row.versionCode >= stats.latestActiveVersionCode;
-                                return (
-                                  <div
-                                    key={row.versionCode}
-                                    className="space-y-1.5 rounded-xl border border-border bg-background/60 p-3"
-                                  >
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="font-mono font-bold">
-                                        v{row.versionName}
-                                      </span>
-                                      <span className="font-mono font-semibold text-muted-foreground">
-                                        {row.count} ({pct}%)
-                                      </span>
-                                    </div>
-                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                                      <div
-                                        className={`h-full rounded-full ${isCurrent ? "bg-emerald-500" : "bg-primary"}`}
-                                        style={{ width: `${Math.max(pct, 4)}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Individual Active Android Devices List */}
-                        <div className="space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                              Active Users ({devices.length})
-                            </p>
-                            <div className="inline-flex rounded-xl border border-border bg-background/60 p-0.5">
-                              {(
-                                [
-                                  { key: "all", label: `All (${devices.length})` },
-                                  { key: "up_to_date", label: `Up to Date (${stats.upToDateCount})` },
-                                  { key: "outdated", label: `Outdated (${stats.outdatedCount})` },
-                                ] as const
-                              ).map((opt) => (
-                                <button
-                                  key={opt.key}
-                                  type="button"
-                                  onClick={() => setDeviceFilter(opt.key)}
-                                  className={`rounded-lg px-2 py-1 text-[10px] font-bold transition-colors ${
-                                    deviceFilter === opt.key
-                                      ? "bg-primary text-primary-foreground shadow-sm"
-                                      : "text-muted-foreground hover:text-foreground"
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          {(() => {
-                            const visibleDevices =
-                              deviceFilter === "all"
-                                ? devices
-                                : devices.filter((d) => d.status === deviceFilter);
-                            if (visibleDevices.length === 0) {
-                              return (
-                                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                                  {deviceFilter === "outdated"
-                                    ? "Zero outdated users — everyone is running the latest version."
-                                    : "No active Android devices in this view."}
-                                </p>
-                              );
-                            }
-                            return (
-                              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
-                                {visibleDevices.map((device) => (
-                                  <div
-                                    key={device.installId}
-                                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2.5 text-xs"
-                                  >
-                                    <div className="min-w-0">
-                                      <p className="truncate font-semibold text-foreground">
-                                        {device.deviceModel || "Android Device"}
-                                        {device.androidVersion ? ` · Android ${device.androidVersion}` : ""}
-                                      </p>
-                                      <p className="text-[11px] text-muted-foreground">
-                                        <span className="font-mono text-foreground">
-                                          v{device.versionName}
-                                        </span>{" "}
-                                        · Seen {formatRelativeTime(device.lastSeenAt)}
-                                      </p>
-                                    </div>
-                                    <Badge
-                                      className={`shrink-0 text-[10px] font-bold ${
-                                        device.status === "up_to_date"
-                                          ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
-                                          : "border border-amber-500/35 bg-amber-500/15 text-amber-300"
-                                      }`}
-                                    >
-                                      {device.status === "up_to_date" ? "Up to Date" : "Outdated"}
-                                    </Badge>
-                                  </div>
-                                ))}
-                              </div>
-                            );
-                          })()}
-                        </div>
-
-                        <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 p-3 text-xs">
-                          <span className="flex items-center gap-2 text-muted-foreground">
-                            <Bell className="h-4 w-4 text-primary" />
-                            Firebase Push Notifications
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className={
-                              stats.firebaseConfigured
-                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                                : "border-border text-muted-foreground"
-                            }
-                          >
-                            {stats.firebaseConfigured
-                              ? `Active (${stats.pushTokenCount} tokens)`
-                              : "App-open mode (no FCM)"}
-                          </Badge>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="flex justify-center py-6">
-                        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                <AdminMonitoringPanel
+                  stats={stats}
+                  devices={devices}
+                  systemHealth={systemHealth}
+                  recentActivity={recentActivity}
+                  liveConnected={liveConnected}
+                  lastSyncedAt={lastSyncedAt}
+                  onOpenDatabaseControls={() => setDbDialogOpen(true)}
+                />
 
                 {/* Lobby Announcements Management */}
                 <Card className="rounded-2xl border-border bg-card">
@@ -3236,6 +3403,110 @@ export default function AdminPublisher() {
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
                                 </div>
+
+                                {/* Discussion & User Replies to Admin */}
+                                {(() => {
+                                  const comments = item.comments ?? [];
+                                  const replyDraft = adminCommentDrafts[item.id] ?? "";
+                                  return (
+                                    <div className="space-y-2 border-t border-border/60 pt-2.5">
+                                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                                        <MessageCircle className="h-3.5 w-3.5 text-primary" />
+                                        <span>
+                                          Comments ({comments.length})
+                                        </span>
+                                      </div>
+
+                                      {comments.length > 0 && (
+                                        <div className="space-y-1.5">
+                                          {comments.map((comment) => (
+                                            <div
+                                              key={comment.id}
+                                              className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                                                comment.isAdmin
+                                                  ? "border-primary/25 bg-primary/5"
+                                                  : "border-border/70 bg-card"
+                                              }`}
+                                            >
+                                              <div className="min-w-0 flex-1 space-y-0.5">
+                                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                                  <span className="font-semibold text-foreground">
+                                                    {comment.authorName}
+                                                  </span>
+                                                  {comment.isAdmin && (
+                                                    <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-bold text-primary">
+                                                      <ShieldCheck className="h-2.5 w-2.5" />
+                                                      Admin
+                                                    </span>
+                                                  )}
+                                                  {comment.replyTo === "admin" && !comment.isAdmin && (
+                                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary">
+                                                      <CornerDownRight className="h-2.5 w-2.5" />
+                                                      Replied to Admin
+                                                    </span>
+                                                  )}
+                                                  <span>·</span>
+                                                  <span>{formatRelativeTime(comment.createdAt)}</span>
+                                                </div>
+                                                <p className="whitespace-pre-wrap break-words text-foreground/90">
+                                                  {comment.content}
+                                                </p>
+                                              </div>
+                                              <Button
+                                                type="button"
+                                                size="icon"
+                                                variant="ghost"
+                                                disabled={busyCommentId === comment.id}
+                                                onClick={() => void deleteSuggestionComment(item.id, comment.id)}
+                                                title="Delete comment"
+                                                className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                                              >
+                                                {busyCommentId === comment.id ? (
+                                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                                ) : (
+                                                  <Trash2 className="h-3 w-3" />
+                                                )}
+                                              </Button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      <div className="flex items-center gap-1.5">
+                                        <Input
+                                          value={replyDraft}
+                                          onChange={(e) =>
+                                            setAdminCommentDrafts((prev) => ({
+                                              ...prev,
+                                              [item.id]: e.target.value,
+                                            }))
+                                          }
+                                          maxLength={600}
+                                          placeholder="Post a follow-up admin reply in comments…"
+                                          className="h-8 flex-1 rounded-lg bg-card text-xs"
+                                          disabled={isItemBusy}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Enter" && !e.shiftKey) {
+                                              e.preventDefault();
+                                              void postAdminSuggestionComment(item.id);
+                                            }
+                                          }}
+                                        />
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={isItemBusy || replyDraft.trim().length < 2}
+                                          onClick={() => void postAdminSuggestionComment(item.id)}
+                                          className="h-8 gap-1 rounded-lg px-2.5 text-xs font-semibold"
+                                        >
+                                          <Send className="h-3 w-3" />
+                                          Reply
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             );
                           })}
@@ -3344,6 +3615,22 @@ export default function AdminPublisher() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Database Connection Switcher Dialog */}
+      <Dialog open={dbDialogOpen} onOpenChange={setDbDialogOpen}>
+        <DialogContent className="max-h-[88dvh] max-w-lg overflow-y-auto rounded-2xl border-border bg-card">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Database className="h-4 w-4 text-primary" />
+              Database Connection
+            </DialogTitle>
+            <DialogDescription>
+              Test, switch, or restore the active PostgreSQL database. All required tables are created automatically when switching to a fresh database.
+            </DialogDescription>
+          </DialogHeader>
+          <DatabaseSettingsPanel defaultOpen />
         </DialogContent>
       </Dialog>
 

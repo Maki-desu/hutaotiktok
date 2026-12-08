@@ -25,6 +25,14 @@ import {
   installGlobalScrollReveal,
   loadScrollRevealEnabled,
 } from "@/lib/scroll-reveal";
+import { applyThemeCustomization, loadThemeCustomization } from "@/lib/theme-customization";
+import { loadUiStyle, saveUiStyle } from "@/lib/ui-style";
+import {
+  loadDropdownAnimation,
+  loadDropdownSpeed,
+  saveDropdownAnimation,
+  saveDropdownSpeed,
+} from "@/lib/dropdown-animations";
 
 // Prevent benign Chromium "ResizeObserver loop completed with undelivered notifications."
 // errors triggered when Radix poppers/sliders measure inside animated or hidden-tab layouts.
@@ -56,16 +64,26 @@ if (typeof window !== "undefined" && typeof window.ResizeObserver === "function"
   window.ResizeObserver = SafeResizeObserver;
 }
 
-applyBounceAnimation(loadBounceAnimationEnabled());
-applyScrollReveal(loadScrollRevealEnabled());
-applyVisualEffects(loadVisualEffects());
+try {
+  const customization = loadThemeCustomization();
+  if (customization) applyThemeCustomization(customization);
+  saveUiStyle(loadUiStyle());
+  applyDisplayScale(loadDisplayScale());
+  applyTopBarOffset(loadTopBarOffset());
+  applyFontStyle(loadFontStyle());
+  applyBounceAnimation(loadBounceAnimationEnabled());
+  applyScrollReveal(loadScrollRevealEnabled());
+  applyVisualEffects(loadVisualEffects());
+  saveDropdownAnimation(loadDropdownAnimation());
+  saveDropdownSpeed(loadDropdownSpeed());
+} catch (error) {
+  console.error("Could not restore saved visual preferences.", error);
+}
+
 installGlobalTapBounce();
 installGlobalScrollReveal();
 installInteractivePolish();
 installGlobalTapEffects();
-applyDisplayScale(loadDisplayScale());
-applyTopBarOffset(loadTopBarOffset());
-applyFontStyle(loadFontStyle());
 setBaseUrl(import.meta.env.VITE_API_URL || null);
 
 createRoot(document.getElementById("root")!).render(<App />);

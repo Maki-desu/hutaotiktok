@@ -19,6 +19,9 @@ export const COMPANION_CHARACTER_IDS = [
   "eula",
   "yoimiya",
   "shorekeeper",
+  "phoebe",
+  "si",
+  "sigrika",
   "off",
 ] as const;
 
@@ -260,6 +263,24 @@ export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
     background: "#060b18",
     gradientEnabled: true,
     gradientEnd: "#0f1e3d",
+  }),
+  createCharacterOption("phoebe", "Phoebe", "wuwa", {
+    accent: "#fbbf24",
+    background: "#080d1a",
+    gradientEnabled: true,
+    gradientEnd: "#152347",
+  }),
+  createCharacterOption("si", "Si", "endfield", {
+    accent: "#4ade80",
+    background: "#07140d",
+    gradientEnabled: true,
+    gradientEnd: "#102e1f",
+  }),
+  createCharacterOption("sigrika", "Sigrika", "wuwa", {
+    accent: "#f59e0b",
+    background: "#120d1a",
+    gradientEnabled: true,
+    gradientEnd: "#26183b",
   }),
   {
     id: "off",

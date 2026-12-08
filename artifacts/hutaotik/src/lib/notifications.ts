@@ -407,6 +407,77 @@ export async function checkCustomPushNotifications(): Promise<CustomPushPayload 
   }
 }
 
+function hashBroadcastIdToNumericId(id: string): number {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  }
+  return (Math.abs(hash) % 900_000) + 100_000;
+}
+
+export function notifyLocalCloudBroadcast(broadcast: {
+  id: string;
+  kind: "update" | "announcement";
+  versionName?: string | null;
+  title: string;
+  message: string;
+  accentType?: string;
+}): boolean {
+  const status = getNotificationStatus();
+  if (status.supported && !status.granted) return false;
+
+  const heading =
+    broadcast.kind === "update"
+      ? broadcast.versionName
+        ? `HutaoTik ${broadcast.versionName} — ${broadcast.title}`
+        : broadcast.title || "HutaoTik Cloud Update"
+      : broadcast.title || "HutaoTik Announcement";
+  const body = broadcast.message.trim().slice(0, 240);
+  const numericId = hashBroadcastIdToNumericId(broadcast.id);
+
+  const bridge = getBridge();
+  if (bridge?.notifyCustomPush) {
+    try {
+      bridge.notifyCustomPush(
+        numericId,
+        heading,
+        body,
+        broadcast.accentType || (broadcast.kind === "update" ? "update" : "info"),
+        "/",
+      );
+      return true;
+    } catch {
+      /* ignore bridge errors */
+    }
+  } else if (broadcast.kind === "announcement" && bridge?.notifyAnnouncement) {
+    try {
+      bridge.notifyAnnouncement(
+        numericId,
+        broadcast.accentType || "info",
+        `${heading}: ${body}`,
+      );
+      return true;
+    } catch {
+      /* ignore bridge errors */
+    }
+  }
+
+  if (
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    Notification.permission === "granted"
+  ) {
+    try {
+      new Notification(heading, { body });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 export function startLiveDownloadNotif(
   taskId: string,
   title: string,

@@ -33,7 +33,9 @@ import {
   shareCompressedVideoNative,
 } from "@/lib/native-media";
 import { DownloadProgressCard } from "@/components/download-progress-card";
+import { CustomVideoPreview } from "@/components/custom-media-preview";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 
 function formatBytes(bytes: number, decimals = 2) {
   if (bytes === 0) return "0 Bytes";
@@ -155,18 +157,16 @@ export function TaoCompressorSection({
     }
   };
 
-  const handleVideoUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const { openMediaPicker } = useHutaoMediaPicker();
 
+  const loadSelectedVideo = (file: File) => {
     if (file.type && !file.type.startsWith("video/")) {
       toast({
         title: "Unsupported file",
         description: "Choose a video file to compress.",
         variant: "destructive",
       });
-      e.target.value = "";
-      return;
+      return false;
     }
 
     if (videoSrc) URL.revokeObjectURL(videoSrc);
@@ -176,6 +176,25 @@ export function TaoCompressorSection({
     const url = URL.createObjectURL(file);
     setVideoSrc(url);
     setCompressProgress(0);
+    return true;
+  };
+
+  const handleVideoUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!loadSelectedVideo(file)) {
+      e.target.value = "";
+    }
+  };
+
+  const handleOpenPicker = async () => {
+    const files = await openMediaPicker({
+      accept: "video/*",
+      multiple: false,
+      title: "Select Video to Compress",
+      subtitle: "MP4, MOV, or WebM · Outputs H.264 MP4",
+    });
+    if (files[0]) loadSelectedVideo(files[0]);
   };
 
   const applyPreset = (p: "small" | "balanced" | "high") => {
@@ -527,7 +546,7 @@ export function TaoCompressorSection({
       {!videoSrc ? (
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handleOpenPicker()}
           className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
         >
           <div className="w-11 h-11 rounded-2xl bg-primary/15 flex items-center justify-center text-primary">
@@ -578,7 +597,7 @@ export function TaoCompressorSection({
                   variant="outline"
                   size="sm"
                   disabled={isCompressing || isExporting}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handleOpenPicker()}
                   className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                 >
                   Change
@@ -604,14 +623,17 @@ export function TaoCompressorSection({
               </div>
             </div>
 
-            <div className="relative max-h-44 rounded-lg overflow-hidden bg-black/50 border border-border/60 flex items-center justify-center">
-              <video
+            <div className="relative rounded-xl overflow-hidden">
+              <CustomVideoPreview
                 ref={videoRef}
                 src={compressedUrl || videoSrc}
-                controls={!isCompressing}
+                title={selectedFile?.name || "Compressed Video"}
+                subtitle={compressedUrl ? "Compressed preview" : "Original video"}
+                compact
                 muted
-                playsInline
-                className={`max-h-44 w-full object-contain ${isCompressing ? "invisible" : ""}`}
+                hideControls={isCompressing}
+                maxHeightClassName="max-h-44"
+                className="rounded-xl"
               />
               {isCompressing && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center p-4 space-y-2.5 bg-black/80 backdrop-blur-sm">

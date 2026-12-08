@@ -8,9 +8,15 @@ import {
   restorePreviousDatabaseConnection,
   testDatabaseConnection,
 } from "@workspace/db";
-import { isValidAdminAppKey, timingSafeStringEqual } from "../middlewares/admin";
+import {
+  isValidAdminAppKey,
+  isValidAdminToken,
+  timingSafeStringEqual,
+} from "../middlewares/admin";
 import { logger } from "../lib/logger";
 import { ensureAppUpdatesSchema, resetAppUpdatesSchemaGuardForTests } from "./app-updates";
+import { invalidateAnnouncementsCache } from "./announcements";
+import { invalidatePublicSettingsCache } from "./admin";
 
 const router: IRouter = Router();
 
@@ -104,7 +110,10 @@ function isRequestAuthorized(req: Request): boolean {
   }
 
   const adminToken = req.headers["x-admin-token"];
-  if (typeof adminToken === "string" && verifyDatabaseAdminToken(adminToken)) {
+  if (
+    typeof adminToken === "string" &&
+    (verifyDatabaseAdminToken(adminToken) || isValidAdminToken(adminToken))
+  ) {
     return true;
   }
 
@@ -294,8 +303,10 @@ router.post("/database/connect", requireDatabaseAdmin, async (req, res): Promise
     { host: result.status.host, databaseName: result.status.databaseName },
     "Database connection switched via Settings",
   );
+  invalidateAnnouncementsCache();
+  invalidatePublicSettingsCache();
   resetAppUpdatesSchemaGuardForTests();
-  void ensureAppUpdatesSchema().catch((err) => {
+  await ensureAppUpdatesSchema().catch((err) => {
     logger.warn({ err }, "Could not ensure app_updates schema on newly connected database");
   });
 
@@ -318,6 +329,8 @@ router.post("/database/remove", requireDatabaseAdmin, async (req, res): Promise<
   }
 
   const status = await removeDatabaseConnection();
+  invalidateAnnouncementsCache();
+  invalidatePublicSettingsCache();
   logger.warn("Active database connection removed via Settings (undo snapshot saved)");
 
   res.json({
@@ -337,6 +350,9 @@ router.post("/database/restore", requireDatabaseAdmin, async (_req, res): Promis
     return;
   }
 
+  invalidateAnnouncementsCache();
+  invalidatePublicSettingsCache();
+  resetAppUpdatesSchemaGuardForTests();
   logger.info(
     { mode: result.status.mode, host: result.status.host },
     "Previous database connection restored via Settings",
@@ -359,6 +375,9 @@ router.post("/database/redo", requireDatabaseAdmin, async (_req, res): Promise<v
     return;
   }
 
+  invalidateAnnouncementsCache();
+  invalidatePublicSettingsCache();
+  resetAppUpdatesSchemaGuardForTests();
   logger.info(
     { mode: result.status.mode, host: result.status.host },
     "Database connection change re-applied via Settings",

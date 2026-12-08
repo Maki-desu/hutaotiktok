@@ -49,5 +49,7 @@ Thumbs.db
 .local/
 *.apk
 Admin-signing-credentials.txt
-.env*.local
+.env
+.env.*
+!.env.example
 .admin-app-key.local

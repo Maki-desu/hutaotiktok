@@ -21,6 +21,7 @@ import { saveBlobToDevice, getStoredFolderName } from "@/lib/download-folder";
 import { type DownloadProgressState } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { useToast } from "@/hooks/use-toast";
+import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
 
 interface ImageItem {
   id: string;
@@ -54,12 +55,11 @@ export function TaoenhanceSection({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const handleImageUpload = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const { openMediaPicker } = useHutaoMediaPicker();
 
-    // Limit to max 5 photos
-    const selectedFiles = Array.from(files).slice(0, 5);
+  const loadImageFiles = (rawFiles: FileList | File[]) => {
+    const selectedFiles = Array.from(rawFiles).slice(0, 5);
+    if (selectedFiles.length === 0) return;
     const newItems: ImageItem[] = [];
 
     let loadedCount = 0;
@@ -91,6 +91,23 @@ export function TaoenhanceSection({
       };
       reader.readAsDataURL(file);
     });
+  };
+
+  const handleImageUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    loadImageFiles(files);
+  };
+
+  const handleOpenPicker = async () => {
+    const files = await openMediaPicker({
+      accept: "image/*",
+      multiple: true,
+      maxCount: 5,
+      title: "Select Photos to Enhance",
+      subtitle: "Pick 1 photo or multi-select up to 5 photos",
+    });
+    if (files.length > 0) loadImageFiles(files);
   };
 
   const applyPreset = (p: "auto" | "anime" | "crisp") => {
@@ -303,7 +320,7 @@ export function TaoenhanceSection({
       {/* Upload Box */}
       {imageList.length === 0 ? (
         <div
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handleOpenPicker()}
           className="border-2 border-dashed border-primary/40 hover:border-primary bg-primary/5 hover:bg-primary/10 rounded-2xl p-8 text-center flex flex-col items-center justify-center space-y-3 cursor-pointer transition-all active:scale-[0.99]"
         >
           <div className="w-14 h-14 rounded-2xl bg-primary/20 flex items-center justify-center text-primary shadow-md shadow-primary/10">

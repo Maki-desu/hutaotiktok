@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyScrollReveal,
+  evaluateScrollRevealTransition,
   loadScrollRevealEnabled,
   onScrollRevealChanged,
   resolveScrollRevealDirection,
@@ -74,14 +75,55 @@ describe("scroll-reveal preference and helpers", () => {
   });
 
   it("resolves bidirectional entry direction based on item position in viewport", () => {
-    // Viewport 0..800
-    // Entering from bottom while scrolling down
     expect(resolveScrollRevealDirection(740, 820, 0, 800)).toBe("bottom");
-    // Entering from top while scrolling up
     expect(resolveScrollRevealDirection(-20, 60, 0, 800)).toBe("top");
-    // Inner scroll container 120..520
     expect(resolveScrollRevealDirection(470, 530, 120, 520)).toBe("bottom");
     expect(resolveScrollRevealDirection(100, 160, 120, 520)).toBe("top");
+  });
+
+  it("prevents boundary flicker via hysteresis and never interrupts an active reveal", () => {
+    // Initial scan: items in view stay visible without triggering animation
+    expect(evaluateScrollRevealTransition(undefined, 100, 180, 0, 600)).toEqual({
+      nextState: "visible",
+      trigger: null,
+    });
+
+    // Initial scan: item below viewport is marked below
+    expect(evaluateScrollRevealTransition(undefined, 640, 720, 0, 600)).toEqual({
+      nextState: "below",
+      trigger: null,
+    });
+
+    // Barely touching bottom edge (2px) stays below — no premature flicker
+    expect(evaluateScrollRevealTransition("below", 598, 678, 0, 600)).toEqual({
+      nextState: "below",
+      trigger: null,
+    });
+
+    // Clearly enters viewport from bottom -> triggers bottom reveal once
+    expect(evaluateScrollRevealTransition("below", 570, 650, 0, 600)).toEqual({
+      nextState: "animating",
+      trigger: "bottom",
+    });
+
+    // While animating, even if its visual bounding box momentarily shifts past edge,
+    // it MUST stay animating and NEVER restart or cancel
+    expect(evaluateScrollRevealTransition("animating", 615, 695, 0, 600)).toEqual({
+      nextState: "animating",
+      trigger: null,
+    });
+
+    // After settling visible and scrolling fully off top -> marked above
+    expect(evaluateScrollRevealTransition("visible", -100, -12, 0, 600)).toEqual({
+      nextState: "above",
+      trigger: null,
+    });
+
+    // Re-entering clearly from top -> triggers top reveal once
+    expect(evaluateScrollRevealTransition("above", -40, 24, 0, 600)).toEqual({
+      nextState: "animating",
+      trigger: "top",
+    });
   });
 });
 

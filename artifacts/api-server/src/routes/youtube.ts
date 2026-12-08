@@ -1,6 +1,9 @@
 import { Router, type IRouter } from "express";
 import {
   fetchYouTubeInfo,
+  fetchYouTubePlaylist,
+  isAllowedYouTubeFormatStr,
+  isYouTubePlaylistUrl,
   isYouTubeUrl,
   downloadYouTubeAudio,
   downloadYouTubeMuxed,
@@ -58,6 +61,37 @@ router.get("/youtube/info", async (req, res): Promise<void> => {
   res.json(info);
 });
 
+router.get("/youtube/playlist", async (req, res): Promise<void> => {
+  let enabled: boolean;
+  try {
+    enabled = await isYouTubeEnabled();
+  } catch (err) {
+    logger.error({ err }, "youtube: feature setting lookup failed");
+    res.status(503).json({ error: "YouTube downloads are temporarily unavailable. Please try again later." });
+    return;
+  }
+  if (!enabled) {
+    res.status(403).json({ error: "YouTube downloads are currently disabled." });
+    return;
+  }
+
+  const url = req.query.url as string | undefined;
+  if (!url || !isYouTubePlaylistUrl(url)) {
+    res.status(400).json({ error: "A valid YouTube playlist URL is required." });
+    return;
+  }
+
+  const playlist = await fetchYouTubePlaylist(url);
+  if (!playlist || playlist.tracks.length === 0) {
+    res.status(400).json({
+      error: "Could not load this YouTube playlist. Make sure it is public or unlisted and contains playable videos.",
+    });
+    return;
+  }
+
+  res.json(playlist);
+});
+
 router.get("/youtube/download", async (req, res): Promise<void> => {
   let enabled: boolean;
   try {
@@ -73,19 +107,23 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
   }
 
   const url = req.query.url as string | undefined;
-  const formatStr = (req.query.formatStr as string | undefined) ?? (req.query.itag as string | undefined);
+  const formatStr =
+    (req.query.formatStr as string | undefined) ??
+    (req.query.format as string | undefined) ??
+    (req.query.itag as string | undefined);
   const audio = req.query.audio === "true";
   // title passed from frontend to avoid a redundant yt-dlp info call
   const titleParam = (req.query.title as string | undefined) ?? "YouTube Video";
   const safeTitle = titleParam.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 80) || "YouTube Video";
-  const quality = (req.query.quality as string | undefined) ?? "";
+  const qualityParam = (req.query.quality as string | undefined) ?? "";
+  const quality = qualityParam.replace(/[^a-zA-Z0-9._ -]/g, "").trim().substring(0, 24);
 
   if (!url || !isYouTubeUrl(url)) {
     res.status(400).json({ error: "A valid YouTube video URL is required." });
     return;
   }
 
-  if (!audio && (!formatStr || !/^(?:\d+|bestaudio)(?:\+(?:\d+|bestaudio))?$/.test(formatStr))) {
+  if (!audio && (!formatStr || !isAllowedYouTubeFormatStr(formatStr))) {
     res.status(400).json({ error: "A valid YouTube video format is required." });
     return;
   }
@@ -119,7 +157,7 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
 
   const filename = `${safeTitle}${quality ? ` - ${quality}` : ""}.mp4`;
   try {
-    const tmpPath = await downloadYouTubeMuxed(url, formatStr!);
+    const tmpPath = await downloadYouTubeMuxed(url, formatStr);
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader(
       "Content-Disposition",

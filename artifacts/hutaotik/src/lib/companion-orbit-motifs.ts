@@ -521,6 +521,99 @@ const SHOREKEEPER_STARLIGHT = svgDataUri(
     `</g>`,
 );
 
+// ── Phoebe: Radiant white dove & golden-azure Spectro prism halo ────────────
+const PHOEBE_RADIANT_DOVE = svgDataUri(
+  `<g transform="translate(12 12) rotate(-8)">` +
+    // Sweeping back wing (luminous sky-blue tint)
+    `<path d="M-1 0.5 C-3.2 -4.8 -8.2 -7.8 -10.2 -5.4 C-8.4 -2.2 -5.6 0.2 -2.4 1.6 Z" fill="#dbeafe" stroke="#60a5fa" stroke-width="0.65" stroke-linejoin="round"/>` +
+    // Graceful white dove body & tail feathers
+    `<path d="M-8.8 6.4 C-6.4 3.4 -3.6 1.6 -0.8 1.2 C2.8 0.6 5.6 -1.2 7.2 -3.4 C8.2 -2.4 8.6 -1 7.6 0.6 C5.8 3.2 2.2 4.8 -2.2 5.4 C-4.8 5.8 -6.8 6.8 -8.8 6.4 Z" fill="#ffffff" stroke="#93c5fd" stroke-width="0.7" stroke-linejoin="round"/>` +
+    // Front raised wing (pure white with golden trim)
+    `<path d="M-0.4 1.4 C0.4 -3.6 -1.6 -8.8 -5.4 -9.6 C-4.8 -5.4 -3.4 -1.6 -1.4 1.6 Z" fill="#ffffff" stroke="#fbbf24" stroke-width="0.65" stroke-linejoin="round"/>` +
+    // Tiny golden beak & eye sparkle
+    `<path d="M7.6 -2.2 L9.6 -1.6 L7.8 -0.8 Z" fill="#fbbf24"/>` +
+    `<circle cx="6.2" cy="-1.6" r="0.65" fill="#2563eb"/>` +
+    // Radiant golden halo motes
+    `<circle cx="4.8" cy="-7.2" r="1" fill="#fde047"/>` +
+    `<circle cx="8.6" cy="4.2" r="0.8" fill="#fef08a"/>` +
+    `</g>`,
+);
+
+const PHOEBE_SPECTRO_HALO = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Golden Order of the Deep ring halo
+    `<circle r="7.8" fill="none" stroke="#fbbf24" stroke-width="0.95" opacity="0.9"/>` +
+    `<circle r="5.4" fill="none" stroke="#60a5fa" stroke-width="0.7" stroke-dasharray="2.2 1.6"/>` +
+    // Faceted 4-point Spectro prism star
+    `<path d="M0 -10.4 L2.1 -2.1 L10.4 0 L2.1 2.1 L0 10.4 L-2.1 2.1 L-10.4 0 L-2.1 -2.1 Z" fill="#fef08a" stroke="#f59e0b" stroke-width="0.65" stroke-linejoin="round"/>` +
+    `<path d="M0 -6 L1.2 -1.2 L6 0 L1.2 1.2 L0 6 L-1.2 1.2 L-6 0 L-1.2 -1.2 Z" fill="#ffffff"/>` +
+    // Azure diagonal prism facets
+    `<polygon points="-5.6,-5.6 -3,-4.2 -4.2,-3" fill="#60a5fa"/>` +
+    `<polygon points="5.6,-5.6 4.2,-3 3,-4.2" fill="#60a5fa"/>` +
+    `<polygon points="-5.6,5.6 -4.2,3 -3,4.2" fill="#60a5fa"/>` +
+    `<polygon points="5.6,5.6 3,4.2 4.2,3" fill="#60a5fa"/>` +
+    `</g>`,
+);
+
+// ── Si: Jade ink butterfly & Inksoul jade dragon ring ───────────────────────
+const SI_INK_BUTTERFLY = svgDataUri(
+  `<g transform="translate(12 12) rotate(-10)">` +
+    // Upper celadon-emerald wings trimmed with dark calligraphy ink
+    `<path d="M-0.4 -0.4 C-3.2 -6.8 -9.6 -8 -9.4 -2.4 C-9.2 1.2 -4.8 1.8 -0.6 0.8 Z" fill="#4ade80" stroke="#0f172a" stroke-width="0.7" stroke-linejoin="round"/>` +
+    `<path d="M0.4 -0.4 C3.2 -6.8 9.6 -8 9.4 -2.4 C9.2 1.2 4.8 1.8 0.6 0.8 Z" fill="#4ade80" stroke="#0f172a" stroke-width="0.7" stroke-linejoin="round"/>` +
+    // Lower sumi-ink & teal-jade trailing wings
+    `<path d="M-0.4 0.8 C-4.8 1.4 -7.6 4.8 -5.4 7.6 C-3.4 9.2 -1.2 6.2 -0.2 2.4 Z" fill="#14532d" stroke="#86efac" stroke-width="0.65" stroke-linejoin="round"/>` +
+    `<path d="M0.4 0.8 C4.8 1.4 7.6 4.8 5.4 7.6 C3.4 9.2 1.2 6.2 0.2 2.4 Z" fill="#14532d" stroke="#86efac" stroke-width="0.65" stroke-linejoin="round"/>` +
+    // Luminous celadon inner wing highlights
+    `<ellipse cx="-4.6" cy="-2.4" rx="2.3" ry="1.25" transform="rotate(-18 -4.6 -2.4)" fill="#dcfce7" opacity="0.92"/>` +
+    `<ellipse cx="4.6" cy="-2.4" rx="2.3" ry="1.25" transform="rotate(18 4.6 -2.4)" fill="#dcfce7" opacity="0.92"/>` +
+    // Ink body & golden-jade antennae
+    `<ellipse cx="0" cy="0.6" rx="0.85" ry="3.1" fill="#0f172a"/>` +
+    `<path d="M-0.4 -2.4 C-1.4 -4.5 -2.2 -5.2 -3 -5.6 M0.4 -2.4 C1.4 -4.5 2.2 -5.2 3 -5.6" fill="none" stroke="#fde047" stroke-width="0.65" stroke-linecap="round"/>` +
+    `</g>`,
+);
+
+const SI_JADE_RING = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Outer luminous celadon-jade ring (Si's signature tail halo)
+    `<circle r="7.4" fill="none" stroke="#4ade80" stroke-width="2.3"/>` +
+    `<circle r="7.4" fill="none" stroke="#dcfce7" stroke-width="0.7" opacity="0.85"/>` +
+    // Four dark sumi-metal clasps around the jade ring
+    `<rect x="-1.5" y="-9.6" width="3" height="3.2" rx="0.6" fill="#0f172a" stroke="#86efac" stroke-width="0.5"/>` +
+    `<rect x="-1.5" y="6.4" width="3" height="3.2" rx="0.6" fill="#0f172a" stroke="#86efac" stroke-width="0.5"/>` +
+    `<rect x="-9.6" y="-1.5" width="3.2" height="3" rx="0.6" fill="#0f172a" stroke="#86efac" stroke-width="0.5"/>` +
+    `<rect x="6.4" y="-1.5" width="3.2" height="3" rx="0.6" fill="#0f172a" stroke="#86efac" stroke-width="0.5"/>` +
+    // Inner glowing golden-jade ink droplet spark
+    `<path d="M0 -3.8 C1.8 -1 2.6 0.6 2.6 2 C2.6 3.4 1.4 4.4 0 4.4 C-1.4 4.4 -2.6 3.4 -2.6 2 C-2.6 0.6 -1.8 -1 0 -3.8 Z" fill="#fef08a" stroke="#16a34a" stroke-width="0.65"/>` +
+    `</g>`,
+);
+
+// ── Sigrika (WuWa): Starlight spirit & Solar rune star ──────────────────────
+const SIGRIKA_SPIRIT_MOTE = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Tilted golden-amber halo ring floating above the spirit
+    `<ellipse cx="0" cy="-7.6" rx="5.2" ry="1.6" transform="rotate(-10 0 -7.6)" fill="none" stroke="#fde047" stroke-width="1"/>` +
+    `<circle cx="0" cy="-7.6" r="0.9" fill="#ffffff"/>` +
+    // Soft mint-cyan winged spirit silhouette
+    `<path d="M-4.6 -1.4 C-6.2 -4.8 -4.4 -6.4 -2.4 -4.2 C-0.8 -5.4 0.8 -5.4 2.4 -4.2 C4.4 -6.4 6.2 -4.8 4.6 -1.4 C7.8 -1.2 9.8 -2.8 10.2 -0.6 C9.8 1.8 6.8 2.4 4.4 2 C3.8 5.2 2.4 7.8 0 8.6 C-2.4 7.8 -3.8 5.2 -4.4 2 C-6.8 2.4 -9.8 1.8 -10.2 -0.6 C-9.8 -2.8 -7.8 -1.2 -4.6 -1.4 Z" fill="#a7f3d0" stroke="#5eead4" stroke-width="0.7" stroke-linejoin="round"/>` +
+    // Luminous mint-emerald single spirit eye
+    `<circle cx="0" cy="0.2" r="2.7" fill="#ecfdf5" stroke="#14b8a6" stroke-width="0.65"/>` +
+    `<circle cx="0" cy="0.2" r="1.45" fill="#34d399"/>` +
+    `<circle cx="-0.6" cy="-0.4" r="0.55" fill="#ffffff"/>` +
+    `</g>`,
+);
+
+const SIGRIKA_GOLDEN_RUNE = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Lavender-gold outer geometric rune triangle & circle
+    `<circle r="7.2" fill="none" stroke="#c084fc" stroke-width="0.85" stroke-dasharray="2.4 1.5"/>` +
+    `<polygon points="0,-7.4 6.4,3.8 -6.4,3.8" fill="none" stroke="#f59e0b" stroke-width="0.85" stroke-linejoin="round" opacity="0.85"/>` +
+    // Radiant golden 4-point solar star
+    `<path d="M0 -10.4 L2.1 -2.1 L10.4 0 L2.1 2.1 L0 10.4 L-2.1 2.1 L-10.4 0 L-2.1 -2.1 Z" fill="#fbbf24" stroke="#f59e0b" stroke-width="0.65" stroke-linejoin="round"/>` +
+    `<path d="M0 -5.8 L1.2 -1.2 L5.8 0 L1.2 1.2 L0 5.8 L-1.2 1.2 L-5.8 0 L-1.2 -1.2 Z" fill="#fffbeb"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -809,6 +902,51 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: SHOREKEEPER_STARLIGHT,
       sizeBoost: 4,
       glowColor: "rgba(125, 211, 252, 0.86)",
+    },
+  ),
+  phoebe: makePairSpec(
+    "phoebe",
+    {
+      label: "Radiant white dove",
+      src: PHOEBE_RADIANT_DOVE,
+      sizeBoost: 4,
+      glowColor: "rgba(251, 191, 36, 0.86)",
+    },
+    {
+      label: "Spectro prism halo",
+      src: PHOEBE_SPECTRO_HALO,
+      sizeBoost: 4,
+      glowColor: "rgba(96, 165, 250, 0.84)",
+    },
+  ),
+  si: makePairSpec(
+    "si",
+    {
+      label: "Jade ink butterfly",
+      src: SI_INK_BUTTERFLY,
+      sizeBoost: 4,
+      glowColor: "rgba(74, 222, 128, 0.86)",
+    },
+    {
+      label: "Inksoul jade ring",
+      src: SI_JADE_RING,
+      sizeBoost: 4,
+      glowColor: "rgba(134, 239, 172, 0.84)",
+    },
+  ),
+  sigrika: makePairSpec(
+    "sigrika",
+    {
+      label: "Starlight spirit",
+      src: SIGRIKA_SPIRIT_MOTE,
+      sizeBoost: 4,
+      glowColor: "rgba(94, 234, 212, 0.86)",
+    },
+    {
+      label: "Solar rune star",
+      src: SIGRIKA_GOLDEN_RUNE,
+      sizeBoost: 4,
+      glowColor: "rgba(245, 158, 11, 0.88)",
     },
   ),
 };

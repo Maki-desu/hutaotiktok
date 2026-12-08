@@ -5,10 +5,12 @@ import { isYouTubeUrl } from "@/lib/youtube-url";
 import { isRedditUrl } from "@/lib/reddit-url";
 import { isThreadsUrl } from "@/lib/threads-url";
 import { isTeraboxUrl } from "@/lib/terabox-url";
+import { isSpotifyUrl } from "@/lib/spotify-url";
 
 export type DetectedPlatform =
   | "tiktok"
   | "youtube"
+  | "spotify"
   | "twitter"
   | "instagram"
   | "facebook"
@@ -57,6 +59,7 @@ export function detectSupportedClipboardLink(rawText: string): DetectedClipboard
   if (!url) return null;
 
   if (isTikTokUrl(url)) return { url, platform: "tiktok", label: "TikTok" };
+  if (isSpotifyUrl(url)) return { url, platform: "spotify", label: "Spotify" };
   if (isYouTubeUrl(url)) return { url, platform: "youtube", label: "YouTube" };
   if (isTwitterUrl(url)) return { url, platform: "twitter", label: "X / Twitter" };
   if (isInstagramUrl(url)) return { url, platform: "instagram", label: "Instagram" };

@@ -37,6 +37,9 @@ describe("companion-orbit-motifs", () => {
       "eula",
       "yoimiya",
       "shorekeeper",
+      "phoebe",
+      "si",
+      "sigrika",
     ];
 
     for (const id of customIds) {
@@ -71,5 +74,11 @@ describe("companion-orbit-motifs", () => {
     expect(getCompanionOrbitSpec("yoimiya").motifs[1].label).toMatch(/spark/i);
     expect(getCompanionOrbitSpec("shorekeeper").motifs[0].label).toMatch(/butterfly/i);
     expect(getCompanionOrbitSpec("shorekeeper").motifs[1].label).toMatch(/starlight/i);
+    expect(getCompanionOrbitSpec("phoebe").motifs[0].label).toMatch(/dove/i);
+    expect(getCompanionOrbitSpec("phoebe").motifs[1].label).toMatch(/halo/i);
+    expect(getCompanionOrbitSpec("si").motifs[0].label).toMatch(/butterfly/i);
+    expect(getCompanionOrbitSpec("si").motifs[1].label).toMatch(/jade ring/i);
+    expect(getCompanionOrbitSpec("sigrika").motifs[0].label).toMatch(/spirit/i);
+    expect(getCompanionOrbitSpec("sigrika").motifs[1].label).toMatch(/rune/i);
   });
 });

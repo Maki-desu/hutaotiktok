@@ -1,4 +1,4 @@
-import { integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const suggestionsTable = pgTable("suggestions", {
   id: serial("id").primaryKey(),
@@ -29,6 +29,26 @@ export const suggestionVotesTable = pgTable(
   ],
 );
 
+export const suggestionCommentsTable = pgTable(
+  "suggestion_comments",
+  {
+    id: serial("id").primaryKey(),
+    suggestionId: integer("suggestion_id")
+      .notNull()
+      .references(() => suggestionsTable.id, { onDelete: "cascade" }),
+    authorName: text("author_name").notNull().default("Anonymous"),
+    content: text("content").notNull(),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    replyTo: text("reply_to"), // "admin" when replying to an admin reply, null for general comment
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("suggestion_comments_suggestion_created_idx").on(table.suggestionId, table.createdAt),
+  ],
+);
+
 export type Suggestion = typeof suggestionsTable.$inferSelect;
 export type InsertSuggestion = typeof suggestionsTable.$inferInsert;
 export type SuggestionVote = typeof suggestionVotesTable.$inferSelect;
+export type SuggestionComment = typeof suggestionCommentsTable.$inferSelect;
+export type InsertSuggestionComment = typeof suggestionCommentsTable.$inferInsert;

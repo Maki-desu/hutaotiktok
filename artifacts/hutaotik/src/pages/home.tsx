@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type CSSProperties } from "react";
+import { lazy, Suspense, useState, useRef, useEffect, type CSSProperties } from "react";
 import {
   useFetchTiktokVideo,
   fetchTiktokVideo,
@@ -32,9 +32,12 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
+  Play,
+  ListPlus,
   RotateCcw,
   X,
 } from "lucide-react";
+import type { BatchQueueItem } from "@/lib/batch-queue";
 import {
   SiTiktok,
   SiFacebook,
@@ -44,17 +47,55 @@ import {
   SiInstagram,
   SiReddit,
   SiThreads,
+  SiSpotify,
 } from "react-icons/si";
-import { FacebookSection, seedFacebookInfoCache } from "@/components/facebook-section";
-import { SocialVideoSection, seedSocialInfoCache } from "@/components/social-video-section";
-import { TeraboxSection } from "@/components/terabox-section";
-import { YoutubeSection, seedYouTubeInfoCache } from "@/components/youtube-section";
-import { TwitterSection, seedTwitterInfoCache } from "@/components/twitter-section";
 import { CompanionMascot } from "@/components/companion-mascot";
+
+const MediaPreviewModal = lazy(() =>
+  import("@/components/custom-media-preview").then((m) => ({ default: m.MediaPreviewModal })),
+);
+const BatchQueuePanel = lazy(() =>
+  import("@/components/batch-queue-panel").then((m) => ({ default: m.BatchQueuePanel })),
+);
+const FacebookSection = lazy(() =>
+  import("@/components/facebook-section").then((m) => ({ default: m.FacebookSection })),
+);
+const SocialVideoSection = lazy(() =>
+  import("@/components/social-video-section").then((m) => ({ default: m.SocialVideoSection })),
+);
+const TeraboxSection = lazy(() =>
+  import("@/components/terabox-section").then((m) => ({ default: m.TeraboxSection })),
+);
+const YoutubeSection = lazy(() =>
+  import("@/components/youtube-section").then((m) => ({ default: m.YoutubeSection })),
+);
+const SpotifySection = lazy(() =>
+  import("@/components/spotify-section").then((m) => ({ default: m.SpotifySection })),
+);
+const TwitterSection = lazy(() =>
+  import("@/components/twitter-section").then((m) => ({ default: m.TwitterSection })),
+);
+
+function SectionChunkFallback() {
+  return (
+    <div className="bg-card rounded-2xl border border-border/80 p-4 space-y-3 shadow-sm" aria-busy="true">
+      <div className="flex gap-3">
+        <Skeleton className="w-20 h-20 rounded-xl shrink-0" />
+        <div className="flex-1 space-y-2 py-1">
+          <Skeleton className="h-4 w-3/4 rounded-md" />
+          <Skeleton className="h-3 w-1/2 rounded-md" />
+          <Skeleton className="h-3 w-1/3 rounded-md" />
+        </div>
+      </div>
+      <Skeleton className="h-10 w-full rounded-xl" />
+    </div>
+  );
+}
 import { isTwitterUrl } from "@/lib/twitter-url";
 import { extractFirstHttpUrl, isPinterestUrl } from "@/lib/pinterest-url";
 import { isInstagramUrl } from "@/lib/instagram-url";
 import { isYouTubeUrl } from "@/lib/youtube-url";
+import { isSpotifyUrl } from "@/lib/spotify-url";
 import { isRedditUrl } from "@/lib/reddit-url";
 import { isThreadsUrl } from "@/lib/threads-url";
 import { isTeraboxUrl } from "@/lib/terabox-url";
@@ -105,6 +146,7 @@ type DownloaderPlatform =
   | "tiktok"
   | "facebook"
   | "youtube"
+  | "spotify"
   | "twitter"
   | "pinterest"
   | "instagram"
@@ -116,6 +158,7 @@ const EMPTY_PLATFORM_URLS: Record<DownloaderPlatform, string> = {
   tiktok: "",
   facebook: "",
   youtube: "",
+  spotify: "",
   twitter: "",
   pinterest: "",
   instagram: "",
@@ -158,6 +201,9 @@ export default function Home() {
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [quality, setQuality] = useState<"hd" | "normal" | "low" | "audio">("hd");
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [batchQueueOpen, setBatchQueueOpen] = useState(false);
+  const [batchQueueItems, setBatchQueueItems] = useState<BatchQueueItem[]>([]);
 
   // Download Folder Selection (Defaults to pre-created app folder on device storage)
   const [folderName, setFolderName] = useState<string | null>(getStoredFolderName() || "HutaoTik Downloads");
@@ -189,11 +235,19 @@ export default function Home() {
   const [clipboardLink, setClipboardLink] = useState<DetectedClipboardLink | null>(null);
 
   const { data: publicSettings } = useGetPublicSettings({
-    query: { queryKey: getGetPublicSettingsQueryKey() },
+    query: {
+      queryKey: getGetPublicSettingsQueryKey(),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    },
   });
 
   const { data: announcements } = useListAnnouncements({
-    query: { queryKey: getListAnnouncementsQueryKey() },
+    query: {
+      queryKey: getListAnnouncementsQueryKey(),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    },
   });
   const activeAnnouncements = Array.isArray(announcements) ? announcements : [];
 
@@ -346,6 +400,14 @@ export default function Home() {
       return;
     }
 
+    if (isSpotifyUrl(trimmed)) {
+      setPlatform("spotify");
+      setUrlForPlatform("spotify", trimmed);
+      setError(null);
+      setSubmittedUrlForPlatform("spotify", trimmed);
+      return;
+    }
+
     const isFacebookUrl = /(facebook\.com|fb\.watch)/i.test(trimmed);
     if (isYouTubeUrl(trimmed)) {
       setPlatform("youtube");
@@ -425,14 +487,20 @@ export default function Home() {
         setSubmittedUrlForPlatform("tiktok", pending.url);
         fetchMutation.mutate({ data: { url: pending.url } });
       } else if (pending.platform === "youtube") {
-        seedYouTubeInfoCache(pending.url, pending.data);
-        setSubmittedUrlForPlatform("youtube", pending.url);
+        void import("@/components/youtube-section").then(({ seedYouTubeInfoCache }) => {
+          seedYouTubeInfoCache(pending.url, pending.data);
+          setSubmittedUrlForPlatform("youtube", pending.url);
+        });
       } else if (pending.platform === "facebook") {
-        seedFacebookInfoCache(pending.url, pending.data);
-        setSubmittedUrlForPlatform("facebook", pending.url);
+        void import("@/components/facebook-section").then(({ seedFacebookInfoCache }) => {
+          seedFacebookInfoCache(pending.url, pending.data);
+          setSubmittedUrlForPlatform("facebook", pending.url);
+        });
       } else if (pending.platform === "twitter") {
-        seedTwitterInfoCache(pending.url, pending.data);
-        setSubmittedUrlForPlatform("twitter", pending.url);
+        void import("@/components/twitter-section").then(({ seedTwitterInfoCache }) => {
+          seedTwitterInfoCache(pending.url, pending.data);
+          setSubmittedUrlForPlatform("twitter", pending.url);
+        });
       } else if (
         pending.platform === "instagram" ||
         pending.platform === "pinterest" ||
@@ -440,12 +508,14 @@ export default function Home() {
         pending.platform === "threads"
       ) {
         const socialPlatform = pending.platform;
-        seedSocialInfoCache(socialPlatform, pending.url, pending.data);
-        setSubmittedUrlForPlatform(socialPlatform, pending.url);
-        setNoncesByPlatform((prev) => ({
-          ...prev,
-          [socialPlatform]: prev[socialPlatform] + 1,
-        }));
+        void import("@/components/social-video-section").then(({ seedSocialInfoCache }) => {
+          seedSocialInfoCache(socialPlatform, pending.url, pending.data);
+          setSubmittedUrlForPlatform(socialPlatform, pending.url);
+          setNoncesByPlatform((prev) => ({
+            ...prev,
+            [socialPlatform]: prev[socialPlatform] + 1,
+          }));
+        });
       } else if (pending.platform === "terabox") {
         setSubmittedUrlForPlatform("terabox", pending.url);
         setNoncesByPlatform((prev) => ({
@@ -506,6 +576,7 @@ export default function Home() {
         (!isTikTok &&
           !isFacebook &&
           !isYouTubeUrl(targetUrl) &&
+          !isSpotifyUrl(targetUrl) &&
           !isTwitterUrl(targetUrl) &&
           !isPinterestUrl(targetUrl) &&
           !isInstagramUrl(targetUrl) &&
@@ -942,15 +1013,17 @@ export default function Home() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
 
       {/* ── PASTE LINK / SECTION SELECTOR card ─────────────────────────── */}
-      <div className="animate-card-bounce-in bg-card rounded-2xl border border-border p-4 space-y-3 shadow-sm">
-        <p key={platform} className="animate-pill-pop text-[11px] font-semibold uppercase tracking-widest text-muted-foreground px-0.5 flex items-center gap-1.5">
+      <div className="animate-card-bounce-in bg-card rounded-2xl border border-border/80 p-5 space-y-3.5 shadow-sm">
+        <p key={platform} className="animate-pill-pop text-xs font-semibold text-muted-foreground px-0.5 flex items-center gap-2">
           {platform === "facebook" ? (
             <SiFacebook className="w-3.5 h-3.5 text-blue-500" />
           ) : platform === "youtube" ? (
             <SiYoutube className="w-3.5 h-3.5 text-red-500" />
+          ) : platform === "spotify" ? (
+            <SiSpotify className="w-3.5 h-3.5 text-emerald-500" />
           ) : platform === "twitter" ? (
             <SiX className="w-3.5 h-3.5" />
           ) : platform === "pinterest" ? (
@@ -970,20 +1043,22 @@ export default function Home() {
             {platform === "facebook"
               ? "Facebook Downloader"
               : platform === "youtube"
-                ? "YouTube Downloader"
-                : platform === "twitter"
-                  ? "X / Twitter Downloader"
-                  : platform === "pinterest"
-                    ? "Pinterest Video Downloader"
-                    : platform === "instagram"
-                      ? "Instagram Video Downloader"
-                      : platform === "reddit"
-                        ? "Reddit Media Downloader"
-                        : platform === "threads"
-                          ? "Threads Media Downloader"
-                          : platform === "terabox"
-                            ? "TeraBox File & Video Downloader"
-                            : "TikTok Downloader"}
+                ? "YouTube & Playlist Downloader"
+                : platform === "spotify"
+                  ? "Spotify Downloader"
+                  : platform === "twitter"
+                    ? "X / Twitter Downloader"
+                    : platform === "pinterest"
+                      ? "Pinterest Video Downloader"
+                      : platform === "instagram"
+                        ? "Instagram Video Downloader"
+                        : platform === "reddit"
+                          ? "Reddit Media Downloader"
+                          : platform === "threads"
+                            ? "Threads Media Downloader"
+                            : platform === "terabox"
+                              ? "TeraBox File & Video Downloader"
+                              : "TikTok Downloader"}
           </span>
         </p>
 
@@ -993,7 +1068,7 @@ export default function Home() {
               type="button"
               variant="outline"
               aria-label={`Selected platform: ${platform}. Choose another downloader`}
-              className="group w-full h-11 justify-between rounded-xl border-primary/40 bg-primary/5 px-3.5 text-xs font-bold hover:bg-primary/10 cursor-pointer"
+              className="group w-full h-11 justify-between rounded-xl border-border/80 bg-secondary/55 px-3.5 text-sm font-semibold text-foreground hover:border-primary/45 hover:bg-secondary cursor-pointer"
             >
               <span className="inline-flex items-center gap-2.5">
                 <span key={platform} className="social-icon-select-pop">
@@ -1001,6 +1076,8 @@ export default function Home() {
                     <SiFacebook className="h-4 w-4 text-blue-500 transition-transform duration-200 group-hover:scale-110" />
                   ) : platform === "youtube" ? (
                     <SiYoutube className="h-4 w-4 text-red-500 transition-transform duration-200 group-hover:scale-110" />
+                  ) : platform === "spotify" ? (
+                    <SiSpotify className="h-4 w-4 text-emerald-500 transition-transform duration-200 group-hover:scale-110" />
                   ) : platform === "twitter" ? (
                     <SiX className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
                   ) : platform === "pinterest" ? (
@@ -1022,19 +1099,21 @@ export default function Home() {
                     ? "Facebook"
                     : platform === "youtube"
                       ? "YouTube"
-                      : platform === "twitter"
-                        ? "X / Twitter"
-                        : platform === "pinterest"
-                          ? "Pinterest"
-                          : platform === "instagram"
-                            ? "Instagram"
-                            : platform === "reddit"
-                              ? "Reddit"
-                              : platform === "threads"
-                                ? "Threads"
-                                : platform === "terabox"
-                                  ? "TeraBox"
-                                  : "TikTok"}
+                      : platform === "spotify"
+                        ? "Spotify"
+                        : platform === "twitter"
+                          ? "X / Twitter"
+                          : platform === "pinterest"
+                            ? "Pinterest"
+                            : platform === "instagram"
+                              ? "Instagram"
+                              : platform === "reddit"
+                                ? "Reddit"
+                                : platform === "threads"
+                                  ? "Threads"
+                                  : platform === "terabox"
+                                    ? "TeraBox"
+                                    : "TikTok"}
                 </span>
               </span>
               <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
@@ -1065,8 +1144,14 @@ export default function Home() {
                 {
                   id: "youtube" as const,
                   label: "YouTube",
-                  subtitle: "Videos, Shorts & audio streams",
+                  subtitle: "Videos, Shorts, playlists & MP3 audio",
                   icon: <SiYoutube className="h-[18px] w-[18px] text-red-500" />,
+                },
+                {
+                  id: "spotify" as const,
+                  label: "Spotify",
+                  subtitle: "Tracks, albums & playlists (ZIP or folder)",
+                  icon: <SiSpotify className="h-[18px] w-[18px] text-emerald-500" />,
                 },
                 {
                   id: "twitter" as const,
@@ -1202,22 +1287,24 @@ export default function Home() {
                 platform === "facebook"
                   ? "Paste a Facebook video, Reel, or fb.watch link…"
                   : platform === "youtube"
-                    ? "Paste a YouTube video, Shorts, or youtu.be link…"
-                    : platform === "twitter"
-                      ? "Paste a public X or Twitter video link…"
-                      : platform === "pinterest"
-                        ? "Paste a Pinterest video or Pin link…"
-                        : platform === "instagram"
-                          ? "Paste an Instagram Reel or post link…"
-                          : platform === "reddit"
-                            ? "Paste a Reddit post, v.redd.it, or redd.it link…"
-                            : platform === "threads"
-                              ? "Paste a public Threads post link…"
-                              : platform === "terabox"
-                                ? "Paste a TeraBox share link (video, APK, ZIP, file)…"
-                                : "Paste any TikTok video or photo link here…"
+                    ? "Paste a YouTube video, Shorts, or playlist link…"
+                    : platform === "spotify"
+                      ? "Paste a Spotify track, album, or playlist link…"
+                      : platform === "twitter"
+                        ? "Paste a public X or Twitter video link…"
+                        : platform === "pinterest"
+                          ? "Paste a Pinterest video or Pin link…"
+                          : platform === "instagram"
+                            ? "Paste an Instagram Reel or post link…"
+                            : platform === "reddit"
+                              ? "Paste a Reddit post, v.redd.it, or redd.it link…"
+                              : platform === "threads"
+                                ? "Paste a public Threads post link…"
+                                : platform === "terabox"
+                                  ? "Paste a TeraBox share link (video, APK, ZIP, file)…"
+                                  : "Paste any TikTok video or photo link here…"
               }
-              className="pl-9 pr-9 h-11 bg-background/60 border-border/60 rounded-xl text-sm focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary transition-all"
+              className="pl-9 pr-9 h-11 bg-secondary/45 border-border/80 rounded-xl text-sm placeholder:text-muted-foreground/75 focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary/70 transition-all"
             />
             {url.length > 0 && (
               <button
@@ -1251,7 +1338,27 @@ export default function Home() {
           </Button>
         </div>
 
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            data-testid="button-toggle-batch-queue"
+            type="button"
+            variant={batchQueueOpen ? "default" : "outline"}
+            size="sm"
+            onClick={() => setBatchQueueOpen((prev) => !prev)}
+            className={`h-8 rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              batchQueueOpen
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+            }`}
+          >
+            <ListPlus className="w-3.5 h-3.5" />
+            <span className="tabular-nums">
+              {batchQueueItems.length > 0
+                ? `Batch Queue (${batchQueueItems.length})`
+                : "Batch Queue"}
+            </span>
+          </Button>
+
           <Button
             data-testid="button-reset-link"
             type="button"
@@ -1259,7 +1366,7 @@ export default function Home() {
             size="sm"
             onClick={handleResetLink}
             disabled={!url && !submittedUrl && !error && !(platform === "tiktok" && video)}
-            className="h-8 rounded-lg border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer"
+            className="h-8 rounded-lg border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Link</span>
@@ -1274,29 +1381,42 @@ export default function Home() {
         )}
       </div>
 
+      {batchQueueOpen && (
+        <Suspense fallback={<SectionChunkFallback />}>
+          <BatchQueuePanel
+            items={batchQueueItems}
+            onItemsChange={setBatchQueueItems}
+            folderName={folderName}
+            onOpenFolderPicker={() => void handleOpenFolderPicker()}
+            onLoadLink={(linkUrl) => {
+              setBatchQueueOpen(false);
+              handleFetch(linkUrl);
+            }}
+            onClose={() => setBatchQueueOpen(false)}
+          />
+        </Suspense>
+      )}
+
       {/* ── DOWNLOAD LOCATION CARD ─────────────────── */}
       <div
-        className="relative !mt-14 animate-card-stack-in bg-card rounded-2xl border border-border p-4 shadow-sm space-y-3"
+        className="relative !mt-12 animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5"
         style={{ "--stack-index": 1 } as CSSProperties}
       >
         <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0 border border-primary/30">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
               <FolderCheck className="w-5 h-5 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] uppercase tracking-widest text-muted-foreground font-semibold">
-                Download Location
+              <p className="text-xs text-muted-foreground font-medium">
+                Download Location · <span className="text-foreground/85 font-semibold">Active</span>
               </p>
-              <p className="text-sm font-bold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
+              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
                 <span className="truncate">Documents/{folderName || "HutaoTik Downloads"}</span>
               </p>
             </div>
           </div>
-          <Badge variant="outline" className="shrink-0 bg-primary/10 border-primary/30 text-primary text-[10px] font-bold px-2 py-0.5">
-            Active
-          </Badge>
         </div>
 
         <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1307,10 +1427,10 @@ export default function Home() {
           type="button"
           onClick={handleOpenFolderPicker}
           variant="outline"
-          className="w-full max-w-full overflow-hidden h-10 px-3 rounded-xl border-primary/40 text-primary hover:bg-primary/10 hover:border-primary font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+          className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
         >
-          <FolderPlus className="w-4 h-4 shrink-0" />
-          <span className="min-w-0 truncate">Change Folder Download Location</span>
+          <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
+          <span className="min-w-0 truncate">Change Download Folder</span>
         </Button>
       </div>
 
@@ -1322,11 +1442,13 @@ export default function Home() {
           aria-hidden={platform !== "facebook"}
           className={platform === "facebook" ? undefined : "hidden"}
         >
-          <FacebookSection
-            url={submittedByPlatform.facebook}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <FacebookSection
+              url={submittedByPlatform.facebook}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "facebook" && !/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
@@ -1350,11 +1472,13 @@ export default function Home() {
           aria-hidden={platform !== "youtube"}
           className={platform === "youtube" ? undefined : "hidden"}
         >
-          <YoutubeSection
-            url={submittedByPlatform.youtube}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <YoutubeSection
+              url={submittedByPlatform.youtube}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "youtube" && !/(youtube\.com|youtu\.be)/i.test(submittedByPlatform.youtube) && (
@@ -1363,9 +1487,39 @@ export default function Home() {
             <SiYoutube className="w-4 h-4 text-red-500" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-foreground leading-tight">Paste a YouTube Link</p>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a YouTube Video or Playlist Link</p>
             <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-              Download YouTube videos in available quality options or save audio as MP3.
+              Download single videos in HD/MP3 or load an entire playlist to pick individual tracks and save as a ZIP or new folder.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isSpotifyUrl(submittedByPlatform.spotify) && (
+        <div
+          data-testid="keepalive-section-spotify"
+          hidden={platform !== "spotify"}
+          aria-hidden={platform !== "spotify"}
+          className={platform === "spotify" ? undefined : "hidden"}
+        >
+          <Suspense fallback={<SectionChunkFallback />}>
+            <SpotifySection
+              url={submittedByPlatform.spotify}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
+        </div>
+      )}
+      {platform === "spotify" && !isSpotifyUrl(submittedByPlatform.spotify) && (
+        <div key="sp-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-start gap-3 shadow-sm" style={{ animationDelay: "120ms" }}>
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center shrink-0">
+            <SiSpotify className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground leading-tight">Paste a Spotify Song, Album, or Playlist Link</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+              Pick all songs or individual tracks from any public Spotify playlist or album, then save them in a ZIP archive or a newly created folder.
             </p>
           </div>
         </div>
@@ -1378,11 +1532,13 @@ export default function Home() {
           aria-hidden={platform !== "twitter"}
           className={platform === "twitter" ? undefined : "hidden"}
         >
-          <TwitterSection
-            url={submittedByPlatform.twitter}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <TwitterSection
+              url={submittedByPlatform.twitter}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "twitter" && !isTwitterUrl(submittedByPlatform.twitter) && (
@@ -1406,13 +1562,15 @@ export default function Home() {
           aria-hidden={platform !== "pinterest"}
           className={platform === "pinterest" ? undefined : "hidden"}
         >
-          <SocialVideoSection
-            key={`pinterest:${submittedByPlatform.pinterest}:${noncesByPlatform.pinterest}`}
-            platform="pinterest"
-            url={submittedByPlatform.pinterest}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <SocialVideoSection
+              key={`pinterest:${submittedByPlatform.pinterest}:${noncesByPlatform.pinterest}`}
+              platform="pinterest"
+              url={submittedByPlatform.pinterest}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "pinterest" && !isPinterestUrl(submittedByPlatform.pinterest) && (
@@ -1436,13 +1594,15 @@ export default function Home() {
           aria-hidden={platform !== "instagram"}
           className={platform === "instagram" ? undefined : "hidden"}
         >
-          <SocialVideoSection
-            key={`instagram:${submittedByPlatform.instagram}:${noncesByPlatform.instagram}`}
-            platform="instagram"
-            url={submittedByPlatform.instagram}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <SocialVideoSection
+              key={`instagram:${submittedByPlatform.instagram}:${noncesByPlatform.instagram}`}
+              platform="instagram"
+              url={submittedByPlatform.instagram}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "instagram" && !isInstagramUrl(submittedByPlatform.instagram) && (
@@ -1466,13 +1626,15 @@ export default function Home() {
           aria-hidden={platform !== "reddit"}
           className={platform === "reddit" ? undefined : "hidden"}
         >
-          <SocialVideoSection
-            key={`reddit:${submittedByPlatform.reddit}:${noncesByPlatform.reddit}`}
-            platform="reddit"
-            url={submittedByPlatform.reddit}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <SocialVideoSection
+              key={`reddit:${submittedByPlatform.reddit}:${noncesByPlatform.reddit}`}
+              platform="reddit"
+              url={submittedByPlatform.reddit}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "reddit" && !isRedditUrl(submittedByPlatform.reddit) && (
@@ -1496,13 +1658,15 @@ export default function Home() {
           aria-hidden={platform !== "threads"}
           className={platform === "threads" ? undefined : "hidden"}
         >
-          <SocialVideoSection
-            key={`threads:${submittedByPlatform.threads}:${noncesByPlatform.threads}`}
-            platform="threads"
-            url={submittedByPlatform.threads}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <SocialVideoSection
+              key={`threads:${submittedByPlatform.threads}:${noncesByPlatform.threads}`}
+              platform="threads"
+              url={submittedByPlatform.threads}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "threads" && !isThreadsUrl(submittedByPlatform.threads) && (
@@ -1526,12 +1690,14 @@ export default function Home() {
           aria-hidden={platform !== "terabox"}
           className={platform === "terabox" ? undefined : "hidden"}
         >
-          <TeraboxSection
-            key={`terabox:${submittedByPlatform.terabox}:${noncesByPlatform.terabox}`}
-            url={submittedByPlatform.terabox}
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
+          <Suspense fallback={<SectionChunkFallback />}>
+            <TeraboxSection
+              key={`terabox:${submittedByPlatform.terabox}:${noncesByPlatform.terabox}`}
+              url={submittedByPlatform.terabox}
+              folderName={folderName}
+              onOpenFolderPicker={handleOpenFolderPicker}
+            />
+          </Suspense>
         </div>
       )}
       {platform === "terabox" && !isTeraboxUrl(submittedByPlatform.terabox) && (
@@ -1599,27 +1765,63 @@ export default function Home() {
           {video && !isLoading && (
             <div className="animate-card-bounce-in bg-card rounded-2xl border border-border overflow-hidden shadow-sm">
               <div className="flex gap-4 p-4">
-                <div className="relative w-24 shrink-0 rounded-xl overflow-hidden aspect-[9/16] bg-secondary border border-border">
-                  {video.thumbnail ? (
-                    <img src={video.thumbnail} alt={video.title} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Video className="w-8 h-8 text-muted-foreground/40" />
-                    </div>
-                  )}
-                  {video.isPhoto && (
-                    <div className="absolute top-1 right-1">
-                      <Badge className="text-[9px] px-1 py-px bg-primary text-primary-foreground border-none font-bold">
-                        <ImageIcon className="w-2.5 h-2.5 mr-0.5" />{video.photos?.length || 0}
-                      </Badge>
-                    </div>
-                  )}
-                  {video.duration != null && (
-                    <div className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-mono px-1 py-px rounded">
-                      {Math.floor(video.duration / 60)}:{String(video.duration % 60).padStart(2, "0")}
-                    </div>
-                  )}
-                </div>
+                {(() => {
+                  const canPreviewVideo = Boolean(
+                    !video.isPhoto && (video.downloadUrls.hd || video.downloadUrls.normal || video.downloadUrls.low),
+                  );
+                  const canPreviewPhotos = Boolean(
+                    video.isPhoto && ((video.photos && video.photos.length > 0) || video.thumbnail),
+                  );
+                  const canPreview = canPreviewVideo || canPreviewPhotos;
+
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canPreview}
+                      onClick={() => canPreview && setPreviewModalOpen(true)}
+                      aria-label={
+                        video.isPhoto ? "Open photo slideshow preview" : "Open custom video preview"
+                      }
+                      className="group/thumb relative w-24 shrink-0 rounded-xl overflow-hidden aspect-[9/16] bg-secondary border border-border text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-default cursor-pointer"
+                    >
+                      {video.thumbnail ? (
+                        <img
+                          src={video.thumbnail}
+                          alt={video.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover/thumb:scale-[1.04]"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Video className="w-8 h-8 text-muted-foreground/40" />
+                        </div>
+                      )}
+                      {canPreview && (
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition-colors duration-150 group-hover/thumb:bg-black/40">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/60 text-white shadow-lg backdrop-blur-md transition-transform duration-150 group-hover/thumb:scale-105">
+                            {video.isPhoto ? (
+                              <ImageIcon className="w-4 h-4" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            )}
+                          </span>
+                        </span>
+                      )}
+                      {video.isPhoto && (
+                        <div className="absolute top-1 right-1">
+                          <Badge className="text-[9px] px-1 py-px bg-primary text-primary-foreground border-none font-bold">
+                            <ImageIcon className="w-2.5 h-2.5 mr-0.5" />{video.photos?.length || 0}
+                          </Badge>
+                        </div>
+                      )}
+                      {video.duration != null && (
+                        <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
+                          {Math.floor(video.duration / 60)}:{String(video.duration % 60).padStart(2, "0")}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })()}
 
                 <div className="flex-1 min-w-0 flex flex-col gap-2">
                   <div className="flex items-center gap-2">
@@ -1645,9 +1847,9 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="px-4 pb-3">
-                <p className="text-[11px] uppercase tracking-widest text-muted-foreground mb-2 font-semibold">
-                  Quality Options
+              <div className="px-4 pb-3.5">
+                <p className="text-xs text-muted-foreground mb-2 font-medium">
+                  Quality options
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {video.downloadUrls.hd && (
@@ -1655,10 +1857,10 @@ export default function Home() {
                       type="button"
                       data-testid="quality-hd"
                       onClick={() => setQuality("hd")}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         quality === "hd"
-                          ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                          : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground active:scale-95"
+                          ? "bg-primary border-primary text-primary-foreground shadow-sm"
+                          : "border-border/80 bg-secondary/45 text-muted-foreground hover:border-primary/45 hover:text-foreground"
                       }`}
                     >
                       HD MP4
@@ -1670,10 +1872,10 @@ export default function Home() {
                       type="button"
                       data-testid="quality-normal"
                       onClick={() => setQuality("normal")}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         quality === "normal"
-                          ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                          : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground active:scale-95"
+                          ? "bg-primary border-primary text-primary-foreground shadow-sm"
+                          : "border-border/80 bg-secondary/45 text-muted-foreground hover:border-primary/45 hover:text-foreground"
                       }`}
                     >
                       Normal MP4
@@ -1685,10 +1887,10 @@ export default function Home() {
                       type="button"
                       data-testid="quality-low"
                       onClick={() => setQuality("low")}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         quality === "low"
-                          ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                          : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground active:scale-95"
+                          ? "bg-primary border-primary text-primary-foreground shadow-sm"
+                          : "border-border/80 bg-secondary/45 text-muted-foreground hover:border-primary/45 hover:text-foreground"
                       }`}
                     >
                       Low MP4
@@ -1700,13 +1902,17 @@ export default function Home() {
                       type="button"
                       data-testid="quality-audio"
                       onClick={() => setQuality("audio")}
-                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         quality === "audio"
-                          ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
-                          : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground active:scale-95"
+                          ? "bg-primary border-primary text-primary-foreground shadow-sm"
+                          : "border-border/80 bg-secondary/45 text-muted-foreground hover:border-primary/45 hover:text-foreground"
                       }`}
                     >
-                      <Music className="w-3.5 h-3.5 text-primary" />
+                      <Music
+                        className={`w-3.5 h-3.5 ${
+                          quality === "audio" ? "text-primary-foreground" : "text-primary"
+                        }`}
+                      />
                       <span>Audio MP3</span>
                     </button>
                   )}
@@ -1855,6 +2061,25 @@ export default function Home() {
             </div>
           ))}
         </div>
+      )}
+
+      {video && previewModalOpen && (
+        <Suspense fallback={null}>
+          <MediaPreviewModal
+            open={previewModalOpen}
+            onOpenChange={setPreviewModalOpen}
+            kind={video.isPhoto ? "image" : "video"}
+            src={
+              video.isPhoto
+                ? video.photos?.[0] || video.thumbnail || undefined
+                : video.downloadUrls.hd || video.downloadUrls.normal || video.downloadUrls.low || undefined
+            }
+            images={video.isPhoto && video.photos && video.photos.length > 0 ? video.photos : undefined}
+            poster={video.thumbnail || undefined}
+            title={video.title || "TikTok Preview"}
+            subtitle={`@${video.authorUsername.replace(/^@/, "")}`}
+          />
+        </Suspense>
       )}
     </div>
   );

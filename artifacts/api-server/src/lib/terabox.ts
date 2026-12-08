@@ -121,9 +121,23 @@ interface CachedTeraboxEntry {
 }
 
 const CACHE_TTL_MS = 240_000;
+const MAX_CACHE_ENTRIES = 100;
 const MAX_FILES_PER_SHARE = 40;
 const teraboxCache = new Map<string, CachedTeraboxEntry>();
 const teraboxInFlight = new Map<string, Promise<CachedTeraboxEntry | null>>();
+
+function setTeraboxCacheEntry(key: string, entry: CachedTeraboxEntry): void {
+  const now = Date.now();
+  for (const [k, existing] of teraboxCache) {
+    if (existing.expiresAt <= now) teraboxCache.delete(k);
+  }
+  while (teraboxCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = teraboxCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    teraboxCache.delete(oldestKey);
+  }
+  teraboxCache.set(key, entry);
+}
 
 export class TeraboxPasscodeRequiredError extends Error {
   constructor(message = "This TeraBox link is protected by an extraction passcode.") {
@@ -643,13 +657,13 @@ async function resolveTeraboxEntry(
       pwd,
     );
     if (direct) {
-      teraboxCache.set(cacheKey, direct);
+      setTeraboxCacheEntry(cacheKey, direct);
       return direct;
     }
 
     const viaApi = await resolveViaConfiguredApi(target.canonicalUrl, target.surl, pwd);
     if (viaApi) {
-      teraboxCache.set(cacheKey, viaApi);
+      setTeraboxCacheEntry(cacheKey, viaApi);
       return viaApi;
     }
 
@@ -675,10 +689,11 @@ export async function fetchTeraboxInfo(
 async function fetchFreshDownloadLink(
   entry: CachedTeraboxEntry,
   file: InternalTeraboxFile,
+  forceRefresh = false,
 ): Promise<string | null> {
   const allowedDownloadSuffixes = getAllowedDownloadSuffixes();
 
-  if (file.dlink) {
+  if (!forceRefresh && file.dlink) {
     const safe = parseSafeHttpUrl(file.dlink, undefined, allowedDownloadSuffixes);
     if (safe) return safe.toString();
   }
@@ -758,14 +773,9 @@ export async function streamTeraboxFile(
     return;
   }
 
-  const downloadLink = await fetchFreshDownloadLink(entry, targetFile);
-  if (!downloadLink) {
-    res.status(502).json({
-      error:
-        "TeraBox requires an active download session for this file right now. Try again shortly or configure a TeraBox session cookie on the server.",
-    });
-    return;
-  }
+  const cleanedUrl = extractFirstHttpUrl(url);
+  const cacheKey = `${cleanedUrl}::${options.pwd?.trim() ?? ""}`;
+  const hadCachedLink = Boolean(targetFile.dlink);
 
   const allowedDownloadSuffixes = getAllowedDownloadSuffixes();
   const headers: Record<string, string> = {
@@ -777,15 +787,46 @@ export async function streamTeraboxFile(
     headers.Cookie = entry.cookieHeader;
   }
 
-  const { response } = await safeFetchWithRedirectAllowlist(downloadLink, {
-    allowedSuffixes: allowedDownloadSuffixes,
-    headers,
-    timeoutMs: 300_000,
-    maxRedirects: 8,
-    signal: options.signal,
-  });
+  const fetchUpstream = async (link: string) =>
+    safeFetchWithRedirectAllowlist(link, {
+      allowedSuffixes: allowedDownloadSuffixes,
+      headers,
+      timeoutMs: 300_000,
+      maxRedirects: 8,
+      signal: options.signal,
+    });
+
+  let downloadLink = await fetchFreshDownloadLink(entry, targetFile);
+  if (!downloadLink) {
+    teraboxCache.delete(cacheKey);
+    res.status(502).json({
+      error:
+        "TeraBox requires an active download session for this file right now. Try again shortly or configure a TeraBox session cookie on the server.",
+    });
+    return;
+  }
+
+  let { response } = await fetchUpstream(downloadLink);
+  const isInvalidPayload = (resp: Response): boolean => {
+    if (!resp.ok || !resp.body) return true;
+    const ct = (resp.headers.get("content-type") ?? "").toLowerCase();
+    return ct.includes("text/html") || ct.includes("application/json");
+  };
+
+  if (isInvalidPayload(response) && hadCachedLink) {
+    await response.body?.cancel().catch(() => {});
+    targetFile.dlink = null;
+    const refreshedLink = await fetchFreshDownloadLink(entry, targetFile, true);
+    if (refreshedLink && refreshedLink !== downloadLink) {
+      downloadLink = refreshedLink;
+      ({ response } = await fetchUpstream(downloadLink));
+    }
+  }
 
   if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    targetFile.dlink = null;
+    teraboxCache.delete(cacheKey);
     res.status(502).json({
       error: `TeraBox file server returned HTTP ${response.status}. The link may have expired or hit a rate limit.`,
     });
@@ -795,6 +836,8 @@ export async function streamTeraboxFile(
   const upstreamCt = (response.headers.get("content-type") ?? "").toLowerCase();
   if (upstreamCt.includes("text/html") || upstreamCt.includes("application/json")) {
     await response.body.cancel().catch(() => {});
+    targetFile.dlink = null;
+    teraboxCache.delete(cacheKey);
     res.status(502).json({
       error:
         "TeraBox returned a verification page instead of the file. It may require login or hit a download limit.",

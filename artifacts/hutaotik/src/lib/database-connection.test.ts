@@ -4,6 +4,7 @@ import {
   formatDatabaseHttpError,
   hasDatabaseAuthToken,
   maskDatabaseLinkPreview,
+  normalizeDatabaseLinkInput,
   setDatabaseAuthToken,
   validateDatabaseLinkInput,
 } from "./database-connection";
@@ -16,6 +17,16 @@ describe("database-connection client helpers", () => {
     const masked = maskDatabaseLinkPreview(url);
     expect(masked).toBe("postgresql://hutaoadmin:****@db.example.com:5432/hutaotik");
     expect(masked).not.toContain("superSecret99");
+  });
+
+  it("normalizes pasted Render external PostgreSQL links wrapped in quotes or extra text", () => {
+    const raw =
+      '  "postgresql://demo_user:demo_pass@dpg-example123456-a.oregon-postgres.render.com/demo_db"  ';
+    const normalized = normalizeDatabaseLinkInput(raw);
+    expect(normalized).toBe(
+      "postgresql://demo_user:demo_pass@dpg-example123456-a.oregon-postgres.render.com/demo_db",
+    );
+    expect(validateDatabaseLinkInput(raw)).toBeNull();
   });
 
   it("rejects non-postgres schemes, Render internal hosts, localhost, and whitespace", () => {

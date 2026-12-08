@@ -86,4 +86,74 @@ describe("Bug Report & Suggestions SSR and Layout navigation", () => {
     expect(html).toContain("Bug Report &amp; Suggestions");
     expect(html).not.toContain("Suggestion Box");
   });
+
+  it("renders Reply to Admin action, threaded user replies, and community comments", () => {
+    const html = renderToStaticMarkup(
+      <Suggestions
+        initialState={{
+          loading: false,
+          suggestions: [
+            makeItem({
+              id: 7,
+              content: "Add animated preview cards",
+              adminNote: "Scheduled for next release!",
+              commentCount: 2,
+              comments: [
+                {
+                  id: 101,
+                  suggestionId: 7,
+                  authorName: "Rover",
+                  content: "Thanks admin, can we also toggle sound on hover?",
+                  isAdmin: false,
+                  replyTo: "admin",
+                  createdAt: "2026-11-28T01:00:00.000Z",
+                },
+                {
+                  id: 102,
+                  suggestionId: 7,
+                  authorName: "Admin",
+                  content: "Yep, mute toggle will be on by default.",
+                  isAdmin: true,
+                  replyTo: null,
+                  createdAt: "2026-11-28T02:00:00.000Z",
+                },
+              ],
+            }),
+          ],
+          counts: { total: 1, reviewing: 1, approved: 0, rejected: 0, archived: 0 },
+        }}
+      />,
+    );
+
+    expect(html).toContain("Admin reply");
+    expect(html).toContain("Reply to Admin");
+    expect(html.match(/Reply to Admin/g)?.length).toBe(1);
+    expect(html).toContain("2 Comments");
+    expect(html).toContain("Replied to Admin");
+    expect(html).toContain("Thanks admin, can we also toggle sound on hover?");
+    expect(html).toContain("Yep, mute toggle will be on by default.");
+    expect(html).toContain("Write a comment…");
+    expect(html).toContain("Search reports or ideas…");
+    expect(html).toContain("Posting as");
+    expect(html).toContain("Follow");
+    expect(html).toContain('id="suggestion-thread-7"');
+    expect(html).toContain('id="suggestion-comment-101"');
+  });
+
+  it("renders the Reply Notifications bell trigger in the Layout header", () => {
+    vi.stubGlobal("window", { location: { hash: "#/" } });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <Layout>
+          <div>Home</div>
+        </Layout>
+      </QueryClientProvider>,
+    );
+
+    expect(html).toContain('data-testid="reply-notifications-trigger"');
+  });
 });

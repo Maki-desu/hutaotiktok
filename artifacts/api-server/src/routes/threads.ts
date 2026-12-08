@@ -13,15 +13,20 @@ router.get("/threads/info", async (req, res): Promise<void> => {
     return;
   }
 
-  const info = await fetchThreadsInfo(url);
-  if (!info) {
-    res.status(400).json({
-      error: "Could not fetch this Threads post. It may be private, text-only, deleted, or unavailable.",
-    });
-    return;
-  }
+  try {
+    const info = await fetchThreadsInfo(url);
+    if (!info) {
+      res.status(400).json({
+        error: "Could not fetch this Threads post. It may be private, text-only, deleted, or unavailable.",
+      });
+      return;
+    }
 
-  res.json(info);
+    res.json(info);
+  } catch (err) {
+    logger.error({ err, url }, "threads: info route error");
+    res.status(500).json({ error: "Could not fetch this Threads post right now. Please try again shortly." });
+  }
 });
 
 router.get("/threads/download", async (req, res): Promise<void> => {

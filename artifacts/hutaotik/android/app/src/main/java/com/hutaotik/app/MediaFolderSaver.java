@@ -21,6 +21,29 @@ public final class MediaFolderSaver {
 
     private MediaFolderSaver() {}
 
+    private static String[] parseSafeFolderSegments(String folderName) {
+        if (folderName == null) return new String[] { "HutaoTik Downloads" };
+        String[] rawParts = folderName.replace('\\', '/').split("/");
+        java.util.ArrayList<String> segments = new java.util.ArrayList<>();
+        for (String part : rawParts) {
+            String cleaned = part.replaceAll("[<>:\"/\\\\|?*\\x00-\\x1f]", " ").trim();
+            if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals("..")) {
+                continue;
+            }
+            if (cleaned.length() > 80) {
+                cleaned = cleaned.substring(0, 80).trim();
+            }
+            if (!cleaned.isEmpty() && !cleaned.equals(".") && !cleaned.equals("..")) {
+                segments.add(cleaned);
+            }
+            if (segments.size() >= 4) break;
+        }
+        if (segments.isEmpty()) {
+            segments.add("HutaoTik Downloads");
+        }
+        return segments.toArray(new String[0]);
+    }
+
     public static Uri saveFileToUserFolder(
         Context context,
         File source,
@@ -35,12 +58,8 @@ public final class MediaFolderSaver {
         if (safeFilename.isEmpty() || safeFilename.equals(".") || safeFilename.equals("..")) {
             throw new IllegalArgumentException("Invalid download filename.");
         }
-        String safeFolder = (folderName != null ? folderName : "")
-            .replaceAll("[<>:\"/\\\\|?*\\x00-\\x1f]", " ")
-            .trim();
-        if (safeFolder.isEmpty() || safeFolder.equals(".") || safeFolder.equals("..")) {
-            safeFolder = "HutaoTik Downloads";
-        }
+        String[] folderSegments = parseSafeFolderSegments(folderName);
+        String safeFolderPath = String.join("/", folderSegments);
         String resolvedMime = (mimeType != null && !mimeType.trim().isEmpty())
             ? mimeType.trim()
             : inferMimeType(safeFilename);
@@ -51,11 +70,27 @@ public final class MediaFolderSaver {
         if (folderUri != null) {
             DocumentFile directory = DocumentFile.fromTreeUri(appContext, Uri.parse(folderUri));
             if (directory != null && directory.exists() && directory.canWrite()) {
-                DocumentFile oldFile = directory.findFile(safeFilename);
+                // If nested subfolders were requested (e.g. BaseFolder/PlaylistName), create them under the picked SAF tree.
+                DocumentFile targetDir = directory;
+                if (folderSegments.length > 1) {
+                    for (int i = 1; i < folderSegments.length; i++) {
+                        String subName = folderSegments[i];
+                        DocumentFile existingSub = targetDir.findFile(subName);
+                        if (existingSub != null && existingSub.isDirectory()) {
+                            targetDir = existingSub;
+                        } else {
+                            DocumentFile createdSub = targetDir.createDirectory(subName);
+                            if (createdSub != null && createdSub.isDirectory()) {
+                                targetDir = createdSub;
+                            }
+                        }
+                    }
+                }
+                DocumentFile oldFile = targetDir.findFile(safeFilename);
                 if (oldFile != null && !oldFile.delete()) {
                     throw new IllegalStateException("Could not replace the existing download.");
                 }
-                DocumentFile destination = directory.createFile(resolvedMime, safeFilename);
+                DocumentFile destination = targetDir.createFile(resolvedMime, safeFilename);
                 if (destination != null) {
                     try {
                         try (OutputStream stream = appContext.getContentResolver().openOutputStream(destination.getUri())) {
@@ -78,17 +113,21 @@ public final class MediaFolderSaver {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             boolean isVideo = resolvedMime.toLowerCase(Locale.ROOT).startsWith("video/");
             boolean isImage = resolvedMime.toLowerCase(Locale.ROOT).startsWith("image/");
+            boolean isAudio = resolvedMime.toLowerCase(Locale.ROOT).startsWith("audio/");
             Uri collection;
             String relativeDir;
             if (isVideo) {
                 collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                relativeDir = Environment.DIRECTORY_MOVIES + "/" + safeFolder;
+                relativeDir = Environment.DIRECTORY_MOVIES + "/" + safeFolderPath;
             } else if (isImage) {
                 collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                relativeDir = Environment.DIRECTORY_PICTURES + "/" + safeFolder;
+                relativeDir = Environment.DIRECTORY_PICTURES + "/" + safeFolderPath;
+            } else if (isAudio) {
+                collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                relativeDir = Environment.DIRECTORY_MUSIC + "/" + safeFolderPath;
             } else {
                 collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                relativeDir = Environment.DIRECTORY_DOCUMENTS + "/" + safeFolder;
+                relativeDir = Environment.DIRECTORY_DOCUMENTS + "/" + safeFolderPath;
             }
 
             ContentValues values = new ContentValues();
@@ -102,8 +141,8 @@ public final class MediaFolderSaver {
             } catch (Exception ignoredInsert) {
                 destination = null;
             }
-            if (destination == null && (isVideo || isImage)) {
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/" + safeFolder);
+            if (destination == null && (isVideo || isImage || isAudio)) {
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/" + safeFolderPath);
                 destination = appContext.getContentResolver().insert(
                     MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                     values
@@ -127,11 +166,22 @@ public final class MediaFolderSaver {
 
         boolean isVideo = resolvedMime.toLowerCase(Locale.ROOT).startsWith("video/");
         boolean isImage = resolvedMime.toLowerCase(Locale.ROOT).startsWith("image/");
+        boolean isAudio = resolvedMime.toLowerCase(Locale.ROOT).startsWith("audio/");
         String publicDirType = isVideo
             ? Environment.DIRECTORY_MOVIES
-            : (isImage ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOCUMENTS);
+            : (isImage
+                ? Environment.DIRECTORY_PICTURES
+                : (isAudio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_DOCUMENTS));
         File baseDir = Environment.getExternalStoragePublicDirectory(publicDirType);
-        File directory = new File(baseDir, safeFolder);
+        File directory = baseDir;
+        for (String seg : folderSegments) {
+            directory = new File(directory, seg);
+        }
+        String baseCanonical = baseDir.getCanonicalPath();
+        String targetCanonical = directory.getCanonicalPath();
+        if (!targetCanonical.startsWith(baseCanonical + File.separator)) {
+            throw new SecurityException("Blocked invalid download folder path.");
+        }
         if (!directory.exists() && !directory.mkdirs()) {
             throw new IllegalStateException("Could not create the download folder.");
         }

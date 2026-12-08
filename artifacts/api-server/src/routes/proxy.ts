@@ -37,7 +37,7 @@ function isAllowedMediaUrl(url: URL): boolean {
   }
 }
 
-async function fetchMedia(url: URL): Promise<Response> {
+async function fetchMedia(url: URL, signal?: AbortSignal): Promise<Response> {
   let currentUrl = url;
 
   for (let redirects = 0; redirects <= 5; redirects++) {
@@ -45,13 +45,16 @@ async function fetchMedia(url: URL): Promise<Response> {
       throw new Error("The media URL is not from an allowed TikTok download host.");
     }
 
+    const timeoutSignal = AbortSignal.timeout(90_000);
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
     const response = await fetch(currentUrl, {
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; HutaoTik/1.0)",
         "Referer": "https://www.tiktok.com/",
       },
       redirect: "manual",
-      signal: AbortSignal.timeout(90_000),
+      signal: combinedSignal,
     });
 
     if (response.status < 300 || response.status >= 400) return response;
@@ -84,6 +87,16 @@ router.get("/proxy-download", async (req, res): Promise<void> => {
   }
 
   const safeFilename = (filename || "download").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  const abortController = new AbortController();
+  let nodeStream: Readable | null = null;
+  const onClose = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+      nodeStream?.destroy();
+    }
+  };
+  res.on("close", onClose);
+
   try {
     const parsedUrl = new URL(targetUrl);
     if (!isAllowedMediaUrl(parsedUrl)) {
@@ -91,10 +104,15 @@ router.get("/proxy-download", async (req, res): Promise<void> => {
       return;
     }
 
-    const upstream = await fetchMedia(parsedUrl);
+    const upstream = await fetchMedia(parsedUrl, abortController.signal);
     if (!upstream.ok || !upstream.body) {
       await upstream.body?.cancel();
       res.status(502).json({ error: "Failed to fetch resource from upstream" });
+      return;
+    }
+
+    if (abortController.signal.aborted) {
+      await upstream.body.cancel().catch(() => {});
       return;
     }
 
@@ -107,19 +125,31 @@ router.get("/proxy-download", async (req, res): Promise<void> => {
     const contentLength = upstream.headers.get("content-length");
     if (contentLength) res.setHeader("Content-Length", contentLength);
 
-    const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+    nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
     nodeStream.on("error", (err: Error) => {
+      if (abortController.signal.aborted) return;
       req.log.error({ err }, "proxy-download stream failed");
       if (res.headersSent) res.destroy(err);
       else res.status(502).json({ error: "Failed to stream resource from upstream" });
     });
     nodeStream.pipe(res);
   } catch (err) {
+    if (abortController.signal.aborted) return;
     req.log.warn({ err }, "proxy-download request failed");
+    if (res.headersSent) {
+      res.destroy(err instanceof Error ? err : undefined);
+      return;
+    }
     const status = err instanceof Error && err.name === "TimeoutError" ? 504 : 502;
     res.status(status).json({
       error: status === 504 ? "TikTok media download timed out." : "Failed to fetch resource from upstream",
     });
+  } finally {
+    if (!nodeStream) {
+      res.off("close", onClose);
+    } else {
+      res.once("finish", () => res.off("close", onClose));
+    }
   }
 });
 
