@@ -8,6 +8,7 @@ import {
   downloadYouTubeAudio,
   downloadYouTubeMuxed,
   streamTempFile,
+  YouTubeBotCheckError,
 } from "../lib/youtube";
 import { logger } from "../lib/logger";
 import { db, adminSettingsTable } from "@workspace/db";
@@ -112,9 +113,14 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
     (req.query.format as string | undefined) ??
     (req.query.itag as string | undefined);
   const audio = req.query.audio === "true";
-  // title passed from frontend to avoid a redundant yt-dlp info call
   const titleParam = (req.query.title as string | undefined) ?? "YouTube Video";
   const safeTitle = titleParam.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 80) || "YouTube Video";
+  const artistParam = typeof req.query.artist === "string" ? req.query.artist.trim().substring(0, 80) : "";
+  const rawDuration = typeof req.query.duration === "string" ? Number.parseInt(req.query.duration, 10) : NaN;
+  const durationSec =
+    Number.isFinite(rawDuration) && rawDuration > 0 && rawDuration <= 3600
+      ? rawDuration
+      : undefined;
   const qualityParam = (req.query.quality as string | undefined) ?? "";
   const quality = qualityParam.replace(/[^a-zA-Z0-9._ -]/g, "").trim().substring(0, 24);
 
@@ -128,14 +134,19 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
     return;
   }
 
-  // ── Audio: yt-dlp raw stream → ffmpeg MP3 conversion ──────────────────────
+  // ── Audio: Cobalt / yt-dlp / SoundCloud fallback → MP3/M4A ────────────────
   if (audio) {
     try {
-      const tmpPath = await downloadYouTubeAudio(url);
-      res.setHeader("Content-Type", "audio/mpeg");
+      const { tmpPath, mimeType, extension } = await downloadYouTubeAudio(url, {
+        title: safeTitle,
+        artist: artistParam || undefined,
+        durationSec,
+      });
+      res.setHeader("Content-Type", mimeType || "audio/mpeg");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename*=UTF-8''${encodeURIComponent(safeTitle + ".mp3")}`
+        `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${extension || "mp3"}`)}`
       );
       await streamTempFile(tmpPath, res);
     } catch (err) {
@@ -159,6 +170,7 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
   try {
     const tmpPath = await downloadYouTubeMuxed(url, formatStr);
     res.setHeader("Content-Type", "video/mp4");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
@@ -167,7 +179,16 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
   } catch (err) {
     logger.error({ err, url, formatStr }, "youtube: video download error");
     if (!res.headersSent) {
-      res.status(500).json({ error: "YouTube download failed. Please try a different quality." });
+      if (err instanceof YouTubeBotCheckError) {
+        res.status(503).json({
+          error: err.message,
+          requiresServerSession: true,
+          audioFallbackAvailable: true,
+          openYouTubeUrl: err.openYouTubeUrl,
+        });
+      } else {
+        res.status(500).json({ error: "YouTube download failed. Please try a different quality." });
+      }
     } else {
       res.destroy(err instanceof Error ? err : undefined);
     }

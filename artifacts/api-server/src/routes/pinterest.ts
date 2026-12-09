@@ -39,6 +39,7 @@ router.get("/pinterest/download", async (req, res): Promise<void> => {
   try {
     const file = await downloadPinterestVideo(url);
     res.setHeader("Content-Type", file.contentType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${file.extension}`)}`,

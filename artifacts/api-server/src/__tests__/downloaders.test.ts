@@ -1,0 +1,365 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { describe, it } from "node:test";
+import { isAllowedFacebookMediaUrl, isFacebookUrl } from "../lib/facebook";
+import { resetMediaToolCaches, resolveFfmpegPath, resolveYtDlpCommand } from "../lib/media-tools";
+import { isInstagramUrl, isPinterestUrl } from "../lib/pinterest";
+import { isRedditUrl } from "../lib/reddit";
+import { rankSoundCloudCandidates } from "../lib/spotify";
+import {
+  extractRawItemsFromExternalPayload,
+  extractTeraboxPageTokens,
+  getAllowedTeraboxDownloadSuffixes,
+  isTeraboxUrl,
+  parseSizeStringToBytes,
+} from "../lib/terabox";
+import { isThreadsUrl } from "../lib/threads";
+import { isTwitterUrl } from "../lib/twitter";
+import { parseSafeHttpUrl } from "../lib/url-safety";
+import {
+  extractPlaylistNodesFromYouTubeJson,
+  extractYtInitialDataJson,
+  getYtDlpYouTubeExtraArgs,
+  isAllowedYouTubeFormatStr,
+  isYouTubeBotCheckError,
+  parseYouTubePlaylistRssXml,
+} from "../lib/youtube";
+
+describe("media-tools resolver", () => {
+  it("finds bundled yt-dlp from nested package working directory", () => {
+    resetMediaToolCaches();
+    const resolved = resolveYtDlpCommand();
+    assert.ok(resolved.command.length > 0);
+    assert.ok(
+      resolved.binaryPath === "yt-dlp" || existsSync(resolved.binaryPath),
+      `Expected resolved binaryPath to exist or fallback to PATH, got ${resolved.binaryPath}`,
+    );
+  });
+
+  it("checks ffmpeg availability without throwing", async () => {
+    resetMediaToolCaches();
+    const ffmpeg = await resolveFfmpegPath();
+    assert.ok(ffmpeg === null || typeof ffmpeg === "string");
+  });
+});
+
+describe("TeraBox helpers and security allowlists", () => {
+  it("extracts jsToken, bdsToken, and dp-logid from TeraBox HTML variants", () => {
+    const encodedHtml = `<script>eval(decodeURIComponent('fn%28%22AABBCCDDEEFF00112233445566778899%22%29'));"bdstoken":"tok_abc12345";var u="/share/list?dp-logid=8691234567890123456"</script>`;
+    const t1 = extractTeraboxPageTokens(encodedHtml);
+    assert.equal(t1.jsToken, "AABBCCDDEEFF00112233445566778899");
+    assert.equal(t1.bdsToken, "tok_abc12345");
+    assert.equal(t1.logId, "8691234567890123456");
+
+    const plainHtml = `<script>window.jsToken = '1234567890abcdef1234567890abcdef';</script>`;
+    const t2 = extractTeraboxPageTokens(plainHtml);
+    assert.equal(t2.jsToken, "1234567890abcdef1234567890abcdef");
+  });
+
+  it("accepts TeraBox share domains including dm.terabox.app and rejects unrelated hosts", () => {
+    assert.equal(isTeraboxUrl("https://terabox.app/s/1tKfmjvj3EfePz6PPEwVxgQ"), true);
+    assert.equal(isTeraboxUrl("https://dm.terabox.app/sharing/link?surl=tKfmjvj3EfePz6PPEwVxgQ"), true);
+    assert.equal(isTeraboxUrl("https://dm.1024tera.com/sharing/link?surl=abc123"), true);
+    assert.equal(isTeraboxUrl("https://evil.example.com/s/1tKfmjvj3EfePz6PPEwVxgQ"), false);
+  });
+
+  it("parses byte sizes from numbers and human-readable strings", () => {
+    assert.equal(parseSizeStringToBytes(4096), 4096);
+    assert.equal(parseSizeStringToBytes("1048576"), 1048576);
+    assert.equal(parseSizeStringToBytes("2.5 MB"), Math.floor(2.5 * 1024 * 1024));
+    assert.equal(parseSizeStringToBytes("1.5 GB"), Math.floor(1.5 * 1024 ** 3));
+    assert.equal(parseSizeStringToBytes("invalid"), 0);
+  });
+
+  it("normalizes both standard and emoji-keyed external resolver payloads", () => {
+    const wdzonePayload = {
+      "📄 Extracted Info": [
+        {
+          "📂 Title": "sample-video.mp4",
+          "📏 Size": "14.2 MB",
+          "🔽 Direct Download Link": "https://d-jp02-zen.terabox.com/file/abc123",
+          "🖼️ Thumbnails": { "360x270": "https://data.1024tera.com/thumb.jpg" },
+        },
+      ],
+    };
+    const items = extractRawItemsFromExternalPayload(wdzonePayload);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].server_filename, "sample-video.mp4");
+    assert.equal(items[0].size, "14.2 MB");
+    assert.equal(items[0].direct_link, "https://d-jp02-zen.terabox.com/file/abc123");
+    assert.equal(items[0].thumbnails?.["360x270"], "https://data.1024tera.com/thumb.jpg");
+
+    const standardPayload = {
+      list: [{ fs_id: "9988", server_filename: "archive.zip", size: 2048, dlink: "https://d.1024terabox.com/x" }],
+    };
+    const stdItems = extractRawItemsFromExternalPayload(standardPayload);
+    assert.equal(stdItems.length, 1);
+    assert.equal(stdItems[0].fs_id, "9988");
+    assert.equal(stdItems[0].dlink, "https://d.1024terabox.com/x");
+  });
+
+  it("allows legitimate TeraBox CDN hosts and blocks private or untrusted hosts", () => {
+    const suffixes = getAllowedTeraboxDownloadSuffixes();
+    assert.ok(parseSafeHttpUrl("https://d-jp02-zen.terabox.com/file/abc", undefined, suffixes));
+    assert.ok(parseSafeHttpUrl("https://d.1024tera.co/file/abc", undefined, suffixes));
+    assert.ok(parseSafeHttpUrl("https://wdzone-terabox-api.vercel.app/proxy?id=1", undefined, suffixes));
+    assert.equal(parseSafeHttpUrl("http://127.0.0.1/secret", undefined, suffixes), null);
+    assert.equal(parseSafeHttpUrl("http://169.254.169.254/latest/meta-data", undefined, suffixes), null);
+    assert.equal(parseSafeHttpUrl("https://evil.example.com/file.bin", undefined, suffixes), null);
+  });
+});
+
+describe("Spotify SoundCloud candidate ranking", () => {
+  it("filters out 30-second previews and ranks duration-matched original tracks highest", () => {
+    const ranked = rankSoundCloudCandidates(
+      [
+        {
+          webpage_url: "https://soundcloud.com/a/preview",
+          title: "Blinding Lights",
+          uploader: "The Weeknd",
+          duration: 30,
+        },
+        {
+          webpage_url: "https://soundcloud.com/b/slowed",
+          title: "Blinding Lights (Slowed + Reverb Remix)",
+          uploader: "Editz",
+          duration: 245,
+        },
+        {
+          webpage_url: "https://soundcloud.com/c/full",
+          title: "The Weeknd - Blinding Lights",
+          uploader: "The Weeknd Official",
+          duration: 200,
+        },
+      ],
+      "Blinding Lights",
+      "The Weeknd",
+      200,
+    );
+
+    assert.equal(ranked.length, 2);
+    assert.equal(ranked[0].webpage_url, "https://soundcloud.com/c/full");
+  });
+
+  it("keeps remix preference when user explicitly requests a remix track", () => {
+    const ranked = rankSoundCloudCandidates(
+      [
+        {
+          webpage_url: "https://soundcloud.com/a/orig",
+          title: "Blinding Lights",
+          uploader: "The Weeknd",
+          duration: 200,
+        },
+        {
+          webpage_url: "https://soundcloud.com/b/remix",
+          title: "Blinding Lights Remix",
+          uploader: "The Weeknd",
+          duration: 205,
+        },
+      ],
+      "Blinding Lights Remix",
+      "The Weeknd",
+      205,
+    );
+
+    assert.equal(ranked[0].webpage_url, "https://soundcloud.com/b/remix");
+  });
+});
+
+describe("YouTube playlist extraction", () => {
+  it("extracts ytInitialData JSON from var and window bracket assignments", () => {
+    const html1 = `<script>var ytInitialData = {"metadata":{"playlistMetadataRenderer":{"title":"My {Quoted} \\"Mix\\""}}};</script>`;
+    const parsed1 = extractYtInitialDataJson(html1);
+    assert.equal(
+      (parsed1?.metadata as { playlistMetadataRenderer?: { title?: string } })?.playlistMetadataRenderer?.title,
+      'My {Quoted} "Mix"',
+    );
+
+    const html2 = `<script>window["ytInitialData"] = {"header":{"pageHeaderRenderer":{"pageTitle":"Favorites"}}};</script>`;
+    const parsed2 = extractYtInitialDataJson(html2);
+    assert.equal(
+      (parsed2?.header as { pageHeaderRenderer?: { pageTitle?: string } })?.pageHeaderRenderer?.pageTitle,
+      "Favorites",
+    );
+  });
+
+  it("extracts standard, Mix panel, and YT Music playlist nodes while skipping private/deleted items", () => {
+    const payload = {
+      metadata: { playlistMetadataRenderer: { title: "Combined Test Playlist" } },
+      header: { playlistHeaderRenderer: { ownerText: { simpleText: "Test Channel" } } },
+      contents: [
+        {
+          playlistVideoRenderer: {
+            videoId: "dQw4w9WgXcQ",
+            title: { runs: [{ text: "Standard Track" }] },
+            shortBylineText: { runs: [{ text: "Artist One" }] },
+            lengthSeconds: "213",
+          },
+        },
+        {
+          playlistVideoRenderer: {
+            videoId: "priv1234567",
+            title: { simpleText: "[Private video]" },
+          },
+        },
+        {
+          playlistPanelVideoRenderer: {
+            videoId: "fHI8X4OXluQ",
+            title: { simpleText: "Mix Track" },
+            shortBylineText: { simpleText: "Artist Two" },
+            lengthText: { simpleText: "3:20" },
+          },
+        },
+        {
+          musicResponsiveListItemRenderer: {
+            playlistItemData: { videoId: "9bZkp7q19f0" },
+            flexColumns: [
+              { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: "Music Track" }] } } },
+              { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: "Artist Three • 10M plays" }] } } },
+            ],
+            fixedColumns: [
+              { musicResponsiveListItemFixedColumnRenderer: { text: { simpleText: "4:12" } } },
+            ],
+          },
+        },
+        {
+          lockupViewModel: {
+            contentId: "Ddm7VUgw5Vw",
+            contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
+            contentImage: {
+              thumbnailViewModel: {
+                image: {
+                  sources: [{ url: "https://i.ytimg.com/vi/Ddm7VUgw5Vw/hqdefault.jpg", width: 336 }],
+                },
+                overlays: [
+                  {
+                    thumbnailBottomOverlayViewModel: {
+                      badges: [{ thumbnailBadgeViewModel: { text: "2:58" } }],
+                    },
+                  },
+                ],
+              },
+            },
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: "Modern Lockup Track" },
+                metadata: {
+                  contentMetadataViewModel: {
+                    metadataRows: [{ metadataParts: [{ text: { content: "Artist Four" } }] }],
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          continuationItemRenderer: {
+            continuationEndpoint: {
+              continuationCommand: { token: "CONT_TOKEN_1234567890" },
+            },
+          },
+        },
+      ],
+    };
+
+    const result = extractPlaylistNodesFromYouTubeJson(payload);
+    assert.equal(result.title, "Combined Test Playlist");
+    assert.equal(result.channelName, "Test Channel");
+    assert.equal(result.continuationToken, "CONT_TOKEN_1234567890");
+    assert.equal(result.tracks.length, 4);
+    assert.deepEqual(
+      result.tracks.map((t) => ({ id: t.id, title: t.title, artist: t.artist, duration: t.duration })),
+      [
+        { id: "dQw4w9WgXcQ", title: "Standard Track", artist: "Artist One", duration: 213 },
+        { id: "fHI8X4OXluQ", title: "Mix Track", artist: "Artist Two", duration: 200 },
+        { id: "9bZkp7q19f0", title: "Music Track", artist: "Artist Three", duration: 252 },
+        { id: "Ddm7VUgw5Vw", title: "Modern Lockup Track", artist: "Artist Four", duration: 178 },
+      ],
+    );
+  });
+
+  it("parses YouTube Atom RSS playlist XML", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+        <title>Top Hits &amp; More</title>
+        <author><name>Music Channel</name></author>
+        <entry>
+          <yt:videoId>fHI8X4OXluQ</yt:videoId>
+          <title>Blinding Lights</title>
+          <author><name>The Weeknd</name></author>
+          <media:thumbnail url="https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg"/>
+        </entry>
+      </feed>`;
+
+    const info = parseYouTubePlaylistRssXml(
+      xml,
+      "PL1234567890",
+      "https://www.youtube.com/playlist?list=PL1234567890",
+    );
+    assert.ok(info);
+    assert.equal(info.title, "Top Hits & More");
+    assert.equal(info.channelName, "Music Channel");
+    assert.equal(info.tracks.length, 1);
+    assert.equal(info.tracks[0].id, "fHI8X4OXluQ");
+    assert.equal(info.tracks[0].artist, "The Weeknd");
+  });
+
+  it("validates YouTube format selectors strictly including hyphenated yt-dlp IDs", () => {
+    assert.equal(isAllowedYouTubeFormatStr("18"), true);
+    assert.equal(isAllowedYouTubeFormatStr("137+140"), true);
+    assert.equal(isAllowedYouTubeFormatStr("137+140-drc"), true);
+    assert.equal(isAllowedYouTubeFormatStr("251-drc"), true);
+    assert.equal(isAllowedYouTubeFormatStr("720p"), true);
+    assert.equal(isAllowedYouTubeFormatStr("best"), true);
+    assert.equal(isAllowedYouTubeFormatStr("-18"), false);
+    assert.equal(isAllowedYouTubeFormatStr("18; rm -rf /"), false);
+    assert.equal(isAllowedYouTubeFormatStr("--exec evil"), false);
+  });
+
+  it("detects YouTube bot-check errors and supplies node JS runtime args for yt-dlp", () => {
+    assert.equal(
+      isYouTubeBotCheckError(new Error("ERROR: [youtube] abc: Sign in to confirm you’re not a bot.")),
+      true,
+    );
+    assert.equal(isYouTubeBotCheckError(new Error("Network timeout")), false);
+    const args = getYtDlpYouTubeExtraArgs(true);
+    assert.ok(args.includes("--js-runtimes"));
+    assert.ok(args.includes("node"));
+  });
+});
+
+describe("Social platform URL and media host validation", () => {
+  it("validates Facebook page URLs and restricts stream URLs to Facebook CDN hosts", () => {
+    assert.equal(isFacebookUrl("https://www.facebook.com/watch/?v=10153231379946729"), true);
+    assert.equal(isFacebookUrl("https://fb.watch/abc12345/"), true);
+    assert.equal(isFacebookUrl("https://m.facebook.com/reel/123456"), true);
+    assert.equal(isFacebookUrl("https://evil.example.com/watch/?v=123"), false);
+    assert.equal(isFacebookUrl("http://127.0.0.1:3000/facebook"), false);
+
+    assert.equal(isAllowedFacebookMediaUrl("https://video-tpe5-1.xx.fbcdn.net/v/t42/video.mp4"), true);
+    assert.equal(isAllowedFacebookMediaUrl("https://scontent.xx.fbcdn.net/v/t39/media.mp4"), true);
+    assert.equal(isAllowedFacebookMediaUrl("http://video-tpe5-1.xx.fbcdn.net/v/video.mp4"), false);
+    assert.equal(isAllowedFacebookMediaUrl("https://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedFacebookMediaUrl("https://evil.example.com/video.mp4"), false);
+  });
+
+  it("validates Pinterest, Instagram, Twitter, Reddit, and Threads URLs strictly", () => {
+    assert.equal(isPinterestUrl("https://www.pinterest.com/pin/99360735500167749/"), true);
+    assert.equal(isPinterestUrl("https://pin.it/abc123"), true);
+    assert.equal(isPinterestUrl("https://evil.example.com/pin/123"), false);
+
+    assert.equal(isInstagramUrl("https://www.instagram.com/reel/C5v9t3vR3qB/"), true);
+    assert.equal(isInstagramUrl("https://evil.example.com/reel/C5v9t3vR3qB/"), false);
+
+    assert.equal(isTwitterUrl("https://x.com/SpaceX/status/1845442658397049011"), true);
+    assert.equal(isTwitterUrl("https://evil.example.com/SpaceX/status/123"), false);
+
+    assert.equal(isRedditUrl("https://www.reddit.com/r/aww/comments/k7v48w/cat/"), true);
+    assert.equal(isRedditUrl("https://redd.it/k7v48w"), true);
+    assert.equal(isRedditUrl("https://evil.example.com/r/aww/comments/k7v48w"), false);
+
+    assert.equal(isThreadsUrl("https://www.threads.net/@zuck/post/CuU-bP_rR5_"), true);
+    assert.equal(isThreadsUrl("https://evil.example.com/@zuck/post/CuU-bP_rR5_"), false);
+  });
+});
+

@@ -66,6 +66,7 @@ describe("companion-character", () => {
     expect(getCompanionDisplayTitle("si")).toBe("Si");
     expect(getCompanionDisplayTitle("sigrika")).toBe("Sigrika");
     expect(getCompanionDisplayTitle("hiyuki")).toBe("Hiyuki");
+    expect(getCompanionDisplayTitle("iroha")).toBe("Iroha");
 
     storage.set(COMPANION_STORAGE_KEY, "unknown-character");
     expect(loadCompanionCharacter()).toBe("hutao");
@@ -93,6 +94,7 @@ describe("companion-character", () => {
       "si",
       "sigrika",
       "hiyuki",
+      "iroha",
       "off",
     ]);
     for (const id of COMPANION_CHARACTER_IDS) {
@@ -143,7 +145,7 @@ describe("companion-character", () => {
       expect.arrayContaining(["perlica", "si"]),
     );
     expect(getCompanionsByCategory("anime").map((c) => c.id)).toEqual(
-      expect.arrayContaining(["frieren", "kurumi"]),
+      expect.arrayContaining(["frieren", "kurumi", "iroha"]),
     );
   });
 
@@ -194,7 +196,7 @@ describe("companion-character", () => {
       expect(theme!.gradientEnd).toMatch(/^#[0-9a-f]{6}$/i);
       accents.add(theme!.accent.toLowerCase());
     }
-    expect(accents.size).toBe(22);
+    expect(accents.size).toBe(23);
     expect(getCompanionTheme("frieren")?.accent).toBe("#e2e8f0");
     expect(getCompanionTheme("perlica")?.accent).toBe("#facc15");
     expect(getCompanionTheme("sandrone")?.accent).toBe("#c98a5b");
@@ -216,9 +218,10 @@ describe("companion-character", () => {
     expect(getCompanionTheme("si")?.accent).toBe("#4ade80");
     expect(getCompanionTheme("sigrika")?.accent).toBe("#f59e0b");
     expect(getCompanionTheme("hiyuki")?.accent).toBe("#f43f5e");
+    expect(getCompanionTheme("iroha")?.accent).toBe("#2dd4bf");
   });
 
-  it("ships all 5 lightweight animated GIF and static PNG poses for all 22 companions", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for all 23 companions", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
     expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
 

@@ -41,6 +41,7 @@ interface YTInfo {
   channelName: string;
   duration: number;
   formats: YTFormat[];
+  videoLimited?: boolean;
 }
 
 interface YTPlaylistInfo {
@@ -79,6 +80,17 @@ function fmtDuration(s: number) {
 
 type Selection = { type: "video"; formatStr: string } | { type: "audio" };
 
+class YouTubeApiError extends Error {
+  audioFallbackAvailable?: boolean;
+  openYouTubeUrl?: string;
+  constructor(message: string, opts?: { audioFallbackAvailable?: boolean; openYouTubeUrl?: string }) {
+    super(message);
+    this.name = "YouTubeApiError";
+    this.audioFallbackAvailable = opts?.audioFallbackAvailable;
+    this.openYouTubeUrl = opts?.openYouTubeUrl;
+  }
+}
+
 async function parseApiResponse<T>(response: Response): Promise<T> {
   const body = await response.text();
   let data: unknown;
@@ -93,13 +105,17 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
   }
 
   if (!response.ok) {
+    const rec = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
     const message =
-      typeof data === "object" && data !== null && "error" in data && typeof data.error === "string"
-        ? data.error
+      rec && typeof rec.error === "string"
+        ? rec.error
         : response.status >= 500
           ? "The YouTube API server is having a problem. Please try again later or contact the app administrator."
           : `YouTube request failed (${response.status}).`;
-    throw new Error(message);
+    throw new YouTubeApiError(message, {
+      audioFallbackAvailable: rec?.audioFallbackAvailable === true,
+      openYouTubeUrl: typeof rec?.openYouTubeUrl === "string" ? rec.openYouTubeUrl : undefined,
+    });
   }
   return data as T;
 }
@@ -143,6 +159,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [nativeOnDevice, setNativeOnDevice] = useState(false);
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{ filename: string; folder: string } | null>(null);
+  const [downloadError, setDownloadError] = useState<{
+    message: string;
+    audioFallbackAvailable?: boolean;
+    openYouTubeUrl?: string;
+  } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const { toast } = useToast();
@@ -212,10 +233,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     if (cached) {
       setInfo(cached);
       setError(null);
+      setDownloadError(null);
       setLoading(false);
       setDownloadSuccessInfo(null);
       setSelected(
-        cached.formats.length > 0
+        !cached.videoLimited && cached.formats.length > 0
           ? { type: "video", formatStr: cached.formats[0].formatStr }
           : { type: "audio" },
       );
@@ -227,24 +249,40 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     setFetchStatus("Fetching in background — safe to exit app…");
     setInfo(null);
     setError(null);
+    setDownloadError(null);
     setSelected(null);
     setDownloadSuccessInfo(null);
 
-    const infoRequest = useNativeDownloader
+    const fetchFromServer = () =>
+      fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(url)}`), {
+        signal: controller.signal,
+      }).then((response) => parseApiResponse<YTInfo>(response));
+
+    const infoRequest: Promise<{ data: YTInfo; resolvedNative: boolean }> = useNativeDownloader
       ? fetchYouTubeInfoOnDevice(url, (progress) => {
           if (progress.status) setFetchStatus(progress.status);
         })
-      : fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(url)}`), {
-          signal: controller.signal,
-        }).then((response) => parseApiResponse<YTInfo>(response));
+          .then((data) => ({ data, resolvedNative: true }))
+          .catch(async (nativeErr: unknown) => {
+            if (controller.signal.aborted) throw nativeErr;
+            setFetchStatus("Switching to server metadata…");
+            try {
+              const serverData = await fetchFromServer();
+              return { data: serverData, resolvedNative: false };
+            } catch {
+              throw nativeErr;
+            }
+          })
+      : fetchFromServer().then((data) => ({ data, resolvedNative: false }));
 
     infoRequest
-      .then((data) => {
+      .then(({ data, resolvedNative }) => {
         if (controller.signal.aborted) return;
-        youtubeInfoCache.set(cacheKey, data);
+        setNativeOnDevice(resolvedNative);
+        youtubeInfoCache.set(`${resolvedNative ? "native" : "api"}:${url}`, data);
         notifyWebFetchComplete("YouTube", data.title);
         setInfo(data);
-        if (data.formats.length > 0) {
+        if (!data.videoLimited && data.formats.length > 0) {
           setSelected({ type: "video", formatStr: data.formats[0].formatStr });
         } else {
           setSelected({ type: "audio" });
@@ -274,6 +312,12 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       url: track.url,
       title: safeTitle,
     });
+    if (track.artist) {
+      params.set("artist", track.artist.slice(0, 80));
+    }
+    if (track.duration > 0) {
+      params.set("duration", String(Math.round(track.duration)));
+    }
     if (format.isAudio) {
       params.set("audio", "true");
     } else {
@@ -342,40 +386,57 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       </div>
     ) : null;
 
-  const handleDownload = async () => {
-    if (!selected || !info) return;
+  const handleDownload = async (overrideSelection?: Selection) => {
+    const activeSelection = overrideSelection ?? selected;
+    if (!activeSelection || !info) return;
 
     if (!folderName) {
       if (onOpenFolderPicker) onOpenFolderPicker();
       return;
     }
 
+    if (overrideSelection) {
+      setSelected(overrideSelection);
+    }
+
     setDownloading(true);
     setDownloadProgress({ percent: 0, status: "Starting YouTube download…" });
     setDownloadSuccessInfo(null);
+    setDownloadError(null);
 
     let downloadUrl: string;
     let filename: string;
     let selectedLabel: string;
     const safeTitle = info.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 60) || "YouTube Video";
 
-    if (selected.type === "audio") {
+    if (activeSelection.type === "audio") {
       selectedLabel = nativeOnDevice ? "M4A" : "MP3";
-      downloadUrl = apiUrl(`/api/youtube/download?url=${encodeURIComponent(url)}&audio=true&title=${encodeURIComponent(safeTitle)}`);
+      const audioParams = new URLSearchParams({
+        url,
+        audio: "true",
+        title: safeTitle,
+      });
+      if (info.channelName && info.channelName !== "Unknown" && info.channelName !== "YouTube") {
+        audioParams.set("artist", info.channelName.slice(0, 80));
+      }
+      if (info.duration > 0) {
+        audioParams.set("duration", String(Math.round(info.duration)));
+      }
+      downloadUrl = apiUrl(`/api/youtube/download?${audioParams.toString()}`);
       filename = `${safeTitle}.${nativeOnDevice ? "m4a" : "mp3"}`;
     } else {
-      const fmt = info.formats.find((f) => f.formatStr === selected.formatStr);
+      const fmt = info.formats.find((f) => f.formatStr === activeSelection.formatStr);
       const ql = fmt?.qualityLabel ?? "";
       filename = `${safeTitle}${ql ? ` - ${ql}` : ""}.mp4`;
       selectedLabel = `${ql || "MP4"} MP4`;
-      downloadUrl = apiUrl(`/api/youtube/download?url=${encodeURIComponent(url)}&formatStr=${encodeURIComponent(selected.formatStr)}&title=${encodeURIComponent(safeTitle)}&quality=${encodeURIComponent(ql)}`);
+      downloadUrl = apiUrl(`/api/youtube/download?url=${encodeURIComponent(url)}&formatStr=${encodeURIComponent(activeSelection.formatStr)}&title=${encodeURIComponent(safeTitle)}&quality=${encodeURIComponent(ql)}`);
     }
 
     try {
       if (nativeOnDevice) {
         await downloadYouTubeOnDevice(
           url,
-          selected.type === "audio" ? "audio" : selected.formatStr,
+          activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
           filename,
           folderName,
           setDownloadProgress,
@@ -406,7 +467,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       const blob = await fetchBlobWithProgress(res, setDownloadProgress, {
         startPercent: 2,
         endPercent: 88,
-        status: selected.type === "audio" ? "Downloading YouTube audio…" : "Downloading YouTube video…",
+        status: activeSelection.type === "audio" ? "Downloading YouTube audio…" : "Downloading YouTube video…",
       });
       if (blob.size === 0) throw new Error("The server returned an empty video file.");
       if (blob.type.includes("text/html") || blob.type.includes("application/json")) {
@@ -435,6 +496,13 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Download failed";
+      setDownloadError({
+        message: msg,
+        audioFallbackAvailable:
+          activeSelection.type === "video" &&
+          (e instanceof YouTubeApiError ? e.audioFallbackAvailable : true),
+        openYouTubeUrl: e instanceof YouTubeApiError && e.openYouTubeUrl ? e.openYouTubeUrl : url,
+      });
       toast({
         title: "Download failed",
         description: msg,
@@ -545,9 +613,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
               <SiYoutube className="w-8 h-8 text-red-500/30" />
             </div>
           )}
-          <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
-            {fmtDuration(info.duration)}
-          </div>
+          {info.duration > 0 && (
+            <div className="absolute bottom-1 right-1 bg-black/75 text-white text-[9px] font-mono tabular-nums px-1 py-px rounded">
+              {fmtDuration(info.duration)}
+            </div>
+          )}
         </button>
 
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
@@ -572,7 +642,10 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setSelected({ type: "video", formatStr: f.formatStr })}
+                  onClick={() => {
+                    setSelected({ type: "video", formatStr: f.formatStr });
+                    setDownloadError(null);
+                  }}
                   className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                     selected?.type === "video" && selected.formatStr === f.formatStr
                       ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
@@ -586,6 +659,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           ) : (
             <p className="text-xs text-muted-foreground">No downloadable video formats found.</p>
           )}
+          {info.videoLimited && !nativeOnDevice && (
+            <p className="text-[11px] text-amber-500/90 mt-2 leading-snug">
+              YouTube is rate-limiting direct video downloads on this server right now — MP3 Audio works directly, or use the Android app for full MP4 video.
+            </p>
+          )}
         </div>
 
         {/* Audio */}
@@ -595,7 +673,10 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           </p>
           <button
             type="button"
-            onClick={() => setSelected({ type: "audio" })}
+            onClick={() => {
+              setSelected({ type: "audio" });
+              setDownloadError(null);
+            }}
             className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
               isAudio
                 ? "bg-primary border-primary text-primary-foreground shadow-sm shadow-primary/30"
@@ -609,7 +690,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       </div>
 
       {/* Mux warning */}
-      {isMuxed && (
+      {isMuxed && !info.videoLimited && (
         <div className="px-4 pb-2">
           <p className="text-[11px] text-muted-foreground">
             ⏳ High-quality downloads process server-side before starting — may take a moment.
@@ -623,6 +704,41 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           title={`Downloading YouTube ${isAudio ? "audio" : "video"} to ${folderName}…`}
           progress={downloadProgress}
         />
+      )}
+
+      {/* Inline Download Error */}
+      {downloadError && !downloading && (
+        <div className="px-4 pb-3">
+          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 space-y-2.5">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+              <p className="text-xs text-destructive leading-snug">{downloadError.message}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {downloadError.audioFallbackAvailable && (
+                <button
+                  type="button"
+                  onClick={() => handleDownload({ type: "audio" })}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>Download MP3 Audio Instead</span>
+                </button>
+              )}
+              {downloadError.openYouTubeUrl && (
+                <a
+                  href={downloadError.openYouTubeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open on YouTube</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Download Complete Visual */}
@@ -659,7 +775,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           <Button
             type="button"
             className="w-full max-w-full overflow-hidden h-11 px-4 font-bold text-sm rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/25 flex items-center justify-center gap-2"
-            onClick={handleDownload}
+            onClick={() => handleDownload()}
             disabled={!selected || downloading}
           >
             {downloading ? (

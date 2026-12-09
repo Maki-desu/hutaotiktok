@@ -431,12 +431,45 @@ export function isReleaseDownloadAvailable(
   return Boolean(urlCheck.url && !urlCheck.error);
 }
 
+export function compareVersionNames(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): -1 | 0 | 1 | null {
+  if (typeof a !== "string" || typeof b !== "string") return null;
+  const cleanA = a.trim().replace(/^v/i, "");
+  const cleanB = b.trim().replace(/^v/i, "");
+  if (!/^\d+(?:\.\d+)*$/.test(cleanA) || !/^\d+(?:\.\d+)*$/.test(cleanB)) {
+    return null;
+  }
+  const partsA = cleanA.split(".").map((segment) => Number.parseInt(segment, 10));
+  const partsB = cleanB.split(".").map((segment) => Number.parseInt(segment, 10));
+  const maxLen = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    const segA = partsA[i] ?? 0;
+    const segB = partsB[i] ?? 0;
+    if (segA < segB) return -1;
+    if (segA > segB) return 1;
+  }
+  return 0;
+}
+
 export function serializeRelease(
   release: AppRelease,
   currentVersionCode?: number | null,
   apkStorageDir = getApkStorageDir(),
+  currentClient?: { versionName?: string | null; apkSha256?: string | null },
 ) {
+  const releaseSha = release.sha256?.trim().toLowerCase() ?? "";
+  const clientSha = currentClient?.apkSha256?.trim().toLowerCase() ?? "";
+  const matchesSha = releaseSha.length === 64 && releaseSha === clientSha;
+  const versionCmp = compareVersionNames(currentClient?.versionName, release.versionName);
+  const alreadyOnRelease =
+    (currentVersionCode != null && currentVersionCode >= release.versionCode) ||
+    matchesSha ||
+    (versionCmp !== null && versionCmp >= 0);
+
   const forcedByMinVersion =
+    !alreadyOnRelease &&
     release.minSupportedVersionCode != null &&
     currentVersionCode != null &&
     currentVersionCode < release.minSupportedVersionCode;
@@ -580,8 +613,21 @@ router.get("/app-updates/latest", async (req, res): Promise<void> => {
     rawCurrent !== null && Number.isSafeInteger(rawCurrent) && rawCurrent > 0
       ? rawCurrent
       : null;
+  const currentVersionName =
+    typeof req.query.currentVersionName === "string" && req.query.currentVersionName.trim().length > 0
+      ? req.query.currentVersionName.trim().slice(0, 32)
+      : null;
+  const currentApkSha256 =
+    typeof req.query.apkSha256 === "string" && /^[0-9a-f]{64}$/i.test(req.query.apkSha256.trim())
+      ? req.query.apkSha256.trim().toLowerCase()
+      : null;
 
-  res.json(serializeRelease(release, currentVersionCode));
+  res.json(
+    serializeRelease(release, currentVersionCode, getApkStorageDir(), {
+      versionName: currentVersionName,
+      apkSha256: currentApkSha256,
+    }),
+  );
 });
 
 router.get("/app-updates/history", async (_req, res): Promise<void> => {
@@ -748,7 +794,7 @@ export function buildAdminFleetSnapshot(params: {
     const matchedRelease = normalizedSha ? releaseBySha.get(normalizedSha) ?? null : null;
     const recognizedCode = device.recognizedVersionCode ?? null;
 
-    const effectiveVersionCode = Math.max(
+    let effectiveVersionCode = Math.max(
       device.versionCode,
       recognizedCode ?? 0,
       matchedRelease?.versionCode ?? 0,
@@ -771,10 +817,24 @@ export function buildAdminFleetSnapshot(params: {
     }
 
     const latestMatchesSha = Boolean(latestSha && normalizedSha && normalizedSha === latestSha);
+    const latestVersionCmp = latestActiveRelease
+      ? compareVersionNames(effectiveVersionName, latestActiveRelease.versionName)
+      : null;
+    const latestMatchesVersionName = latestVersionCmp !== null && latestVersionCmp >= 0;
+
+    if (
+      latestActiveRelease &&
+      (latestMatchesSha || latestMatchesVersionName) &&
+      effectiveVersionCode < latestActiveRelease.versionCode
+    ) {
+      effectiveVersionCode = latestActiveRelease.versionCode;
+    }
+
     const isUpToDate =
       latestActiveVersionCode === null ||
       effectiveVersionCode >= latestActiveVersionCode ||
-      latestMatchesSha;
+      latestMatchesSha ||
+      latestMatchesVersionName;
 
     if (latestActiveVersionCode !== null) {
       if (isUpToDate) upToDateCount += 1;
@@ -1363,6 +1423,30 @@ router.post(
         .orderBy(desc(appReleasesTable.versionCode))
         .limit(1);
 
+      let versionName: string;
+      if (typeof req.body?.versionName === "string" && req.body.versionName.trim().length > 0) {
+        const candidate = req.body.versionName.trim();
+        if (!/^[0-9A-Za-z._-]{1,32}$/.test(candidate)) {
+          await cleanupUploadedFile();
+          res.status(400).json({
+            error: "Version name can only contain letters, numbers, dots, underscores, and hyphens.",
+          });
+          return;
+        }
+        versionName = candidate;
+      } else if (apkMeta.versionName) {
+        versionName = apkMeta.versionName;
+      } else {
+        const previousVersionName = latest?.versionName ?? DEFAULT_APP_VERSION_NAME;
+        const bumped = bumpPatchVersion(previousVersionName);
+        if (!bumped) {
+          await cleanupUploadedFile();
+          res.status(409).json({ error: "Could not automatically generate the next app version name." });
+          return;
+        }
+        versionName = bumped;
+      }
+
       let versionCode: number;
       if (
         req.body?.versionCode !== undefined &&
@@ -1393,6 +1477,11 @@ router.post(
         apkMeta.versionCode > (latest?.versionCode ?? 0)
       ) {
         versionCode = apkMeta.versionCode;
+      } else if (
+        compareVersionNames(versionName, DEFAULT_APP_VERSION_NAME) === 0 &&
+        DEFAULT_APP_VERSION_CODE > (latest?.versionCode ?? 0)
+      ) {
+        versionCode = DEFAULT_APP_VERSION_CODE;
       } else {
         const baseCode = Math.max(latest?.versionCode ?? 0, DEFAULT_APP_VERSION_CODE);
         if (baseCode >= 2_147_483_647) {
@@ -1401,30 +1490,6 @@ router.post(
           return;
         }
         versionCode = baseCode + 1;
-      }
-
-      let versionName: string;
-      if (typeof req.body?.versionName === "string" && req.body.versionName.trim().length > 0) {
-        const candidate = req.body.versionName.trim();
-        if (!/^[0-9A-Za-z._-]{1,32}$/.test(candidate)) {
-          await cleanupUploadedFile();
-          res.status(400).json({
-            error: "Version name can only contain letters, numbers, dots, underscores, and hyphens.",
-          });
-          return;
-        }
-        versionName = candidate;
-      } else if (apkMeta.versionName) {
-        versionName = apkMeta.versionName;
-      } else {
-        const previousVersionName = latest?.versionName ?? DEFAULT_APP_VERSION_NAME;
-        const bumped = bumpPatchVersion(previousVersionName);
-        if (!bumped) {
-          await cleanupUploadedFile();
-          res.status(409).json({ error: "Could not automatically generate the next app version name." });
-          return;
-        }
-        versionName = bumped;
       }
 
       let finalDownloadUrl: string | null = validatedExternalUrl;

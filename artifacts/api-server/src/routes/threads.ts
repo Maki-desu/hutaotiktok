@@ -46,6 +46,7 @@ router.get("/threads/download", async (req, res): Promise<void> => {
       file.extension,
     );
     res.setHeader("Content-Type", file.contentType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,

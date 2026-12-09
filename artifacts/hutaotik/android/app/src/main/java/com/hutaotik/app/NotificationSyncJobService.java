@@ -227,7 +227,12 @@ public class NotificationSyncJobService extends JobService {
     private static void checkAppUpdates(Context appContext, String baseUrl) {
         try {
             int installedVersionCode = getInstalledVersionCode(appContext);
-            HttpResponseData res = httpGet(baseUrl + "/api/app-updates/latest?currentVersionCode=" + installedVersionCode);
+            String installedVersionName = InstalledApkInfo.getVersionName(appContext);
+            String queryUrl = baseUrl + "/api/app-updates/latest?currentVersionCode=" + installedVersionCode;
+            if (installedVersionName != null && !installedVersionName.isEmpty()) {
+                queryUrl += "&currentVersionName=" + java.net.URLEncoder.encode(installedVersionName, "UTF-8");
+            }
+            HttpResponseData res = httpGet(queryUrl);
             if (res == null || res.body == null || res.body.isEmpty()) return;
 
             JSONObject release = new JSONObject(res.body);
@@ -242,8 +247,9 @@ public class NotificationSyncJobService extends JobService {
             String releaseSha = release.optString("sha256", "").trim().toLowerCase(java.util.Locale.US);
             boolean sameApk = releaseSha.length() == 64
                 && releaseSha.equals(InstalledApkInfo.getApkSha256(appContext));
-            if (latestCode <= installedVersionCode || sameApk) {
-                if (sameApk && latestCode > lastNotifiedCode) {
+            boolean sameOrNewerName = InstalledApkInfo.isVersionNameAtLeast(installedVersionName, versionName);
+            if (latestCode <= installedVersionCode || sameApk || sameOrNewerName) {
+                if ((sameApk || sameOrNewerName) && latestCode > lastNotifiedCode) {
                     prefs.edit().putInt(HutaoNotificationHelper.KEY_LAST_UPDATE_CODE, latestCode).apply();
                 }
                 HutaoNotificationHelper.cancelUpdateNotifications(appContext);

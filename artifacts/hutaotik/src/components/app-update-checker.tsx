@@ -11,7 +11,9 @@ import {
   isDirectApkInstallUrl,
   isReleaseInstalledOnDevice,
   openReleaseDownloadInBrowser,
+  recordPendingUpdateInstall,
   registerAppUpdateProgressListener,
+  resetNativeInstalledAppInfoCache,
   sendDeviceCheckIn,
   startAppUpdateInstall,
   toDownloadProgressState,
@@ -178,15 +180,16 @@ export function AppUpdateChecker() {
 
   const checkForUpdate = useCallback(async () => {
     try {
-      const latest = await fetchLatestRelease();
       const beforeCode = getInstalledAppVersion().versionCode;
+      resetNativeInstalledAppInfoCache();
+      const latest = await fetchLatestRelease();
       if (!latest || isReleaseInstalledOnDevice(latest)) {
         if (latest && getInstalledAppVersion().versionCode > beforeCode) {
           void sendDeviceCheckIn({ force: true }).catch(() => {});
         }
         // Already on the newest version: close any stale prompt and clear old update notifications.
         clearUpdateNotifications();
-        setRelease((current) => (current && (!latest || current.versionCode <= latest.versionCode) ? null : current));
+        setRelease(null);
         return;
       }
       setRelease(latest);
@@ -377,6 +380,7 @@ export function AppUpdateChecker() {
 
   const openInBrowser = () => {
     if (!release) return;
+    recordPendingUpdateInstall(release);
     openReleaseDownloadInBrowser(release.downloadUrl);
   };
 

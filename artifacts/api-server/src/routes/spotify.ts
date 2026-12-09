@@ -39,6 +39,11 @@ router.get("/spotify/download", async (req, res): Promise<void> => {
   const url = typeof req.query.url === "string" ? req.query.url : undefined;
   const title = typeof req.query.title === "string" ? req.query.title : "";
   const artist = typeof req.query.artist === "string" ? req.query.artist : "";
+  const rawDuration = typeof req.query.duration === "string" ? Number.parseInt(req.query.duration, 10) : NaN;
+  const durationSec =
+    Number.isFinite(rawDuration) && rawDuration > 0 && rawDuration <= 3600
+      ? rawDuration
+      : undefined;
 
   if (url && !isSpotifyUrl(url)) {
     res.status(400).json({ error: "The provided Spotify URL is invalid." });
@@ -51,17 +56,19 @@ router.get("/spotify/download", async (req, res): Promise<void> => {
   }
 
   try {
-    const { tmpPath, resolvedTitle } = await downloadSpotifyTrackAudio({
+    const { tmpPath, resolvedTitle, mimeType, extension } = await downloadSpotifyTrackAudio({
       title,
       artist,
       spotifyUrl: url,
+      durationSec,
     });
     const rawName = artist.trim() && title.trim()
       ? `${artist.trim()} - ${title.trim()}`
       : resolvedTitle;
-    const { filename } = sanitizeDownloadFilename(rawName, "Spotify Track", "mp3");
+    const { filename } = sanitizeDownloadFilename(rawName, "Spotify Track", extension || "mp3");
 
-    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Type", mimeType || "audio/mpeg");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,

@@ -97,7 +97,7 @@ public class MainActivity extends BridgeActivity {
         "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
         "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
         "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika",
-        "hiyuki"
+        "hiyuki", "iroha"
     };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();
@@ -957,35 +957,59 @@ public class MainActivity extends BridgeActivity {
                         ensureYouTubeDownloader();
                         task.updateProgress(45, 0, 0, -1, "Reading YouTube video formats…");
                         task.checkCancelled();
-                        VideoInfo info = YoutubeDL.getInstance().getInfo(createYouTubeRequest(safeUrl));
+                        VideoInfo info = null;
+                        Throwable firstInfoErr = null;
+                        try {
+                            info = YoutubeDL.getInstance().getInfo(createYouTubeRequest(safeUrl));
+                        } catch (Throwable err) {
+                            firstInfoErr = err;
+                        }
+                        if (info == null || info.getFormats() == null || info.getFormats().isEmpty()) {
+                            try {
+                                info = YoutubeDL.getInstance().getInfo(createYouTubeFallbackRequest(safeUrl));
+                            } catch (Throwable retryErr) {
+                                if (info == null) {
+                                    throw (firstInfoErr != null ? firstInfoErr : retryErr);
+                                }
+                            }
+                        }
                         task.checkCancelled();
                         task.updateProgress(90, 0, 0, -1, "Preparing download qualities…");
                         String audioId = null;
-                        for (com.yausername.youtubedl_android.mapper.VideoFormat format : info.getFormats()) {
+                        String fallbackAudioId = null;
+                        java.util.ArrayList<com.yausername.youtubedl_android.mapper.VideoFormat> rawFormats =
+                            info.getFormats() != null ? info.getFormats() : new java.util.ArrayList<>();
+                        for (com.yausername.youtubedl_android.mapper.VideoFormat format : rawFormats) {
                             String audioCodec = format.getAcodec();
                             String formatId = format.getFormatId();
                             if ("none".equals(format.getVcodec()) &&
-                                audioCodec != null && audioCodec.startsWith("mp4a") &&
-                                "m4a".equals(format.getExt()) &&
-                                formatId != null && formatId.matches("\\d+")) {
-                                audioId = formatId;
+                                audioCodec != null && !"none".equals(audioCodec) &&
+                                formatId != null && formatId.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}")) {
+                                if (audioCodec.startsWith("mp4a") && "m4a".equals(format.getExt())) {
+                                    audioId = formatId;
+                                } else if (fallbackAudioId == null) {
+                                    fallbackAudioId = formatId;
+                                }
                             }
                         }
+                        if (audioId == null) audioId = fallbackAudioId;
 
                         TreeMap<Integer, String> availableFormats = new TreeMap<>((a, b) -> b.compareTo(a));
-                        for (com.yausername.youtubedl_android.mapper.VideoFormat format : info.getFormats()) {
+                        for (com.yausername.youtubedl_android.mapper.VideoFormat format : rawFormats) {
                             String videoCodec = format.getVcodec();
                             String audioCodec = format.getAcodec();
                             String formatId = format.getFormatId();
                             String ext = format.getExt();
-                            if (videoCodec == null || "none".equals(videoCodec) || audioCodec == null ||
-                                (!"mp4".equals(ext) && !"webm".equals(ext)) ||
-                                formatId == null || !formatId.matches("\\d+") ||
+                            if (videoCodec == null || "none".equals(videoCodec) ||
+                                formatId == null || !formatId.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}") ||
                                 format.getHeight() <= 0) {
                                 continue;
                             }
+                            if (ext != null && !"mp4".equals(ext) && !"webm".equals(ext) && !"m3u8".equals(ext)) {
+                                continue;
+                            }
 
-                            boolean needsMux = "none".equals(audioCodec);
+                            boolean needsMux = audioCodec == null || "none".equals(audioCodec);
                             if (needsMux && audioId == null) continue;
                             availableFormats.put(
                                 format.getHeight(),
@@ -1000,6 +1024,16 @@ public class MainActivity extends BridgeActivity {
                             format.put("qualityLabel", entry.getKey() + "p");
                             format.put("needsMux", entry.getValue().contains("+"));
                             formats.put(format);
+                        }
+                        if (formats.length() == 0) {
+                            String[] fallbackQualities = new String[] { "1080p", "720p", "480p", "360p" };
+                            for (String q : fallbackQualities) {
+                                JSONObject format = new JSONObject();
+                                format.put("formatStr", q);
+                                format.put("qualityLabel", q);
+                                format.put("needsMux", !"360p".equals(q));
+                                formats.put(format);
+                            }
                         }
 
                         String title = info.getTitle() != null && !info.getTitle().trim().isEmpty()
@@ -2465,16 +2499,51 @@ public class MainActivity extends BridgeActivity {
             .addOption("--no-playlist")
             .addOption("--no-warnings")
             .addOption("--no-check-certificates")
+            .addOption("--extractor-args", "youtube:player_client=android_vr,android_sdkless,web;skip=translated_subs")
+            .addOption("--socket-timeout", "15");
+    }
+
+    private YoutubeDLRequest createYouTubeFallbackRequest(String url) {
+        return new YoutubeDLRequest(url)
+            .addOption("--no-playlist")
+            .addOption("--no-warnings")
+            .addOption("--no-check-certificates")
             .addOption("--extractor-args", "youtube:skip=translated_subs")
-            .addOption("--socket-timeout", "12");
+            .addOption("--socket-timeout", "15");
+    }
+
+    private String resolveNativeYouTubeFormatSelector(String formatStr, boolean audio) {
+        if (audio) {
+            return "bestaudio[ext=m4a]/bestaudio/best";
+        }
+        if ("1080p".equals(formatStr)) {
+            return "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best";
+        }
+        if ("720p".equals(formatStr)) {
+            return "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best";
+        }
+        if ("480p".equals(formatStr)) {
+            return "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best";
+        }
+        if ("360p".equals(formatStr)) {
+            return "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best";
+        }
+        if ("best".equals(formatStr)) {
+            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best";
+        }
+        return formatStr;
     }
 
     private File downloadYouTubeFile(String url, String formatStr, String requestId) throws Exception {
         boolean audio = "audio".equals(formatStr);
-        if (!audio && (formatStr == null || !formatStr.matches("\\d+(?:\\+\\d+)?"))) {
+        boolean isPreset = "1080p".equals(formatStr) || "720p".equals(formatStr) ||
+            "480p".equals(formatStr) || "360p".equals(formatStr) || "best".equals(formatStr);
+        if (!audio && !isPreset &&
+            (formatStr == null || !formatStr.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}(?:\\+[a-zA-Z0-9][a-zA-Z0-9_-]{0,23})?"))) {
             throw new IllegalArgumentException("Select a valid YouTube video quality.");
         }
-        boolean multiStream = !audio && formatStr.contains("+");
+        boolean multiStream = !audio && (isPreset || formatStr.contains("+"));
+        String selector = resolveNativeYouTubeFormatSelector(formatStr, audio);
 
         File outputDir = new File(new File(getCacheDir(), "youtube-downloads"), UUID.randomUUID().toString());
         if (!outputDir.mkdirs()) {
@@ -2482,16 +2551,18 @@ public class MainActivity extends BridgeActivity {
         }
 
         File outputTemplate = new File(outputDir, "youtube.%(ext)s");
-        YoutubeDLRequest request = createYouTubeRequest(url)
-            .addOption("-f", audio ? "bestaudio[ext=m4a]" : formatStr)
+        YoutubeDLRequest primaryRequest = createYouTubeRequest(url)
+            .addOption("-f", selector)
             .addOption("-o", outputTemplate.getAbsolutePath());
-        if (!audio) {
-            request.addOption("--merge-output-format", "mp4")
+        if (audio) {
+            primaryRequest.addOption("--extract-audio").addOption("--audio-format", "m4a");
+        } else {
+            primaryRequest.addOption("--merge-output-format", "mp4")
                 .addOption("--remux-video", "mp4");
         }
         try {
             YoutubeDL.getInstance().execute(
-                request,
+                primaryRequest,
                 requestId,
                 createYtDlpProgressCallback(
                     requestId,
@@ -2499,22 +2570,56 @@ public class MainActivity extends BridgeActivity {
                     audio ? "Downloading YouTube audio…" : "Downloading YouTube video…"
                 )
             );
-        } catch (Exception e) {
+        } catch (Exception primaryErr) {
             deleteYouTubeTempDirectory(outputDir);
-            throw e;
+            if (!outputDir.mkdirs()) {
+                throw primaryErr;
+            }
+            YoutubeDLRequest fallbackRequest = createYouTubeFallbackRequest(url)
+                .addOption("-f", audio ? "bestaudio[ext=m4a]/bestaudio/best" : (isPreset ? selector : "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"))
+                .addOption("-o", outputTemplate.getAbsolutePath());
+            if (audio) {
+                fallbackRequest.addOption("--extract-audio").addOption("--audio-format", "m4a");
+            } else {
+                fallbackRequest.addOption("--merge-output-format", "mp4")
+                    .addOption("--remux-video", "mp4");
+            }
+            try {
+                YoutubeDL.getInstance().execute(
+                    fallbackRequest,
+                    requestId,
+                    createYtDlpProgressCallback(
+                        requestId,
+                        multiStream,
+                        audio ? "Retrying YouTube audio…" : "Retrying YouTube video…"
+                    )
+                );
+            } catch (Exception retryErr) {
+                deleteYouTubeTempDirectory(outputDir);
+                throw retryErr;
+            }
         }
         return outputDir;
     }
 
     private File findYouTubeOutput(File outputDir, boolean audio) {
         File[] files = outputDir.listFiles();
+        File fallback = null;
         if (files != null) {
             for (File file : files) {
                 String name = file.getName().toLowerCase(Locale.ROOT);
-                boolean expectedExtension = audio ? name.endsWith(".m4a") : name.endsWith(".mp4");
-                if (file.isFile() && file.length() > 0 && expectedExtension) return file;
+                if (!file.isFile() || file.length() <= 0 || name.endsWith(".part") || name.endsWith(".ytdl")) {
+                    continue;
+                }
+                boolean preferred = audio ? name.endsWith(".m4a") : name.endsWith(".mp4");
+                if (preferred) return file;
+                boolean acceptable = audio
+                    ? (name.endsWith(".mp3") || name.endsWith(".opus") || name.endsWith(".webm") || name.endsWith(".aac"))
+                    : (name.endsWith(".mkv") || name.endsWith(".webm"));
+                if (acceptable && fallback == null) fallback = file;
             }
         }
+        if (fallback != null) return fallback;
         throw new IllegalStateException(
             audio
                 ? "No compatible M4A audio stream was available for this YouTube video."

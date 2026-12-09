@@ -1,11 +1,11 @@
-import { execFile } from "child_process";
 import { promisify } from "util";
 import { createWriteStream, unlink, stat } from "fs";
 import { tmpdir } from "os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 import {
   extractFirstHttpUrl,
   inferMimeTypeFromExtension,
@@ -14,11 +14,9 @@ import {
   safeFetchWithRedirectAllowlist,
 } from "./url-safety";
 
-const execFileAsync = promisify(execFile);
 const unlinkAsync = promisify(unlink);
 const statAsync = promisify(stat);
 
-const YT_DLP = process.env.YT_DLP_PATH ?? resolve(process.cwd(), "yt-dlp");
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -251,8 +249,7 @@ async function resolveThreadsViaYtDlp(rawUrl: string): Promise<CachedThreadsEntr
   if (!safe) return null;
 
   try {
-    const { stdout } = await execFileAsync(
-      YT_DLP,
+    const { stdout } = await execYtDlp(
       [
         "--dump-single-json",
         "--no-playlist",
@@ -261,6 +258,7 @@ async function resolveThreadsViaYtDlp(rawUrl: string): Promise<CachedThreadsEntr
         "12",
         "--user-agent",
         BROWSER_USER_AGENT,
+        "--",
         safe.toString(),
       ],
       { timeout: 22_000, maxBuffer: 6 * 1024 * 1024 },
@@ -403,19 +401,19 @@ async function downloadViaYtDlpToTemp(
   );
 
   try {
-    await execFileAsync(
-      YT_DLP,
+    const ffmpegPath = await resolveFfmpegPath();
+    await execYtDlp(
       [
         "-f",
-        "best[ext=mp4]/bestvideo+bestaudio/best",
-        "--merge-output-format",
-        "mp4",
+        ffmpegPath ? "best[ext=mp4]/bestvideo+bestaudio/best" : "best[ext=mp4]/best",
+        ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4"] : []),
         "--no-playlist",
         "--no-warnings",
         "--user-agent",
         BROWSER_USER_AGENT,
         "-o",
         tmpPath,
+        "--",
         safe.toString(),
       ],
       { timeout: 180_000, maxBuffer: 6 * 1024 * 1024 },

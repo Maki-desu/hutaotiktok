@@ -7,7 +7,11 @@ const TIKTOK_MEDIA_DOMAINS = [
   "tiktokcdn.com",
   "tiktokcdn-us.com",
   "tiktokcdn-eu.com",
+  "tiktokcdn-in.com",
   "tiktokv.com",
+  "tiktokv.us",
+  "muscdn.com",
+  "ttwstatic.com",
   "byteoversea.com",
   "ibytedtos.com",
   "ibyteimg.com",
@@ -50,7 +54,7 @@ async function fetchMedia(url: URL, signal?: AbortSignal): Promise<Response> {
 
     const response = await fetch(currentUrl, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; HutaoTik/1.0)",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Referer": "https://www.tiktok.com/",
       },
       redirect: "manual",
@@ -117,6 +121,7 @@ router.get("/proxy-download", async (req, res): Promise<void> => {
     }
 
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/octet-stream");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(safeFilename)}`

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  ExternalLink,
   File,
   FileArchive,
   FileText,
@@ -158,6 +159,10 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
     filename: string;
     folder: string;
   } | null>(null);
+  const [downloadError, setDownloadError] = useState<{
+    message: string;
+    openShareUrl?: string;
+  } | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [previewFile, setPreviewFile] = useState<TeraboxFileItem | null>(null);
   const { toast } = useToast();
@@ -190,6 +195,7 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
     setInfo(null);
     setError(null);
     setDownloadSuccessInfo(null);
+    setDownloadError(null);
 
     const params = new URLSearchParams({ url });
     if (activePasscode.trim()) {
@@ -270,6 +276,7 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
     setDownloadingFsId(file.fsId);
     setDownloadProgress({ percent: 0, status: `Starting download of ${file.filename}…` });
     setDownloadSuccessInfo(null);
+    setDownloadError(null);
 
     try {
       const params = new URLSearchParams({
@@ -287,15 +294,24 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
       if (!response.ok) {
         const body = await response.text();
         let message = `TeraBox download failed (HTTP ${response.status}).`;
+        let openShareUrl: string | undefined;
         try {
-          const parsed = JSON.parse(body) as { error?: string; requiresPasscode?: boolean };
+          const parsed = JSON.parse(body) as {
+            error?: string;
+            requiresPasscode?: boolean;
+            openShareUrl?: string;
+          };
           if (parsed.requiresPasscode) setRequiresPasscode(true);
           if (typeof parsed.error === "string") message = parsed.error;
+          if (typeof parsed.openShareUrl === "string" && /^https?:\/\//i.test(parsed.openShareUrl)) {
+            openShareUrl = parsed.openShareUrl;
+          }
         } catch {
           if (response.status >= 500) {
             message = "TeraBox downloads are temporarily unavailable. Please try again shortly.";
           }
         }
+        setDownloadError({ message, openShareUrl: openShareUrl || info?.canonicalUrl || url });
         throw new Error(message);
       }
 
@@ -307,8 +323,17 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
       if (blob.size === 0) {
         throw new Error("TeraBox returned an empty file.");
       }
-      if (blob.type.includes("text/html") || blob.type.includes("application/json")) {
-        throw new Error("TeraBox returned a web page instead of the requested file.");
+      const isTextLikeExt = ["txt", "md", "csv", "json", "html", "htm", "xml"].includes(
+        file.extension.toLowerCase(),
+      );
+      if (
+        blob.type.includes("text/html") ||
+        (!isTextLikeExt && (blob.type.includes("application/json") || blob.type.includes("text/plain")))
+      ) {
+        const fallbackMsg =
+          "TeraBox returned a web page instead of the file. Try refreshing the server TeraBox session or open the file directly in TeraBox.";
+        setDownloadError({ message: fallbackMsg, openShareUrl: info?.canonicalUrl || url });
+        throw new Error(fallbackMsg);
       }
 
       const typedBlob =
@@ -338,12 +363,13 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
         description: `Saved ${file.filename} inside ${folderName}`,
       });
     } catch (cause) {
+      const msg =
+        cause instanceof Error
+          ? cause.message
+          : `Could not download ${file.filename} from TeraBox.`;
       toast({
         title: "Download failed",
-        description:
-          cause instanceof Error
-            ? cause.message
-            : `Could not download ${file.filename} from TeraBox.`,
+        description: msg,
         variant: "destructive",
       });
     } finally {
@@ -462,6 +488,30 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
                 Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
               </p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {downloadError && !downloadingFsId && (
+        <div className="px-4 pt-3">
+          <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 space-y-2">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+              <p className="text-xs text-destructive leading-snug break-words">
+                {downloadError.message}
+              </p>
+            </div>
+            {downloadError.openShareUrl && (
+              <a
+                href={downloadError.openShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-500 hover:text-sky-400 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open file directly in TeraBox</span>
+              </a>
+            )}
           </div>
         </div>
       )}

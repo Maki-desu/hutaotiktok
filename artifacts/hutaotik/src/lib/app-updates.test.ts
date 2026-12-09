@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ONE_DAY_MS,
   canRequestNewUpdate,
+  compareVersionNames,
+  fetchLatestRelease,
+  getInstalledAppVersion,
   getReleaseExpirationStatus,
   isAvailableRelease,
   isDirectApkInstallUrl,
@@ -308,5 +311,117 @@ describe("app-updates client utilities", () => {
 
     await sendDeviceCheckIn({ force: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("compares semantic version names accurately and detects same/newer versionName even with higher DB versionCode", () => {
+    expect(compareVersionNames("1.3.2", "1.3.2")).toBe(0);
+    expect(compareVersionNames("v1.3.2", "1.3.2")).toBe(0);
+    expect(compareVersionNames("1.3.3", "1.3.2")).toBe(1);
+    expect(compareVersionNames("1.3.2", "1.3.3")).toBe(-1);
+    expect(compareVersionNames("1.3.2.1", "1.3.2")).toBe(1);
+    expect(compareVersionNames("1.10.0", "1.9.9")).toBe(1);
+    expect(compareVersionNames("beta", "1.3.2")).toBeNull();
+
+    // Already on 1.3.2 (build 61), admin publishes 1.3.2 via external link (build 62, sha256 null)
+    expect(
+      isReleaseAlreadyInstalled(
+        { versionCode: 62, versionName: "1.3.2", sha256: null },
+        { versionCode: 61, versionName: "1.3.2", apkSha256: "a".repeat(64) },
+      ),
+    ).toBe(true);
+
+    // Already on 1.3.2 (build 61), admin publishes 1.3.2 APK with different hash (build 62)
+    expect(
+      isReleaseAlreadyInstalled(
+        { versionCode: 62, versionName: "1.3.2", sha256: "b".repeat(64) },
+        { versionCode: 61, versionName: "1.3.2", apkSha256: "a".repeat(64) },
+      ),
+    ).toBe(true);
+
+    // Already on 1.3.3 (build 61), server has 1.3.2 (build 62) -> still treated as already installed
+    expect(
+      isReleaseAlreadyInstalled(
+        { versionCode: 62, versionName: "1.3.2", sha256: null },
+        { versionCode: 61, versionName: "1.3.3" },
+      ),
+    ).toBe(true);
+
+    // Genuine newer release 1.3.3 (build 62) when on 1.3.2 (build 61) -> update IS available
+    expect(
+      isReleaseAlreadyInstalled(
+        { versionCode: 62, versionName: "1.3.3", sha256: "b".repeat(64) },
+        { versionCode: 61, versionName: "1.3.2", apkSha256: "a".repeat(64) },
+      ),
+    ).toBe(false);
+  });
+
+  it("refreshes native installed APK info after an update install so the prompt stops looping", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    });
+
+    let nativeState = {
+      versionCode: 61,
+      versionName: "1.3.2",
+      lastUpdateTime: 1000,
+      apkSha256: "a".repeat(64),
+    };
+
+    const bridge = {
+      getInstalledAppInfo: () => JSON.stringify(nativeState),
+      installAppUpdate: () => "started",
+    };
+
+    vi.stubGlobal("window", {
+      AndroidStorageBridge: bridge,
+      location: { origin: "https://hutaotiktok-mja6.onrender.com" },
+    });
+
+    const releasePayload = {
+      id: 42,
+      versionCode: 62,
+      versionName: "1.3.3",
+      title: "New Release",
+      changelog: "Improvements",
+      downloadUrl: "https://hutaotiktok-mja6.onrender.com/api/app-updates/42/download",
+      fileSize: 10_000_000,
+      sha256: null,
+      isMandatory: true,
+      minSupportedVersionCode: 62,
+      downloadCount: 0,
+      createdAt: new Date().toISOString(),
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => releasePayload,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Before install: 1.3.3 is detected as an available update
+    const beforeRelease = await fetchLatestRelease();
+    expect(beforeRelease).not.toBeNull();
+    expect(isReleaseInstalledOnDevice(beforeRelease!)).toBe(false);
+
+    // User taps update -> records PENDING_INSTALL_KEY with lastUpdateTime: 1000
+    expect(startAppUpdateInstall(beforeRelease!)).toBe("started");
+
+    // Android installs APK (bumps lastUpdateTime even if APK still reported build 61)
+    nativeState = {
+      versionCode: 61,
+      versionName: "1.3.2",
+      lastUpdateTime: 5000,
+      apkSha256: "b".repeat(64),
+    };
+
+    // Next update check refreshes cached native info immediately, resolves pending install, and stops prompting
+    const afterRelease = await fetchLatestRelease();
+    expect(afterRelease).not.toBeNull();
+    expect(isReleaseInstalledOnDevice(afterRelease!)).toBe(true);
+    expect(getInstalledAppVersion().versionCode).toBe(62);
   });
 });

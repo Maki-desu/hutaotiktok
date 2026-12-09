@@ -15,6 +15,7 @@ import { SiDiscord } from "react-icons/si";
 import {
   canRequestNewUpdate,
   clearUpdateNotifications,
+  compareVersionNames,
   fetchLatestRelease,
   fetchReleaseHistory,
   getInstalledAppVersion,
@@ -23,8 +24,10 @@ import {
   isDirectApkInstallUrl,
   isReleaseInstalledOnDevice,
   openReleaseDownloadInBrowser,
+  recordPendingUpdateInstall,
   registerAppUpdateProgressListener,
   requestNewUpdate,
+  resetNativeInstalledAppInfoCache,
   startAppUpdateInstall,
   toDownloadProgressState,
   type AppUpdateProgressEvent,
@@ -80,6 +83,7 @@ export default function Updates({ initialState }: { initialState?: UpdatesInitia
     setRequestSent(false);
     setRequestError(null);
     try {
+      resetNativeInstalledAppInfoCache();
       const [latestRelease, releaseHistory] = await Promise.all([
         fetchLatestRelease(),
         fetchReleaseHistory().catch(() => []),
@@ -112,8 +116,19 @@ export default function Updates({ initialState }: { initialState?: UpdatesInitia
         void runCheck();
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && !downloading && !checking) {
+        void runCheck();
+      }
+    };
     window.addEventListener("hutaotik:updates-route-active", onRouteActive);
-    return () => window.removeEventListener("hutaotik:updates-route-active", onRouteActive);
+    window.addEventListener("focus", onRouteActive);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("hutaotik:updates-route-active", onRouteActive);
+      window.removeEventListener("focus", onRouteActive);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [initialState, downloading, checking, runCheck]);
 
   useEffect(() => {
@@ -319,7 +334,10 @@ export default function Updates({ initialState }: { initialState?: UpdatesInitia
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => openReleaseDownloadInBrowser(latest.downloadUrl)}
+                    onClick={() => {
+                      recordPendingUpdateInstall(latest);
+                      openReleaseDownloadInBrowser(latest.downloadUrl);
+                    }}
                     className="h-8 w-full gap-1.5 text-xs"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -436,6 +454,7 @@ export default function Updates({ initialState }: { initialState?: UpdatesInitia
                         v{item.versionName}
                       </span>
                       {(item.versionCode === installed.versionCode ||
+                        compareVersionNames(item.versionName, installed.versionName) === 0 ||
                         (item.sha256 !== null &&
                           item.sha256.toLowerCase() === getNativeInstalledAppInfo()?.apkSha256)) && (
                         <Badge className="bg-primary/15 text-primary border-primary/30 text-[10px]">

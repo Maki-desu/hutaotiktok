@@ -670,4 +670,100 @@ describe("App Updates API (F1–F5)", () => {
       assert.equal(enabledBody.release.showOneDayNotice, true);
     });
   });
+
+  describe("F7: Version Name Recognition & No Phantom Version Bump", () => {
+    it("uses DEFAULT_APP_VERSION_CODE when publishing v1.3.2 via link on a fresh DB, avoids forcing mandatory on matching versionName, and counts matching versionName devices as up_to_date", async () => {
+      // Publish v1.3.2 via Download Link when DB has no releases yet -> should use 61, not 62
+      const publishRes = await fetch(`${baseUrl}/api/admin/app-updates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-key": TEST_ADMIN_KEY },
+        body: JSON.stringify({
+          title: "Hiyuki Release",
+          versionName: "1.3.2",
+          changelog: "Added Hiyuki character theme",
+          downloadUrl: "https://github.com/Maki-desu/hutaotiktok/releases/download/v1.3.2/hutaotik.apk",
+          sendPush: false,
+        }),
+      });
+      assert.equal(publishRes.status, 201);
+      const publishBody = (await publishRes.json()) as {
+        release: { versionCode: number; versionName: string };
+      };
+      assert.equal(publishBody.release.versionCode, 61);
+      assert.equal(publishBody.release.versionName, "1.3.2");
+
+      // Re-publishing v1.3.2 bumps DB versionCode to 62 with minSupportedVersionCode 62
+      const republishRes = await fetch(`${baseUrl}/api/admin/app-updates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-key": TEST_ADMIN_KEY },
+        body: JSON.stringify({
+          title: "Hiyuki Release Mirror",
+          versionName: "1.3.2",
+          changelog: "Updated download mirror",
+          downloadUrl: "https://example.com/hutaotik-1.3.2.apk",
+          minSupportedVersionCode: 62,
+          sendPush: false,
+        }),
+      });
+      assert.equal(republishRes.status, 201);
+      const republishBody = (await republishRes.json()) as {
+        release: { versionCode: number; versionName: string };
+      };
+      assert.equal(republishBody.release.versionCode, 62);
+
+      // Device already on v1.3.2 (build 61) querying /latest should NOT be forced mandatory by minSupportedVersionCode 62
+      const sameVersionLatest = await fetch(
+        `${baseUrl}/api/app-updates/latest?currentVersionCode=61&currentVersionName=1.3.2`,
+      );
+      assert.equal(sameVersionLatest.status, 200);
+      const sameVersionJson = (await sameVersionLatest.json()) as { isMandatory: boolean };
+      assert.equal(sameVersionJson.isMandatory, false);
+
+      // Older device on v1.3.1 (build 60) SHOULD still be forced mandatory
+      const olderVersionLatest = await fetch(
+        `${baseUrl}/api/app-updates/latest?currentVersionCode=60&currentVersionName=1.3.1`,
+      );
+      assert.equal(olderVersionLatest.status, 200);
+      const olderVersionJson = (await olderVersionLatest.json()) as { isMandatory: boolean };
+      assert.equal(olderVersionJson.isMandatory, true);
+
+      // Check in one device on v1.3.2 (build 61) and one older device on v1.3.1 (build 60)
+      await fetch(`${baseUrl}/api/app-updates/check-in`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installId: "android-v132-user",
+          versionCode: 61,
+          versionName: "1.3.2",
+          platform: "android",
+        }),
+      });
+      await fetch(`${baseUrl}/api/app-updates/check-in`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          installId: "android-v131-user",
+          versionCode: 60,
+          versionName: "1.3.1",
+          platform: "android",
+        }),
+      });
+
+      const fleetRes = await fetch(`${baseUrl}/api/admin/app-updates`, {
+        headers: { "x-admin-key": TEST_ADMIN_KEY },
+      });
+      assert.equal(fleetRes.status, 200);
+      const fleetBody = (await fleetRes.json()) as {
+        devices: Array<{ installId: string; status: string; effectiveVersionCode: number }>;
+        stats: { upToDateCount: number; outdatedCount: number };
+      };
+      assert.equal(fleetBody.stats.upToDateCount, 1);
+      assert.equal(fleetBody.stats.outdatedCount, 1);
+      const v132Device = fleetBody.devices.find((d) => d.installId === "android-v132-user");
+      const v131Device = fleetBody.devices.find((d) => d.installId === "android-v131-user");
+      assert.equal(v132Device?.status, "up_to_date");
+      assert.equal(v132Device?.effectiveVersionCode, 62);
+      assert.equal(v131Device?.status, "outdated");
+    });
+  });
 });

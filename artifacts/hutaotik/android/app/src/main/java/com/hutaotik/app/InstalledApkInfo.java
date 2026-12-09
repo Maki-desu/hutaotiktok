@@ -63,9 +63,20 @@ public final class InstalledApkInfo {
     /** SHA-256 (lowercase hex) of the installed base.apk, cached until the app is updated again. */
     public static synchronized String getApkSha256(Context context) {
         try {
-            ApplicationInfo appInfo = context.getApplicationInfo();
-            if (appInfo == null || appInfo.sourceDir == null) return "";
-            File apk = new File(appInfo.sourceDir);
+            String sourceDir = null;
+            try {
+                PackageInfo pkgInfo = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                if (pkgInfo != null && pkgInfo.applicationInfo != null) {
+                    sourceDir = pkgInfo.applicationInfo.sourceDir;
+                }
+            } catch (Exception ignored) {
+            }
+            if (sourceDir == null) {
+                ApplicationInfo appInfo = context.getApplicationInfo();
+                if (appInfo != null) sourceDir = appInfo.sourceDir;
+            }
+            if (sourceDir == null) return "";
+            File apk = new File(sourceDir);
             if (!apk.isFile()) return "";
 
             String stamp = getLastUpdateTime(context) + ":" + getVersionCode(context) + ":" + apk.length();
@@ -95,6 +106,31 @@ public final class InstalledApkInfo {
             Log.w(TAG, "Could not hash installed APK", e);
             return "";
         }
+    }
+
+    /**
+     * Returns true when installedVersionName and releaseVersionName are both numeric dotted
+     * versions (optional leading "v") and installedVersionName >= releaseVersionName.
+     */
+    public static boolean isVersionNameAtLeast(String installedVersionName, String releaseVersionName) {
+        if (installedVersionName == null || releaseVersionName == null) return false;
+        String cleanA = installedVersionName.trim();
+        String cleanB = releaseVersionName.trim();
+        if (cleanA.startsWith("v") || cleanA.startsWith("V")) cleanA = cleanA.substring(1);
+        if (cleanB.startsWith("v") || cleanB.startsWith("V")) cleanB = cleanB.substring(1);
+        if (!cleanA.matches("^\\d+(?:\\.\\d+)*$") || !cleanB.matches("^\\d+(?:\\.\\d+)*$")) {
+            return false;
+        }
+        String[] partsA = cleanA.split("\\.");
+        String[] partsB = cleanB.split("\\.");
+        int maxLen = Math.max(partsA.length, partsB.length);
+        for (int i = 0; i < maxLen; i++) {
+            long segA = i < partsA.length ? Long.parseLong(partsA[i]) : 0L;
+            long segB = i < partsB.length ? Long.parseLong(partsB[i]) : 0L;
+            if (segA < segB) return false;
+            if (segA > segB) return true;
+        }
+        return true;
     }
 
     public static String toJson(Context context) {

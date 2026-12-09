@@ -3,6 +3,7 @@ export interface PickedNativeApk {
   name: string;
   size: number;
   versionName?: string;
+  versionCode?: number;
 }
 
 export interface NativeUploadProgress {
@@ -87,6 +88,7 @@ export function pickApkFileNative(): Promise<PickedNativeApk | null> {
           name?: string;
           size?: number;
           versionName?: string;
+          versionCode?: number;
           cancelled?: boolean;
           error?: string;
         };
@@ -105,6 +107,12 @@ export function pickApkFileNative(): Promise<PickedNativeApk | null> {
           versionName:
             typeof parsed.versionName === "string" && parsed.versionName.trim()
               ? parsed.versionName.trim()
+              : undefined,
+          versionCode:
+            typeof parsed.versionCode === "number" &&
+            Number.isSafeInteger(parsed.versionCode) &&
+            parsed.versionCode > 0
+              ? parsed.versionCode
               : undefined,
         });
       } catch {

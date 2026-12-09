@@ -61,12 +61,13 @@ router.get("/twitter/download", async (req, res): Promise<void> => {
   const qualityLabel = height === null ? "" : ` - ${height}p`;
 
   try {
+    const tmpPath = await downloadTwitterVideo(url, height);
     res.setHeader("Content-Type", "video/mp4");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}${qualityLabel}.mp4`)}`
     );
-    const tmpPath = await downloadTwitterVideo(url, height);
     await streamTempFile(tmpPath, res);
   } catch (err) {
     logger.error({ err, url, height }, "twitter: download route error");
@@ -101,6 +102,7 @@ router.get("/twitter/gif", async (req, res): Promise<void> => {
   try {
     const gifPath = await downloadTwitterGif(url, height, 15);
     res.setHeader("Content-Type", "image/gif");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.gif`)}`

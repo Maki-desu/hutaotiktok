@@ -1,18 +1,10 @@
-import { execFile } from "child_process";
-import { existsSync } from "fs";
-import { promisify } from "util";
-import { resolve } from "path";
 import { Router, type IRouter } from "express";
 import { FetchTiktokVideoBody } from "@workspace/api-zod";
 import { cobaltFetch, hasConfiguredCobaltApi } from "../lib/cobalt";
 import { logger } from "../lib/logger";
+import { execYtDlp } from "../lib/media-tools";
 
 const router: IRouter = Router();
-const execFileAsync = promisify(execFile);
-const YT_DLP = process.env.YT_DLP_PATH ?? [
-  resolve(process.cwd(), "yt-dlp"),
-  resolve(process.cwd(), "../../yt-dlp"),
-].find(existsSync) ?? resolve(process.cwd(), "yt-dlp");
 
 const TIKWM_APIS = ["https://www.tikwm.com/api/", "https://tikwm.com/api/"];
 
@@ -233,9 +225,8 @@ async function fetchTikwmData(url: string): Promise<TikwmApiResponse> {
 
 async function fetchTikTokWithYtDlp(url: string): Promise<TikwmApiResponse | null> {
   try {
-    const { stdout } = await execFileAsync(
-      YT_DLP,
-      ["--dump-single-json", "--no-playlist", "--no-warnings", "--no-check-certificates", "--socket-timeout", "12", url],
+    const { stdout } = await execYtDlp(
+      ["--dump-single-json", "--no-playlist", "--no-warnings", "--no-check-certificates", "--socket-timeout", "12", "--", url],
       { timeout: 20_000, maxBuffer: 5 * 1024 * 1024 }
     );
     const video = JSON.parse(stdout) as YtDlpTikTokData;

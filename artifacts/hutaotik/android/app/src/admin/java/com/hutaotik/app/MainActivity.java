@@ -342,14 +342,18 @@ public class MainActivity extends BridgeActivity {
                         PICKED_APKS.clear();
                         PICKED_APKS.put(pickId, new PickedApkInfo(uri, pickedName, pickedSize));
                         new Thread(() -> {
-                            String detectedVersionName = ApkManifestParser.extractVersionName(getApplicationContext(), uri);
+                            ApkManifestParser.ManifestInfo manifestInfo =
+                                ApkManifestParser.extractManifestInfo(getApplicationContext(), uri);
                             JSONObject asyncPayload = new JSONObject();
                             try {
                                 asyncPayload.put("pickId", pickId);
                                 asyncPayload.put("name", pickedName);
                                 asyncPayload.put("size", pickedSize);
-                                if (detectedVersionName != null && !detectedVersionName.isEmpty()) {
-                                    asyncPayload.put("versionName", detectedVersionName);
+                                if (manifestInfo.versionName != null && !manifestInfo.versionName.isEmpty()) {
+                                    asyncPayload.put("versionName", manifestInfo.versionName);
+                                }
+                                if (manifestInfo.versionCode > 0) {
+                                    asyncPayload.put("versionCode", manifestInfo.versionCode);
                                 }
                             } catch (JSONException ignored) {
                                 return;

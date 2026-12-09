@@ -645,6 +645,32 @@ const HIYUKI_GLACIO_CRYSTAL = svgDataUri(
     `</g>`,
 );
 
+// ── Iroha (Cosmic Princess Kaguya!): Tsukuyomi crescent & Crimson fox diamond ─
+const IROHA_TSUKUYOMI_MOON = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Luminous mint-emerald crescent moon glowing against night indigo
+    `<path d="M2.2 -9.4 A9.2 9.2 0 1 0 9.4 4.2 A7.2 7.2 0 1 1 2.2 -9.4 Z" fill="#5eead4" stroke="#ccfbf1" stroke-width="0.7" stroke-linejoin="round"/>` +
+    // Floating Tsukuyomi firefly starlight sparkles
+    `<path d="M5.6 -6.2 L6.4 -4.2 L8.4 -3.4 L6.4 -2.6 L5.6 -0.6 L4.8 -2.6 L2.8 -3.4 L4.8 -4.2 Z" fill="#fef08a"/>` +
+    `<circle cx="7.4" cy="-7.6" r="1" fill="#ffffff"/>` +
+    `<circle cx="-6.4" cy="-6.8" r="0.9" fill="#a7f3d0"/>` +
+    `</g>`,
+);
+
+const IROHA_FOX_DIAMOND = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Subtle indigo-violet spirit halo
+    `<circle r="8.2" fill="none" stroke="#818cf8" stroke-width="0.75" stroke-dasharray="2.4 1.6" opacity="0.85"/>` +
+    // Signature crimson forehead diamond jewel
+    `<polygon points="0,-9.8 5.2,0 0,9.8 -5.2,0" fill="#f43f5e" stroke="#fecdd3" stroke-width="0.75" stroke-linejoin="round"/>` +
+    `<polygon points="0,-9.8 5.2,0 0,-0.6" fill="#fb7185"/>` +
+    `<polygon points="0,-5.4 2.4,0 0,5.4 -2.4,0" fill="#ffe4e6" opacity="0.9"/>` +
+    // Mint-jade & golden fox-fire sparks flanking the diamond
+    `<circle cx="-7.2" cy="-3.2" r="1.15" fill="#2dd4bf"/>` +
+    `<circle cx="7.2" cy="3.2" r="1.15" fill="#fbbf24"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -993,6 +1019,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: HIYUKI_GLACIO_CRYSTAL,
       sizeBoost: 4,
       glowColor: "rgba(125, 211, 252, 0.86)",
+    },
+  ),
+  iroha: makePairSpec(
+    "iroha",
+    {
+      label: "Tsukuyomi crescent moon",
+      src: IROHA_TSUKUYOMI_MOON,
+      sizeBoost: 4,
+      glowColor: "rgba(45, 212, 191, 0.86)",
+    },
+    {
+      label: "Crimson fox diamond",
+      src: IROHA_FOX_DIAMOND,
+      sizeBoost: 4,
+      glowColor: "rgba(244, 63, 94, 0.82)",
     },
   ),
 };

@@ -1,11 +1,11 @@
-import { execFile } from "child_process";
 import { promisify } from "util";
-import { createWriteStream, unlink, stat } from "fs";
+import { createWriteStream, existsSync, stat, unlink, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 import {
   extractFirstHttpUrl,
   inferMimeTypeFromExtension,
@@ -14,14 +14,13 @@ import {
   safeFetchWithRedirectAllowlist,
 } from "./url-safety";
 
-const execFileAsync = promisify(execFile);
 const unlinkAsync = promisify(unlink);
 const statAsync = promisify(stat);
 
-const YT_DLP = process.env.YT_DLP_PATH ?? resolve(process.cwd(), "yt-dlp");
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const REDDIT_API_USER_AGENT = "web:hutaotik.downloader:v1.2 (by /u/hutaotik_app)";
+const VXREDDIT_USER_AGENT = "TelegramBot (like TwitterBot)";
 
 const REDDIT_HOSTS = new Set([
   "reddit.com",
@@ -35,12 +34,52 @@ const REDDIT_HOSTS = new Set([
   "i.redd.it",
 ]);
 
+const VXREDDIT_HOSTS = new Set(["vxreddit.com", "www.vxreddit.com"]);
+
 const REDDIT_MEDIA_SUFFIXES = [
   "redd.it",
   "reddit.com",
   "redditmedia.com",
   "redditstatic.com",
+  "vxreddit.com",
 ] as const;
+
+let cachedRedditCookieFile: { raw: string; path: string } | null = null;
+
+function getRedditCookieArgs(): string[] {
+  const fileEnv = process.env.REDDIT_COOKIES_FILE?.trim();
+  if (fileEnv && existsSync(fileEnv)) {
+    return ["--cookies", fileEnv];
+  }
+  const raw = process.env.REDDIT_COOKIES?.trim();
+  if (!raw) return [];
+  if (cachedRedditCookieFile && cachedRedditCookieFile.raw === raw && existsSync(cachedRedditCookieFile.path)) {
+    return ["--cookies", cachedRedditCookieFile.path];
+  }
+  const normalized = raw.includes("\\n") && !raw.includes("\n") ? raw.replace(/\\n/g, "\n") : raw;
+  const cookiePath = join(tmpdir(), `hutaotik_reddit_cookies_${process.pid}.txt`);
+  try {
+    writeFileSync(cookiePath, normalized, { mode: 0o600 });
+    cachedRedditCookieFile = { raw, path: cookiePath };
+    return ["--cookies", cookiePath];
+  } catch (err) {
+    logger.warn({ err }, "reddit: failed to write temporary cookie file");
+    return [];
+  }
+}
+
+function extractMetaContent(html: string, propertyOrName: string): string | null {
+  const escaped = propertyOrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`, "i"),
+    new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`, "i"),
+  ];
+  for (const regex of patterns) {
+    const match = html.match(regex);
+    if (match?.[1]) return decodeHtmlEntities(match[1]).trim();
+  }
+  return null;
+}
 
 export interface RedditInfo {
   id: string;
@@ -380,13 +419,93 @@ async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEnt
   return null;
 }
 
+async function resolveRedditViaVxReddit(rawUrl: string): Promise<CachedRedditEntry | null> {
+  const safe = parseSafeHttpUrl(rawUrl, REDDIT_HOSTS);
+  if (!safe) return null;
+
+  const cleanPath = safe.pathname.replace(/\/+$/, "");
+  if (!cleanPath || cleanPath === "/") return null;
+
+  // vxreddit supports /r/sub/comments/id/... and /comments/id
+  const vxPath = safe.hostname.toLowerCase() === "redd.it"
+    ? `/comments/${cleanPath.replace(/^\//, "")}`
+    : cleanPath;
+  const vxUrl = `https://vxreddit.com${vxPath}`;
+
+  try {
+    const { response } = await safeFetchWithRedirectAllowlist(vxUrl, {
+      allowedExactHosts: new Set([...VXREDDIT_HOSTS, ...REDDIT_HOSTS]),
+      headers: {
+        "User-Agent": VXREDDIT_USER_AGENT,
+        Accept: "text/html,application/xhtml+xml",
+      },
+      timeoutMs: 12_000,
+    });
+    if (!response.ok) return null;
+    const html = await response.text();
+    if (!html || html.length < 100) return null;
+
+    const ogVideo =
+      extractMetaContent(html, "og:video:secure_url") ??
+      extractMetaContent(html, "og:video:url") ??
+      extractMetaContent(html, "og:video");
+    const ogImage =
+      extractMetaContent(html, "og:image") ??
+      extractMetaContent(html, "twitter:image");
+    const ogTitle = extractMetaContent(html, "og:title");
+    const ogDescription = extractMetaContent(html, "og:description");
+    const ogSiteName = extractMetaContent(html, "og:site_name");
+    const ogUrl = extractMetaContent(html, "og:url");
+
+    const safeVideo = ogVideo ? parseSafeHttpUrl(ogVideo, undefined, REDDIT_MEDIA_SUFFIXES) : null;
+    const safeImage = ogImage ? parseSafeHttpUrl(ogImage, undefined, REDDIT_MEDIA_SUFFIXES) : null;
+
+    if (!safeVideo && !safeImage) return null;
+
+    const canonicalUrl =
+      ogUrl && parseSafeHttpUrl(ogUrl, REDDIT_HOSTS) ? ogUrl : safe.toString();
+    const channelMatch = ogSiteName?.match(/(u\/[^\s]+)\s+on\s+(r\/[^\s]+)/i);
+    const channelName = channelMatch
+      ? `${channelMatch[2]} · ${channelMatch[1]}`
+      : ogSiteName?.split(" - ")[0]?.trim() || "Reddit";
+    const resolvedTitle =
+      (ogTitle && ogTitle.toLowerCase() !== "vxreddit" ? ogTitle : null) ??
+      ogDescription?.slice(0, 140) ??
+      "Reddit Post";
+
+    const isVideo = Boolean(safeVideo);
+    const thumbnail = safeImage
+      ? isSafeDisplayThumbnailUrl(safeImage.toString(), REDDIT_MEDIA_SUFFIXES)
+      : null;
+
+    return {
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      info: {
+        id: extractRedditPostId(canonicalUrl),
+        title: resolvedTitle,
+        thumbnail,
+        channelName,
+        duration: 0,
+        height: null,
+        mediaType: isVideo ? "video" : "image",
+        canonicalUrl,
+      },
+      directMediaUrl: (safeVideo ?? safeImage)!.toString(),
+      hasSeparateAudio: false,
+      resolvedPostUrl: canonicalUrl,
+    };
+  } catch (err) {
+    logger.debug({ err, vxUrl }, "reddit: vxreddit fallback failed");
+    return null;
+  }
+}
+
 async function resolveRedditViaYtDlp(rawUrl: string): Promise<CachedRedditEntry | null> {
   const safe = parseSafeHttpUrl(rawUrl, REDDIT_HOSTS);
   if (!safe) return null;
 
   try {
-    const { stdout } = await execFileAsync(
-      YT_DLP,
+    const { stdout } = await execYtDlp(
       [
         "--dump-single-json",
         "--no-playlist",
@@ -395,6 +514,8 @@ async function resolveRedditViaYtDlp(rawUrl: string): Promise<CachedRedditEntry 
         "12",
         "--user-agent",
         BROWSER_USER_AGENT,
+        ...getRedditCookieArgs(),
+        "--",
         safe.toString(),
       ],
       { timeout: 22_000, maxBuffer: 6 * 1024 * 1024 },
@@ -456,6 +577,12 @@ async function resolveRedditEntry(rawUrl: string): Promise<CachedRedditEntry | n
     if (direct) {
       setRedditCacheEntry(cleaned, direct);
       return direct;
+    }
+
+    const vx = await resolveRedditViaVxReddit(cleaned);
+    if (vx) {
+      setRedditCacheEntry(cleaned, vx);
+      return vx;
     }
 
     const yt = await resolveRedditViaYtDlp(cleaned);
@@ -538,19 +665,22 @@ async function downloadViaYtDlpToTemp(
   );
 
   try {
-    await execFileAsync(
-      YT_DLP,
+    const ffmpegPath = await resolveFfmpegPath();
+    await execYtDlp(
       [
         "-f",
-        "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
-        "--merge-output-format",
-        "mp4",
+        ffmpegPath
+          ? "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
+          : "best[ext=mp4]/best",
+        ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4"] : []),
         "--no-playlist",
         "--no-warnings",
         "--user-agent",
         BROWSER_USER_AGENT,
+        ...getRedditCookieArgs(),
         "-o",
         tmpPath,
+        "--",
         safe.toString(),
       ],
       { timeout: 180_000, maxBuffer: 6 * 1024 * 1024 },
@@ -581,7 +711,16 @@ export async function downloadRedditMedia(
     return downloadDirectMediaToTemp(entry.directMediaUrl, "image");
   }
 
-  // For Reddit videos, prefer yt-dlp first so v.redd.it video + audio streams are muxed cleanly
+  // If vxreddit or direct extraction already provided a muxed video stream without separate audio, try it if yt-dlp fails
+  if (entry?.directMediaUrl && !entry.hasSeparateAudio) {
+    try {
+      return await downloadDirectMediaToTemp(entry.directMediaUrl, entry.info.mediaType);
+    } catch (directErr) {
+      logger.warn({ err: directErr, url: cleaned }, "reddit: direct media stream failed, trying yt-dlp");
+    }
+  }
+
+  // For Reddit videos with separate audio, prefer yt-dlp so v.redd.it video + audio streams are muxed cleanly
   const targetPostUrl = entry?.resolvedPostUrl ?? cleaned;
   try {
     return await downloadViaYtDlpToTemp(targetPostUrl);

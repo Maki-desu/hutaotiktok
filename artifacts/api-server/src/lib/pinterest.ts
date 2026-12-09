@@ -1,14 +1,13 @@
-import { execFile } from "child_process";
-import { createWriteStream, existsSync, unlink } from "fs";
+import { createWriteStream, existsSync, unlink, writeFileSync } from "fs";
 import { promisify } from "util";
 import { tmpdir } from "os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
-import { cobaltFetch } from "./cobalt";
+import { cobaltFetch, hasConfiguredCobaltApi } from "./cobalt";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 
-const execFileAsync = promisify(execFile);
 const unlinkAsync = promisify(unlink);
 
 const DESKTOP_USER_AGENT =
@@ -17,8 +16,52 @@ const IG_APP_ID = "936619743392459";
 const IG_GRAPHQL_DOC_IDS = ["8845758582119845", "10015901848480474"];
 const SOCIAL_INFO_CACHE_TTL_MS = 300_000;
 const socialInfoCache = new Map<string, { expiresAt: number; info: SocialVideoInfo }>();
+const socialDirectCache = new Map<string, { expiresAt: number; direct: DirectSocialMedia }>();
 const socialInfoInFlight = new Map<string, Promise<SocialVideoInfo | null>>();
-let preferredSocialYtDlpCommand: { cmd: string; args: string[] } | null = null;
+let cachedInstagramCookieFile: { raw: string; path: string } | null = null;
+
+function getInstagramCookieArgs(): string[] {
+  const fileEnv = process.env.INSTAGRAM_COOKIES_FILE?.trim();
+  if (fileEnv && existsSync(fileEnv)) {
+    return ["--cookies", fileEnv];
+  }
+  const raw = process.env.INSTAGRAM_COOKIES?.trim();
+  if (!raw) return [];
+  if (cachedInstagramCookieFile && cachedInstagramCookieFile.raw === raw && existsSync(cachedInstagramCookieFile.path)) {
+    return ["--cookies", cachedInstagramCookieFile.path];
+  }
+  const normalized = raw.includes("\\n") && !raw.includes("\n") ? raw.replace(/\\n/g, "\n") : raw;
+  const cookiePath = join(tmpdir(), `hutaotik_instagram_cookies_${process.pid}.txt`);
+  try {
+    writeFileSync(cookiePath, normalized, { mode: 0o600 });
+    cachedInstagramCookieFile = { raw, path: cookiePath };
+    return ["--cookies", cookiePath];
+  } catch (err) {
+    logger.warn({ err }, "instagram: failed to write temporary cookie file");
+    return [];
+  }
+}
+
+function extractMetaTagContent(html: string, propertyOrName: string): string | null {
+  const escaped = propertyOrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']*)["']`, "i"),
+    new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${escaped}["']`, "i"),
+  ];
+  for (const regex of patterns) {
+    const match = html.match(regex);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function setSocialDirectCache(key: string, direct: DirectSocialMedia): void {
+  if (socialDirectCache.size >= 250) {
+    const oldest = socialDirectCache.keys().next().value;
+    if (oldest) socialDirectCache.delete(oldest);
+  }
+  socialDirectCache.set(key, { expiresAt: Date.now() + SOCIAL_INFO_CACHE_TTL_MS, direct });
+}
 
 const VIDEO_HOSTS = {
   pinterest: new Set(["pinterest.com", "pin.it", "pinimg.com"]),
@@ -346,9 +389,11 @@ async function extractPinterestDirect(canonicalUrl: string): Promise<DirectSocia
       }
     }
 
-    const ogTitle = html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/i)?.[1];
-    const ogImage = html.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']*)["']/i)?.[1];
-    const ogVideo = html.match(/<meta[^>]+(?:property|name)=["']og:video(?::secure_url)?["'][^>]+content=["']([^"']*)["']/i)?.[1];
+    const ogTitle = extractMetaTagContent(html, "og:title");
+    const ogImage = extractMetaTagContent(html, "og:image");
+    const ogVideo =
+      extractMetaTagContent(html, "og:video:secure_url") ??
+      extractMetaTagContent(html, "og:video");
     if (!meta.title && ogTitle) meta.title = unescapeMediaUrl(ogTitle).replace(/\s*\|\s*Pinterest.*$/i, "").trim();
     if (!meta.thumbnail && ogImage) meta.thumbnail = unescapeMediaUrl(ogImage);
     if (!meta.originalImage && meta.thumbnail) meta.originalImage = meta.thumbnail;
@@ -360,7 +405,7 @@ async function extractPinterestDirect(canonicalUrl: string): Promise<DirectSocia
     }
 
     const directRegex =
-      /https?(?:\\u003a|:)(?:\\\/|\/){2}v[0-9a-z-]*\.pinimg\.com(?:\\\/|\/)videos(?:\\\/|\/)[^\s"'<>\\]+\.(?:mp4|m3u8)(?:\?[^\s"'<>\\]*)?/gi;
+      /https?(?:\\u003a|:)(?:\\\/|\/){2}v[0-9a-z-]*\.pinimg\.com(?:\\\/|\/)videos(?:\\\/|\/)[^\s"'<>\\)]+\.(?:mp4|m3u8)(?:\?[^\s"'<>\\)]*)?/gi;
     for (const match of html.matchAll(directRegex)) {
       const clean = unescapeMediaUrl(match[0]);
       if (isAllowedMediaUrl("pinterest", clean)) {
@@ -396,7 +441,35 @@ async function extractPinterestDirect(canonicalUrl: string): Promise<DirectSocia
       };
     }
 
-    const safeImage = isAllowedMediaUrl("pinterest", meta.originalImage) ? meta.originalImage : null;
+    // Upgrade 736x thumbnail URL to originals when Pinterest's hydration HTML only exposed og:image
+    const preferredImage = meta.originalImage ?? meta.thumbnail ?? null;
+    let safeImage = isAllowedMediaUrl("pinterest", preferredImage) ? preferredImage : null;
+    if (!safeImage || !meta.title || !meta.channelName) {
+      try {
+        const oembedRes = await fetch(
+          `https://www.pinterest.com/oembed.json?url=${encodeURIComponent(canonicalUrl)}`,
+          {
+            headers: { "User-Agent": DESKTOP_USER_AGENT, Accept: "application/json" },
+            signal: AbortSignal.timeout(6_000),
+          },
+        );
+        if (oembedRes.ok) {
+          const oembed = (await oembedRes.json()) as {
+            title?: string;
+            author_name?: string;
+            thumbnail_url?: string;
+          };
+          if (!meta.title && oembed.title?.trim()) meta.title = oembed.title.trim();
+          if (!meta.channelName && oembed.author_name?.trim()) meta.channelName = oembed.author_name.trim();
+          if (!safeImage && isAllowedMediaUrl("pinterest", oembed.thumbnail_url)) {
+            safeImage = oembed.thumbnail_url;
+          }
+        }
+      } catch {
+        // optional oEmbed enrichment
+      }
+    }
+
     if (safeImage) {
       return {
         info: {
@@ -662,33 +735,8 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
   return imageFallback;
 }
 
-function getYtDlpCommands(): Array<{ cmd: string; args: string[] }> {
-  const binaryName = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
-  const localPaths = [
-    resolve(process.cwd(), binaryName),
-    resolve(process.cwd(), "../../", binaryName),
-  ].filter((candidate) => existsSync(candidate));
-
-  const commands: Array<{ cmd: string; args: string[] }> = [
-    ...(preferredSocialYtDlpCommand ? [preferredSocialYtDlpCommand] : []),
-    ...(process.env.YT_DLP_PATH ? [{ cmd: process.env.YT_DLP_PATH, args: [] }] : []),
-    ...localPaths.map((cmd) => ({ cmd, args: [] })),
-    { cmd: "yt-dlp", args: [] },
-    { cmd: "python3", args: ["-m", "yt_dlp"] },
-    { cmd: "python", args: ["-m", "yt_dlp"] },
-  ];
-
-  return commands.filter(
-    (command, index) =>
-      commands.findIndex(
-        (candidate) =>
-          candidate.cmd === command.cmd &&
-          candidate.args.join("\0") === command.args.join("\0"),
-      ) === index,
-  );
-}
-
 async function fetchViaCobalt(url: string, platform: SocialVideoPlatform): Promise<SocialVideoInfo | null> {
+  if (!hasConfiguredCobaltApi()) return null;
   const result = await cobaltFetch(url, {
     downloadMode: "auto",
     videoQuality: "max",
@@ -718,57 +766,59 @@ async function fetchSocialVideoInfoUncached(
   if (!isSocialVideoUrl(url, platform)) return null;
   const providerName = platform === "instagram" ? "Instagram" : "Pinterest";
   const canonicalUrl = await resolveCanonicalUrl(platform, url);
+  const directCacheKey = `${platform}:${canonicalUrl}`;
 
   // Tier 1: Direct extraction (fast, avoids yt-dlp cold start)
   const direct = platform === "instagram"
     ? await extractInstagramDirect(canonicalUrl)
     : await extractPinterestDirect(canonicalUrl);
+  if (direct) {
+    setSocialDirectCache(directCacheKey, direct);
+  }
   if (direct && direct.info.mediaType === "video" && (direct.directUrl || direct.hlsUrl)) {
     return direct.info;
   }
 
+  // Confirmed Pinterest image pins don't need a slow yt-dlp probe
+  if (platform === "pinterest" && direct && direct.info.mediaType === "image" && !direct.isVideoPost) {
+    return direct.info;
+  }
+
   // Tier 2: yt-dlp extraction
-  for (const command of getYtDlpCommands()) {
-    const { cmd, args } = command;
-    try {
-      const { stdout } = await execFileAsync(
-        cmd,
-        [
-          ...args,
-          "--dump-single-json",
-          "--no-playlist",
-          "--playlist-items", "1",
-          "--no-warnings",
-          "--no-check-certificates",
-          "--socket-timeout", "12",
-          canonicalUrl,
-        ],
-        { timeout: 30_000, maxBuffer: 10 * 1024 * 1024 },
+  try {
+    const { stdout } = await execYtDlp(
+      [
+        "--dump-single-json",
+        "--no-playlist",
+        "--playlist-items", "1",
+        "--no-warnings",
+        "--no-check-certificates",
+        "--socket-timeout", "12",
+        ...(platform === "instagram" ? getInstagramCookieArgs() : []),
+        "--",
+        canonicalUrl,
+      ],
+      { timeout: 30_000, maxBuffer: 10 * 1024 * 1024 },
+    );
+    const data = JSON.parse(stdout) as YtDlpOutput;
+    const heights = (data.formats ?? [])
+      .filter((format) =>
+        format.vcodec !== "none" &&
+        (format.url || data.url) &&
+        Number.isFinite(format.height),
+      )
+      .map((format) => format.height!)
+      .filter((height) => height > 0);
+    if (typeof data.height === "number" && data.height > 0) {
+      heights.push(data.height);
+    }
+    const hasDirectVideo =
+      Boolean(data.url) ||
+      (data.formats ?? []).some((format) =>
+        Boolean(format.url) && format.vcodec !== "none",
       );
-      preferredSocialYtDlpCommand = command;
-      const data = JSON.parse(stdout) as YtDlpOutput;
-      const heights = (data.formats ?? [])
-        .filter((format) =>
-          format.vcodec !== "none" &&
-          (format.url || data.url) &&
-          Number.isFinite(format.height),
-        )
-        .map((format) => format.height!)
-        .filter((height) => height > 0);
-      if (typeof data.height === "number" && data.height > 0) {
-        heights.push(data.height);
-      }
-      const hasDirectVideo =
-        Boolean(data.url) ||
-        (data.formats ?? []).some((format) =>
-          Boolean(format.url) && format.vcodec !== "none",
-        );
 
-      if (!hasDirectVideo) {
-        logger.warn({ url: canonicalUrl, platform, cmd }, "social video: no downloadable video formats found");
-        continue;
-      }
-
+    if (hasDirectVideo) {
       return {
         id: data.id ?? "",
         title: data.title ?? `${providerName} Video`,
@@ -778,9 +828,10 @@ async function fetchSocialVideoInfoUncached(
         height: heights.length > 0 ? Math.max(...heights) : null,
         mediaType: "video",
       };
-    } catch (err) {
-      logger.debug({ err, url: canonicalUrl, platform, cmd }, "social video: yt-dlp info attempt failed");
     }
+    logger.warn({ url: canonicalUrl, platform }, "social video: no downloadable video formats found");
+  } catch (err) {
+    logger.debug({ err, url: canonicalUrl, platform }, "social video: yt-dlp info attempt failed");
   }
 
   // Tier 3: Verified image fallback if not a video post
@@ -788,9 +839,12 @@ async function fetchSocialVideoInfoUncached(
     return direct.info;
   }
 
-  // Tier 4: Self-hosted Cobalt fallback
-  logger.warn({ url: canonicalUrl, platform }, "social video: direct and yt-dlp failed, trying Cobalt fallback");
-  return fetchViaCobalt(canonicalUrl, platform);
+  // Tier 4: Self-hosted Cobalt fallback (only when COBALT_API_URL is configured)
+  if (hasConfiguredCobaltApi()) {
+    logger.warn({ url: canonicalUrl, platform }, "social video: direct and yt-dlp failed, trying Cobalt fallback");
+    return fetchViaCobalt(canonicalUrl, platform);
+  }
+  return null;
 }
 
 async function fetchSocialVideoInfo(
@@ -897,11 +951,19 @@ async function downloadSocialVideo(url: string, platform: SocialVideoPlatform): 
   }
 
   const canonicalUrl = await resolveCanonicalUrl(platform, url);
+  const directCacheKey = `${platform}:${canonicalUrl}`;
+  const cachedDirect = socialDirectCache.get(directCacheKey);
+  const direct =
+    cachedDirect && cachedDirect.expiresAt > Date.now()
+      ? cachedDirect.direct
+      : platform === "instagram"
+        ? await extractInstagramDirect(canonicalUrl)
+        : await extractPinterestDirect(canonicalUrl);
+  if (direct && (!cachedDirect || cachedDirect.expiresAt <= Date.now())) {
+    setSocialDirectCache(directCacheKey, direct);
+  }
 
   // Tier 1: Direct MP4 (fast, requires no ffmpeg)
-  const direct = platform === "instagram"
-    ? await extractInstagramDirect(canonicalUrl)
-    : await extractPinterestDirect(canonicalUrl);
   if (direct?.directUrl && direct.info.mediaType === "video") {
     try {
       return await downloadDirectMediaToTemp(platform, direct.directUrl, false);
@@ -910,96 +972,107 @@ async function downloadSocialVideo(url: string, platform: SocialVideoPlatform): 
     }
   }
 
+  // Tier 1b: Confirmed Pinterest/Instagram image post (skip slow yt-dlp probe)
+  if (direct?.directUrl && direct.info.mediaType === "image" && !direct.isVideoPost) {
+    return downloadDirectMediaToTemp(platform, direct.directUrl, true);
+  }
+
   // Tier 2: yt-dlp download (supports HLS/DASH + progressive fallback if ffmpeg unavailable)
   const tmpPath = join(
     tmpdir(),
     `${platform}_${Date.now()}_${Math.random().toString(36).slice(2)}.mp4`,
   );
+  const ffmpegPath = await resolveFfmpegPath();
+  const formatAttempts = ffmpegPath
+    ? [
+        [
+          "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
+          ...getYtDlpFfmpegArgs(ffmpegPath),
+          "--merge-output-format", "mp4",
+          "--remux-video", "mp4",
+        ],
+        ["-f", "best[ext=mp4]/best"],
+      ]
+    : [["-f", "best[ext=mp4]/best"]];
 
-  for (const { cmd, args } of getYtDlpCommands()) {
-    const formatAttempts = [
-      [
-        "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
-        "--merge-output-format", "mp4",
-        "--remux-video", "mp4",
-      ],
-      ["-f", "best[ext=mp4]/best"],
-    ];
-    for (const fmtArgs of formatAttempts) {
-      try {
-        await execFileAsync(
-          cmd,
-          [
-            ...args,
-            ...fmtArgs,
-            "--no-playlist",
-            "--playlist-items", "1",
-            "--no-warnings",
-            "--no-check-certificates",
-            "--socket-timeout", "30",
-            "-o", tmpPath,
-            canonicalUrl,
-          ],
-          { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 },
-        );
-        return { tmpPath, contentType: "video/mp4", extension: "mp4" };
-      } catch (err) {
-        await unlinkAsync(tmpPath).catch(() => {});
-        logger.debug({ err, url: canonicalUrl, platform, cmd }, "social video: yt-dlp download attempt failed");
-      }
-    }
-  }
-
-  // Tier 3: Direct verified image fallback (e.g., Pinterest image pin)
-  if (direct?.directUrl && direct.info.mediaType === "image" && !direct.isVideoPost) {
-    return downloadDirectMediaToTemp(platform, direct.directUrl, true);
-  }
-
-  // Tier 4: Self-hosted Cobalt fallback
-  logger.warn({ url: canonicalUrl, platform }, "social video: yt-dlp download failed, trying Cobalt fallback");
-  try {
-    const result = await cobaltFetch(canonicalUrl, {
-      downloadMode: "auto",
-      videoQuality: "max",
-      timeoutMs: 30_000,
-      apiUrl: process.env.COBALT_API_URL,
-      apiKey: process.env.COBALT_API_KEY,
-    });
-    if (!result?.url) throw new Error("Cobalt did not return a downloadable media URL.");
-
-    const upstream = await fetch(result.url, {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; HutaoTik/1.0)" },
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!upstream.ok || !upstream.body) {
-      throw new Error(`Cobalt media download failed (HTTP ${upstream.status}).`);
-    }
-
-    const { contentType, extension } = inferMimeAndExt(
-      upstream.headers.get("content-type"),
-      result.filename ?? result.url,
-      false,
-    );
-    const cobaltTmpPath = join(
-      tmpdir(),
-      `${platform}_${Date.now()}_${Math.random().toString(36).slice(2)}.${extension}`,
-    );
-
+  for (const fmtArgs of formatAttempts) {
     try {
-      await pipeline(
-        Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]),
-        createWriteStream(cobaltTmpPath),
+      await execYtDlp(
+        [
+          ...fmtArgs,
+          "--no-playlist",
+          "--playlist-items", "1",
+          "--no-warnings",
+          "--no-check-certificates",
+          "--socket-timeout", "30",
+          ...(platform === "instagram" ? getInstagramCookieArgs() : []),
+          "-o", tmpPath,
+          "--",
+          canonicalUrl,
+        ],
+        { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 },
       );
-      return { tmpPath: cobaltTmpPath, contentType, extension };
+      return { tmpPath, contentType: "video/mp4", extension: "mp4" };
     } catch (err) {
-      await unlinkAsync(cobaltTmpPath).catch(() => {});
+      await unlinkAsync(tmpPath).catch(() => {});
+      logger.debug({ err, url: canonicalUrl, platform }, "social video: yt-dlp download attempt failed");
+    }
+  }
+
+  // Tier 3: Self-hosted Cobalt fallback (only when configured)
+  if (hasConfiguredCobaltApi()) {
+    logger.warn({ url: canonicalUrl, platform }, "social video: yt-dlp download failed, trying Cobalt fallback");
+    try {
+      const result = await cobaltFetch(canonicalUrl, {
+        downloadMode: "auto",
+        videoQuality: "max",
+        timeoutMs: 30_000,
+        apiUrl: process.env.COBALT_API_URL,
+        apiKey: process.env.COBALT_API_KEY,
+      });
+      if (!result?.url) throw new Error("Cobalt did not return a downloadable media URL.");
+
+      const upstream = await fetch(result.url, {
+        headers: { "User-Agent": DESKTOP_USER_AGENT },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!upstream.ok || !upstream.body) {
+        throw new Error(`Cobalt media download failed (HTTP ${upstream.status}).`);
+      }
+
+      const { contentType, extension } = inferMimeAndExt(
+        upstream.headers.get("content-type"),
+        result.filename ?? result.url,
+        false,
+      );
+      const cobaltTmpPath = join(
+        tmpdir(),
+        `${platform}_${Date.now()}_${Math.random().toString(36).slice(2)}.${extension}`,
+      );
+
+      try {
+        await pipeline(
+          Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]),
+          createWriteStream(cobaltTmpPath),
+        );
+        return { tmpPath: cobaltTmpPath, contentType, extension };
+      } catch (err) {
+        await unlinkAsync(cobaltTmpPath).catch(() => {});
+        throw err;
+      }
+    } catch (err) {
+      await unlinkAsync(tmpPath).catch(() => {});
+      logger.error({ err, url: canonicalUrl, platform }, "social video: download error");
       throw err;
     }
-  } catch (err) {
-    await unlinkAsync(tmpPath).catch(() => {});
-    logger.error({ err, url: canonicalUrl, platform }, "social video: download error");
-    throw err;
   }
+
+  if (platform === "instagram") {
+    throw new Error(
+      "Instagram currently requires a logged-in session for this server IP. Configure INSTAGRAM_COOKIES on the server or try again later.",
+    );
+  }
+  throw new Error("Could not download media from this Pinterest pin.");
 }
 
 export function downloadPinterestVideo(url: string): Promise<SocialDownloadFile> {

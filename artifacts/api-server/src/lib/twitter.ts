@@ -2,15 +2,14 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { createWriteStream, unlink } from "fs";
 import { tmpdir } from "os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 
 const execFileAsync = promisify(execFile);
 const unlinkAsync = promisify(unlink);
-const YT_DLP = process.env.YT_DLP_PATH ?? resolve(process.cwd(), "yt-dlp");
-const FFMPEG = process.env.FFMPEG_PATH ?? "ffmpeg";
 
 const TWITTER_HOSTS = new Set([
   "x.com",
@@ -260,14 +259,14 @@ export async function fetchTwitterInfo(url: string): Promise<TwitterInfo | null>
   if (fxTwitterResult) return fxTwitterResult.info;
 
   try {
-    const { stdout } = await execFileAsync(
-      YT_DLP,
+    const { stdout } = await execYtDlp(
       [
         "--dump-single-json",
         "--no-playlist",
         "--no-warnings",
         "--no-check-certificates",
         "--socket-timeout", "12",
+        "--",
         url,
       ],
       { timeout: 30_000, maxBuffer: 5 * 1024 * 1024 }
@@ -365,15 +364,15 @@ export async function downloadTwitterVideo(url: string, height: number | null): 
   );
 
   try {
-    await execFileAsync(
-      YT_DLP,
+    const ffmpegPath = await resolveFfmpegPath();
+    await execYtDlp(
       [
         "-f", formatSelector,
-        "--merge-output-format", "mp4",
+        ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4", "--remux-video", "mp4"] : []),
         "--no-playlist",
         "--no-warnings",
         "-o", tmpPath,
-        "--remux-video", "mp4",
+        "--",
         url,
       ],
       { timeout: 600_000 }
@@ -399,8 +398,12 @@ export async function downloadTwitterGif(
   const clampedSeconds = Math.max(1, Math.min(30, Math.round(maxSeconds)));
 
   try {
+    const ffmpegPath = await resolveFfmpegPath();
+    if (!ffmpegPath) {
+      throw new Error("GIF conversion is unavailable because FFmpeg is not installed on the server.");
+    }
     await execFileAsync(
-      FFMPEG,
+      ffmpegPath,
       [
         "-y",
         "-i", mp4Path,

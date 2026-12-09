@@ -110,6 +110,9 @@
         <activity-alias android:name=".Launcher_hiyuki" android:targetActivity=".MainActivity" android:label="Hiyuki" android:icon="@mipmap/ic_launcher_char_hiyuki" android:roundIcon="@mipmap/ic_launcher_char_hiyuki" android:enabled="false" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
+        <activity-alias android:name=".Launcher_iroha" android:targetActivity=".MainActivity" android:label="Iroha" android:icon="@mipmap/ic_launcher_char_iroha" android:roundIcon="@mipmap/ic_launcher_char_iroha" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
 
         <service
             android:name=".DownloadForegroundService"

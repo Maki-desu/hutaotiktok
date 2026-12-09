@@ -97,23 +97,41 @@ export interface NativeInstalledAppInfo {
   apkSha256: string;
 }
 
+const NATIVE_INFO_CACHE_TTL_MS = 2_000;
 let cachedNativeInfo: NativeInstalledAppInfo | null | undefined;
+let cachedNativeInfoAt = 0;
 
 export function resetNativeInstalledAppInfoCache(): void {
   cachedNativeInfo = undefined;
+  cachedNativeInfoAt = 0;
 }
 
 /** Real installed APK identity from Android PackageManager (null on web / older builds). */
-export function getNativeInstalledAppInfo(): NativeInstalledAppInfo | null {
+export function getNativeInstalledAppInfo(options?: { refresh?: boolean }): NativeInstalledAppInfo | null {
   if (typeof window === "undefined") return null;
-  if (cachedNativeInfo !== undefined) return cachedNativeInfo;
-  cachedNativeInfo = null;
+  const now = Date.now();
+  if (
+    !options?.refresh &&
+    cachedNativeInfo !== undefined &&
+    cachedNativeInfo !== null &&
+    now - cachedNativeInfoAt < NATIVE_INFO_CACHE_TTL_MS
+  ) {
+    return cachedNativeInfo;
+  }
   try {
     const bridge = getNativeUpdateBridge();
-    if (typeof bridge?.getInstalledAppInfo !== "function") return null;
+    if (typeof bridge?.getInstalledAppInfo !== "function") {
+      cachedNativeInfo = undefined;
+      cachedNativeInfoAt = 0;
+      return null;
+    }
     const parsed = JSON.parse(bridge.getInstalledAppInfo()) as Partial<NativeInstalledAppInfo>;
     const versionCode = Number(parsed.versionCode);
-    if (!Number.isSafeInteger(versionCode) || versionCode < 1) return null;
+    if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
+      cachedNativeInfo = undefined;
+      cachedNativeInfoAt = 0;
+      return null;
+    }
     cachedNativeInfo = {
       versionCode,
       versionName: typeof parsed.versionName === "string" ? parsed.versionName.trim() : "",
@@ -123,10 +141,13 @@ export function getNativeInstalledAppInfo(): NativeInstalledAppInfo | null {
           ? parsed.apkSha256.toLowerCase()
           : "",
     };
+    cachedNativeInfoAt = now;
+    return cachedNativeInfo;
   } catch {
-    cachedNativeInfo = null;
+    cachedNativeInfo = undefined;
+    cachedNativeInfoAt = 0;
+    return null;
   }
-  return cachedNativeInfo;
 }
 
 function readJson<T>(key: string): T | null {
@@ -190,25 +211,56 @@ export function getInstalledAppVersion(): { versionCode: number; versionName: st
 }
 
 /**
+ * Compares two numeric dotted version names (e.g. "1.3.2" vs "1.3.3", optional leading "v").
+ * Returns -1 if a < b, 0 if a === b, 1 if a > b, or null if either string is not a numeric version.
+ */
+export function compareVersionNames(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): -1 | 0 | 1 | null {
+  if (typeof a !== "string" || typeof b !== "string") return null;
+  const cleanA = a.trim().replace(/^v/i, "");
+  const cleanB = b.trim().replace(/^v/i, "");
+  if (!/^\d+(?:\.\d+)*$/.test(cleanA) || !/^\d+(?:\.\d+)*$/.test(cleanB)) {
+    return null;
+  }
+  const partsA = cleanA.split(".").map((segment) => Number.parseInt(segment, 10));
+  const partsB = cleanB.split(".").map((segment) => Number.parseInt(segment, 10));
+  const maxLen = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    const segA = partsA[i] ?? 0;
+    const segB = partsB[i] ?? 0;
+    if (segA < segB) return -1;
+    if (segA > segB) return 1;
+  }
+  return 0;
+}
+
+/**
  * True when the given release is already installed: either its Build number is not newer,
- * or the installed APK is byte-for-byte the same file (SHA-256 match).
+ * the installed APK is byte-for-byte the same file (SHA-256 match), or the installed
+ * semantic versionName is already equal to or newer than the release versionName.
  */
 export function isReleaseAlreadyInstalled(
-  release: Pick<AvailableRelease, "versionCode" | "sha256">,
-  installed: { versionCode: number; apkSha256?: string | null },
+  release: Pick<AvailableRelease, "versionCode" | "sha256"> & { versionName?: string | null },
+  installed: { versionCode: number; versionName?: string | null; apkSha256?: string | null },
 ): boolean {
   if (!isUpdateNewer(release.versionCode, installed.versionCode)) return true;
   const releaseSha = release.sha256?.trim().toLowerCase() ?? "";
   const installedSha = installed.apkSha256?.trim().toLowerCase() ?? "";
-  return releaseSha.length === 64 && releaseSha === installedSha;
+  if (releaseSha.length === 64 && releaseSha === installedSha) return true;
+  const versionCmp = compareVersionNames(installed.versionName, release.versionName);
+  if (versionCmp !== null && versionCmp >= 0) return true;
+  return false;
 }
 
-/** Checks a release against this device and remembers SHA matches so future checks stay quiet. */
+/** Checks a release against this device and remembers matches so future checks stay quiet. */
 export function isReleaseInstalledOnDevice(release: AvailableRelease): boolean {
   const native = getNativeInstalledAppInfo();
   const installed = getInstalledAppVersion();
   const result = isReleaseAlreadyInstalled(release, {
     versionCode: installed.versionCode,
+    versionName: installed.versionName,
     apkSha256: native?.apkSha256,
   });
   if (result && isUpdateNewer(release.versionCode, installed.versionCode)) {
@@ -433,7 +485,7 @@ export async function sendDeviceCheckIn(options?: { force?: boolean }): Promise<
   const platform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
   if (import.meta.env.VITE_APP_MODE === "admin" || platform === "web") return;
 
-  const native = getNativeInstalledAppInfo();
+  const native = getNativeInstalledAppInfo({ refresh: true });
   const { versionCode, versionName } = getInstalledAppVersion();
   const apkSha256 = native?.apkSha256 ? native.apkSha256 : null;
   const recognizedCode = getRecognizedReleaseCode(native);
@@ -580,9 +632,17 @@ export async function requestNewUpdate(payload: {
 }
 
 export async function fetchLatestRelease(): Promise<AvailableRelease | null> {
-  const { versionCode } = getInstalledAppVersion();
+  const native = getNativeInstalledAppInfo({ refresh: true });
+  const { versionCode, versionName } = getInstalledAppVersion();
+  const query = new URLSearchParams({
+    currentVersionCode: String(versionCode),
+    currentVersionName: versionName,
+  });
+  if (native?.apkSha256) {
+    query.set("apkSha256", native.apkSha256);
+  }
   const response = await fetch(
-    apiUrl(`/api/app-updates/latest?currentVersionCode=${encodeURIComponent(String(versionCode))}`),
+    apiUrl(`/api/app-updates/latest?${query.toString()}`),
     { cache: "no-store" },
   );
   if (response.status === 404) return null;
@@ -717,6 +777,18 @@ export function openReleaseDownloadInBrowser(
   }
 }
 
+export function recordPendingUpdateInstall(
+  release: Pick<AvailableRelease, "versionCode">,
+): void {
+  const nativeInfo = getNativeInstalledAppInfo({ refresh: true });
+  if (nativeInfo && nativeInfo.lastUpdateTime > 0) {
+    writeJson(PENDING_INSTALL_KEY, {
+      code: release.versionCode,
+      lastUpdateTime: nativeInfo.lastUpdateTime,
+    });
+  }
+}
+
 export function startAppUpdateInstall(
   release: AvailableRelease,
 ): "started" | "opened_browser" | "permission_required" | "failed" {
@@ -725,14 +797,7 @@ export function startAppUpdateInstall(
   }
   const downloadUrl = resolveReleaseDownloadUrl(release.downloadUrl).toString();
   trackReleaseDownload(release.id);
-
-  const nativeInfo = getNativeInstalledAppInfo();
-  if (nativeInfo && nativeInfo.lastUpdateTime > 0) {
-    writeJson(PENDING_INSTALL_KEY, {
-      code: release.versionCode,
-      lastUpdateTime: nativeInfo.lastUpdateTime,
-    });
-  }
+  recordPendingUpdateInstall(release);
 
   const bridge = getNativeUpdateBridge();
   if (

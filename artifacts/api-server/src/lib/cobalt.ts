@@ -9,7 +9,7 @@ export interface CobaltResult {
 }
 
 export function hasConfiguredCobaltApi(): boolean {
-  return Boolean(process.env.COBALT_API_URL?.trim() && process.env.COBALT_API_KEY?.trim());
+  return Boolean(process.env.COBALT_API_URL?.trim());
 }
 
 interface CobaltResponse {

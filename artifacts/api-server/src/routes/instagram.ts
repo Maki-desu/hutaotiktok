@@ -39,6 +39,7 @@ router.get("/instagram/download", async (req, res): Promise<void> => {
   try {
     const file = await downloadInstagramVideo(url);
     res.setHeader("Content-Type", file.contentType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${file.extension}`)}`,
@@ -47,7 +48,13 @@ router.get("/instagram/download", async (req, res): Promise<void> => {
   } catch (err) {
     logger.error({ err, url }, "instagram: download route error");
     if (!res.headersSent) {
-      res.status(500).json({ error: "The Instagram download failed. Please try again later." });
+      const msg = err instanceof Error ? err.message : "";
+      const isLoginWall = /logged-in session|INSTAGRAM_COOKIES/i.test(msg);
+      res.status(isLoginWall ? 503 : 500).json({
+        error: isLoginWall
+          ? "Instagram requires a logged-in session for this server IP right now. Please try again later."
+          : "The Instagram download failed. Please try again later.",
+      });
     } else {
       res.destroy(err instanceof Error ? err : undefined);
     }

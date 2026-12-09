@@ -17,15 +17,32 @@ public final class ApkManifestParser {
     private static final int RES_XML_RESOURCE_MAP_TYPE = 0x0180;
     private static final int RES_XML_START_ELEMENT_TYPE = 0x0102;
     private static final int UTF8_FLAG = 1 << 8;
+    private static final int ATTR_VERSION_CODE_RES_ID = 0x0101021b;
     private static final int ATTR_VERSION_NAME_RES_ID = 0x0101021c;
     private static final int TYPE_STRING = 0x03;
+    private static final int TYPE_INT_DEC = 0x10;
+    private static final int TYPE_INT_HEX = 0x11;
+
+    public static final class ManifestInfo {
+        public final String versionName;
+        public final int versionCode;
+
+        public ManifestInfo(String versionName, int versionCode) {
+            this.versionName = versionName != null ? versionName : "";
+            this.versionCode = versionCode;
+        }
+    }
 
     private ApkManifestParser() {}
 
     public static String extractVersionName(Context context, Uri apkUri) {
-        if (context == null || apkUri == null) return "";
+        return extractManifestInfo(context, apkUri).versionName;
+    }
+
+    public static ManifestInfo extractManifestInfo(Context context, Uri apkUri) {
+        if (context == null || apkUri == null) return new ManifestInfo("", 0);
         try (InputStream rawIn = context.getContentResolver().openInputStream(apkUri)) {
-            if (rawIn == null) return "";
+            if (rawIn == null) return new ManifestInfo("", 0);
             try (ZipInputStream zis = new ZipInputStream(rawIn)) {
                 int scanned = 0;
                 ZipEntry entry;
@@ -38,25 +55,29 @@ public final class ApkManifestParser {
                         int total = 0;
                         while ((read = zis.read(buf)) != -1) {
                             total += read;
-                            if (total > 2 * 1024 * 1024) return "";
+                            if (total > 2 * 1024 * 1024) return new ManifestInfo("", 0);
                             baos.write(buf, 0, read);
                         }
-                        return parseVersionNameFromAxml(baos.toByteArray());
+                        return parseManifestFromAxml(baos.toByteArray());
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        return "";
+        return new ManifestInfo("", 0);
     }
 
     public static String parseVersionNameFromAxml(byte[] data) {
-        if (data == null || data.length < 8) return "";
+        return parseManifestFromAxml(data).versionName;
+    }
+
+    public static ManifestInfo parseManifestFromAxml(byte[] data) {
+        if (data == null || data.length < 8) return new ManifestInfo("", 0);
         ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int fileType = buf.getShort(0) & 0xffff;
         int fileHeaderSize = buf.getShort(2) & 0xffff;
         if (fileType != RES_XML_TYPE || fileHeaderSize < 8 || fileHeaderSize > data.length) {
-            return "";
+            return new ManifestInfo("", 0);
         }
 
         String[] strings = new String[0];
@@ -84,6 +105,8 @@ public final class ApkManifestParser {
                 int elemNameIdx = buf.getInt(body + 4);
                 String elemName = (elemNameIdx >= 0 && elemNameIdx < strings.length) ? strings[elemNameIdx] : "";
                 if ("manifest".equals(elemName)) {
+                    String foundVersionName = "";
+                    int foundVersionCode = 0;
                     int attrStart = buf.getShort(body + 8) & 0xffff;
                     int attrSize = buf.getShort(body + 10) & 0xffff;
                     int attrCount = buf.getShort(body + 12) & 0xffff;
@@ -111,17 +134,21 @@ public final class ApkManifestParser {
                                     resolved = strings[rawValIdx].trim();
                                 }
                                 if (resolved.matches("^[0-9A-Za-z._-]{1,32}$")) {
-                                    return resolved;
+                                    foundVersionName = resolved;
+                                }
+                            } else if (resId == ATTR_VERSION_CODE_RES_ID || "versionCode".equals(attrName)) {
+                                if ((dataType == TYPE_INT_DEC || dataType == TYPE_INT_HEX) && valData > 0) {
+                                    foundVersionCode = valData;
                                 }
                             }
                         }
                     }
-                    return "";
+                    return new ManifestInfo(foundVersionName, foundVersionCode);
                 }
             }
             pos += chunkSize;
         }
-        return "";
+        return new ManifestInfo("", 0);
     }
 
     private static String[] decodeStringPool(ByteBuffer buf, byte[] raw, int chunkOffset, int headerSize, int chunkSize) {

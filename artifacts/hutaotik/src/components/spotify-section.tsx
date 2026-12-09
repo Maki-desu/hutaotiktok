@@ -156,6 +156,9 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
       artist: track.artist,
       url: track.url,
     });
+    if (track.duration > 0) {
+      params.set("duration", String(Math.round(track.duration)));
+    }
     const res = await fetch(apiUrl(`/api/spotify/download?${params.toString()}`), {
       signal,
       referrerPolicy: "no-referrer",
@@ -167,7 +170,7 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     const blob = await fetchBlobWithProgress(res, onProgress, {
       startPercent: 5,
       endPercent: 95,
-      status: `Converting MP3: ${track.title}…`,
+      status: `Downloading audio: ${track.title}…`,
     });
     if (
       blob.size === 0 ||
@@ -194,7 +197,6 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     const baseName = track.artist
       ? `${sanitizeTrackFileStem(track.artist, "Spotify")} - ${sanitizeTrackFileStem(track.title, "Track")}`
       : sanitizeTrackFileStem(track.title, "Spotify Track");
-    const filename = `${baseName.slice(0, 88)}.mp3`;
 
     try {
       const controller = new AbortController();
@@ -213,18 +215,23 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
         setSingleProgress,
       );
 
+      const ext = blob.type.includes("audio/mp4") ? "m4a" : "mp3";
+      const filename = `${baseName.slice(0, 88)}.${ext}`;
+
       await saveBlobToDevice(blob, filename, folderName, setSingleProgress, {
         startPercent: 92,
         endPercent: 100,
       });
 
-      const downloadUrl = apiUrl(
-        `/api/spotify/download?${new URLSearchParams({
-          title: track.title,
-          artist: track.artist,
-          url: track.spotifyUrl,
-        }).toString()}`,
-      );
+      const dlParams = new URLSearchParams({
+        title: track.title,
+        artist: track.artist,
+        url: track.spotifyUrl,
+      });
+      if (track.duration > 0) {
+        dlParams.set("duration", String(Math.round(track.duration)));
+      }
+      const downloadUrl = apiUrl(`/api/spotify/download?${dlParams.toString()}`);
 
       saveLocalHistoryRecord({
         title: track.title,
