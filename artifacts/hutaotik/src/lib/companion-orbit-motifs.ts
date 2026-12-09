@@ -671,6 +671,33 @@ const IROHA_FOX_DIAMOND = svgDataUri(
     `</g>`,
 );
 
+// ── Aemeath (WuWa): Hologram paper plane & Cyber wing halo ──────────────────
+const AEMEATH_PAPER_PLANE = svgDataUri(
+  `<g transform="translate(12 12) rotate(-14)">` +
+    // Crisp sakura-white & cyan-edged folded paper airplane
+    `<polygon points="10,-2.6 -9.6,-5.8 -3.2,0.8" fill="#fdf2f8" stroke="#f472b6" stroke-width="0.7" stroke-linejoin="round"/>` +
+    `<polygon points="10,-2.6 -3.2,0.8 -1.2,7.4" fill="#fbcfe8" stroke="#ec4899" stroke-width="0.65" stroke-linejoin="round"/>` +
+    `<polygon points="10,-2.6 -1.2,7.4 2.4,2.8" fill="#67e8f9" stroke="#22d3ee" stroke-width="0.6" stroke-linejoin="round"/>` +
+    // Digital hologram glitch pixel & starlight trail
+    `<rect x="-9.4" y="3.2" width="3.2" height="1.4" rx="0.4" fill="#38bdf8" opacity="0.9"/>` +
+    `<circle cx="-6.8" cy="6.6" r="1" fill="#fde047"/>` +
+    `</g>`,
+);
+
+const AEMEATH_CYBER_HALO = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Luminous cyan cybernetic ring halo
+    `<circle r="7.4" fill="none" stroke="#67e8f9" stroke-width="1.2"/>` +
+    `<circle r="5.6" fill="none" stroke="#f9a8d4" stroke-width="0.65" stroke-dasharray="2.5 1.8"/>` +
+    // Swept crystalline wing fins flanking the halo
+    `<path d="M5.2 -5.2 C8.4 -7.8 10.6 -5.2 9.4 -1.6 C8.4 0.8 6.8 2 5.6 2.8 C7 0.2 6.8 -2.6 5.2 -5.2 Z" fill="#cffafe" stroke="#22d3ee" stroke-width="0.65" stroke-linejoin="round"/>` +
+    `<path d="M-5.2 -5.2 C-8.4 -7.8 -10.6 -5.2 -9.4 -1.6 C-8.4 0.8 -6.8 2 -5.6 2.8 C-7 0.2 -6.8 -2.6 -5.2 -5.2 Z" fill="#cffafe" stroke="#22d3ee" stroke-width="0.65" stroke-linejoin="round"/>` +
+    // Crown sakura 4-point star & golden idol sparkle center
+    `<path d="M0 -10.4 L1.4 -7.8 L4 -6.4 L1.4 -5 L0 -2.4 L-1.4 -5 L-4 -6.4 L-1.4 -7.8 Z" fill="#f472b6" stroke="#fdf2f8" stroke-width="0.5"/>` +
+    `<path d="M0 -2.2 L0.9 0 L3.1 0.9 L0.9 1.8 L0 4 L-0.9 1.8 L-3.1 0.9 L-0.9 0 Z" fill="#fde047"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -1034,6 +1061,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: IROHA_FOX_DIAMOND,
       sizeBoost: 4,
       glowColor: "rgba(244, 63, 94, 0.82)",
+    },
+  ),
+  aemeath: makePairSpec(
+    "aemeath",
+    {
+      label: "Hologram paper plane",
+      src: AEMEATH_PAPER_PLANE,
+      sizeBoost: 4,
+      glowColor: "rgba(236, 72, 153, 0.86)",
+    },
+    {
+      label: "Cyber wing halo",
+      src: AEMEATH_CYBER_HALO,
+      sizeBoost: 4,
+      glowColor: "rgba(103, 232, 249, 0.88)",
     },
   ),
 };

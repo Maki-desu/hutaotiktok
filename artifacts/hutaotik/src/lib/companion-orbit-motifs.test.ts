@@ -42,6 +42,7 @@ describe("companion-orbit-motifs", () => {
       "sigrika",
       "hiyuki",
       "iroha",
+      "aemeath",
     ];
 
     for (const id of customIds) {
@@ -86,5 +87,7 @@ describe("companion-orbit-motifs", () => {
     expect(getCompanionOrbitSpec("hiyuki").motifs[1].label).toMatch(/glacio/i);
     expect(getCompanionOrbitSpec("iroha").motifs[0].label).toMatch(/tsukuyomi/i);
     expect(getCompanionOrbitSpec("iroha").motifs[1].label).toMatch(/fox diamond/i);
+    expect(getCompanionOrbitSpec("aemeath").motifs[0].label).toMatch(/paper plane/i);
+    expect(getCompanionOrbitSpec("aemeath").motifs[1].label).toMatch(/wing halo/i);
   });
 });

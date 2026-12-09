@@ -97,7 +97,7 @@ public class MainActivity extends BridgeActivity {
         "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
         "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
         "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika",
-        "hiyuki", "iroha"
+        "hiyuki", "iroha", "aemeath"
     };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();

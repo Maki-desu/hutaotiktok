@@ -113,6 +113,9 @@
         <activity-alias android:name=".Launcher_iroha" android:targetActivity=".MainActivity" android:label="Iroha" android:icon="@mipmap/ic_launcher_char_iroha" android:roundIcon="@mipmap/ic_launcher_char_iroha" android:enabled="false" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
+        <activity-alias android:name=".Launcher_aemeath" android:targetActivity=".MainActivity" android:label="Aemeath" android:icon="@mipmap/ic_launcher_char_aemeath" android:roundIcon="@mipmap/ic_launcher_char_aemeath" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
 
         <service
             android:name=".DownloadForegroundService"
