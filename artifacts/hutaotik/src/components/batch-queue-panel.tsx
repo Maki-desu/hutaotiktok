@@ -34,6 +34,7 @@ import {
 } from "@/lib/batch-queue";
 import { apiUrl } from "@/lib/api-url";
 import { saveBlobToDevice } from "@/lib/download-folder";
+import { isWebEdition } from "@/lib/web-edition";
 import { fetchBlobWithProgress } from "@/lib/download-progress";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { fetchTikTokFromTikwm } from "@/lib/tikwm";
@@ -309,29 +310,36 @@ export function BatchQueuePanel({
     // 3. YouTube
     if (item.platform === "youtube") {
       if (isNativeYouTubeAvailable()) {
-        const nativeInfo = await fetchYouTubeInfoOnDevice(item.url);
-        const best = nativeInfo.formats[0];
-        if (!best) throw new Error("No playable YouTube format found.");
-        const safeTitle = sanitizePart(nativeInfo.title || "youtube_video", "youtube_video");
-        const filename = `${safeTitle}.mp4`;
-        updateItem(item.id, { title: nativeInfo.title || safeTitle });
-        await downloadYouTubeOnDevice(
-          item.url,
-          best.formatStr,
-          filename,
-          targetFolder,
-          (state) => setProgress(state.percent, state.status),
-        );
-        saveLocalHistoryRecord({
-          title: nativeInfo.title || safeTitle,
-          author: nativeInfo.channelName || "YouTube",
-          authorUsername: nativeInfo.channelName || "youtube",
-          thumbnail: nativeInfo.thumbnail || null,
-          quality: best.qualityLabel || "HD",
-          sourceUrl: item.url,
-          platform: "youtube",
-        });
-        return { filename, title: nativeInfo.title || safeTitle };
+        try {
+          const nativeInfo = await fetchYouTubeInfoOnDevice(item.url);
+          const best = nativeInfo.formats[0];
+          if (!best) throw new Error("No playable YouTube format found.");
+          const safeTitle = sanitizePart(nativeInfo.title || "youtube_video", "youtube_video");
+          const filename = `${safeTitle}.mp4`;
+          updateItem(item.id, { title: nativeInfo.title || safeTitle });
+          await downloadYouTubeOnDevice(
+            item.url,
+            best.formatStr,
+            filename,
+            targetFolder,
+            (state) => setProgress(state.percent, state.status),
+          );
+          saveLocalHistoryRecord({
+            title: nativeInfo.title || safeTitle,
+            author: nativeInfo.channelName || "YouTube",
+            authorUsername: nativeInfo.channelName || "youtube",
+            thumbnail: nativeInfo.thumbnail || null,
+            quality: best.qualityLabel || "HD",
+            sourceUrl: item.url,
+            platform: "youtube",
+          });
+          return { filename, title: nativeInfo.title || safeTitle };
+        } catch (nativeErr) {
+          if (nativeErr instanceof Error && /cancel/i.test(nativeErr.message)) {
+            throw nativeErr;
+          }
+          setProgress(10, "On-device stream blocked — trying server fallback…");
+        }
       }
 
       const infoResp = await fetch(
@@ -356,7 +364,7 @@ export function BatchQueuePanel({
         apiUrl(
           `/api/youtube/download?${new URLSearchParams({
             url: item.url,
-            format: picked.formatStr,
+            formatStr: picked.formatStr,
             title: safeTitle,
           }).toString()}`,
         ),
@@ -934,11 +942,13 @@ export function BatchQueuePanel({
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>
-                  {!folderName
+                  {!isWebEdition() && !folderName
                     ? "Select download folder to run queue"
                     : pendingCount === 0
                       ? "All queued items saved"
-                      : `Download All (${pendingCount}) to ${folderName}`}
+                      : isWebEdition()
+                        ? `Download All (${pendingCount})`
+                        : `Download All (${pendingCount}) to ${folderName}`}
                 </span>
               </Button>
             )}

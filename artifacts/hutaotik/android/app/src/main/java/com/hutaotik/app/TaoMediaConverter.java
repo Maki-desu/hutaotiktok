@@ -385,6 +385,172 @@ public final class TaoMediaConverter {
         return args;
     }
 
+    public static ConvertedResult reverseVideo(
+        File inputFile,
+        File outputDir,
+        String audioMode,
+        double speedMultiplier,
+        boolean boomerang,
+        double durationSeconds,
+        FfmpegRunner ffmpeg,
+        ProgressCallback progress
+    ) throws Exception {
+        String safeAudio = audioMode != null ? audioMode.trim().toLowerCase(Locale.ROOT) : "reverse";
+        if (!"reverse".equals(safeAudio) && !"mute".equals(safeAudio) && !"keep".equals(safeAudio)) {
+            safeAudio = "reverse";
+        }
+        double safeSpeed = (Double.isFinite(speedMultiplier) && speedMultiplier >= 0.5 && speedMultiplier <= 2.0)
+            ? speedMultiplier
+            : 1.0;
+        double safeDur = durationSeconds > 0.0 && Double.isFinite(durationSeconds) ? durationSeconds : 0.0;
+        double expectedOutDur = safeDur > 0.0 ? (safeDur * (boomerang ? 2.0 : 1.0)) / safeSpeed : 0.0;
+
+        File outMp4 = new File(outputDir, boomerang ? "boomerang.mp4" : "reversed.mp4");
+        String statusLabel = boomerang ? "Building boomerang video…" : "Reversing video…";
+        boolean wantAudio = !"mute".equals(safeAudio);
+
+        progress.onProgress(6, boomerang ? "Preparing boomerang frames…" : "Preparing reverse filter…");
+
+        if (wantAudio) {
+            try {
+                ffmpeg.run(
+                    buildReversedH264Args(inputFile, outMp4, safeAudio, safeSpeed, boomerang, true),
+                    expectedOutDur,
+                    10,
+                    96,
+                    statusLabel
+                );
+                if (!outMp4.exists() || outMp4.length() <= 0) {
+                    throw new IllegalStateException("Empty reversed video output.");
+                }
+            } catch (Exception firstErr) {
+                // Input video may have no audio track — retry cleanly as video-only
+                Log.w(TAG, "Reversed H.264 encode with audio failed; retrying video-only", firstErr);
+                if (outMp4.exists()) outMp4.delete();
+                ffmpeg.run(
+                    buildReversedH264Args(inputFile, outMp4, "mute", safeSpeed, boomerang, false),
+                    expectedOutDur,
+                    10,
+                    96,
+                    statusLabel
+                );
+            }
+        } else {
+            ffmpeg.run(
+                buildReversedH264Args(inputFile, outMp4, "mute", safeSpeed, boomerang, false),
+                expectedOutDur,
+                10,
+                96,
+                statusLabel
+            );
+        }
+
+        ensureNonEmpty(outMp4, "MP4");
+        return new ConvertedResult(outMp4, "video/mp4", "mp4");
+    }
+
+    private static List<String> buildReversedH264Args(
+        File inputFile,
+        File outFile,
+        String audioMode,
+        double speed,
+        boolean boomerang,
+        boolean includeAudio
+    ) {
+        List<String> args = new ArrayList<>();
+        args.add("-y");
+        args.add("-i");
+        args.add(inputFile.getAbsolutePath());
+
+        boolean hasSpeed = Math.abs(speed - 1.0) > 0.01;
+        String speedVideoExpr = hasSpeed
+            ? String.format(Locale.US, ",setpts=(PTS-STARTPTS)/%.4f", speed)
+            : "";
+        String speedAudioExpr = hasSpeed
+            ? String.format(Locale.US, ",atempo=%.4f", speed)
+            : "";
+
+        if (boomerang) {
+            StringBuilder fc = new StringBuilder();
+            fc.append("[0:v:0]split=2[fwd][rev_in];[rev_in]reverse[rev];")
+                .append("[fwd][rev]concat=n=2:v=1:a=0")
+                .append(speedVideoExpr)
+                .append(",scale=trunc(iw/2)*2:trunc(ih/2)*2[vout]");
+            if (includeAudio) {
+                if ("reverse".equals(audioMode)) {
+                    fc.append(";[0:a:0]asplit=2[afwd][arev_in];[arev_in]areverse[arev];")
+                        .append("[afwd][arev]concat=n=2:v=0:a=1")
+                        .append(speedAudioExpr)
+                        .append("[aout]");
+                } else {
+                    fc.append(";[0:a:0]asplit=2[afwd][afwd2];")
+                        .append("[afwd][afwd2]concat=n=2:v=0:a=1")
+                        .append(speedAudioExpr)
+                        .append("[aout]");
+                }
+            }
+            args.add("-filter_complex");
+            args.add(fc.toString());
+            args.add("-map");
+            args.add("[vout]");
+            if (includeAudio) {
+                args.add("-map");
+                args.add("[aout]");
+            } else {
+                args.add("-an");
+            }
+        } else {
+            args.add("-map");
+            args.add("0:v:0");
+            if (includeAudio) {
+                args.add("-map");
+                args.add("0:a:0");
+            } else {
+                args.add("-an");
+            }
+            args.add("-vf");
+            args.add("reverse" + speedVideoExpr + ",scale=trunc(iw/2)*2:trunc(ih/2)*2");
+            if (includeAudio) {
+                if ("reverse".equals(audioMode)) {
+                    args.add("-af");
+                    args.add("areverse" + speedAudioExpr);
+                } else if (hasSpeed) {
+                    args.add("-af");
+                    args.add(String.format(Locale.US, "atempo=%.4f", speed));
+                }
+            }
+        }
+
+        args.add("-c:v");
+        args.add("libx264");
+        args.add("-profile:v");
+        args.add("main");
+        args.add("-level");
+        args.add("4.0");
+        args.add("-preset");
+        args.add("veryfast");
+        args.add("-crf");
+        args.add("20");
+        args.add("-pix_fmt");
+        args.add("yuv420p");
+        if (includeAudio) {
+            args.add("-c:a");
+            args.add("aac");
+            args.add("-b:a");
+            args.add("160k");
+            args.add("-ac");
+            args.add("2");
+            args.add("-ar");
+            args.add("44100");
+        }
+        args.add("-movflags");
+        args.add("+faststart");
+        args.add("-max_muxing_queue_size");
+        args.add("1024");
+        args.add(outFile.getAbsolutePath());
+        return args;
+    }
+
     private static void ensureNonEmpty(File file, String label) {
         if (file == null || !file.exists() || file.length() <= 0) {
             throw new IllegalStateException("Conversion produced an empty " + label + " file.");

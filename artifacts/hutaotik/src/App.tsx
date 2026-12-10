@@ -14,7 +14,10 @@ import { SplashIntro } from "@/components/splash-intro";
 import Home from "@/pages/home";
 import { setExtraHeaders } from "@workspace/api-client-react";
 import { AppUpdateChecker } from "@/components/app-update-checker";
+import { DownloadAdGateProvider } from "@/components/download-ad-gate";
 import { HutaoMediaPickerProvider } from "@/components/hutaotik-media-picker";
+import { WebTaoToolsExclusiveScreen } from "@/components/web-app-download-banner";
+import { isWebEdition } from "@/lib/web-edition";
 
 const History = lazy(() => import("@/pages/history"));
 const Updates = lazy(() => import("@/pages/updates"));
@@ -157,7 +160,19 @@ export function Router() {
     };
   }, []);
 
-  const cleanRoute = normalizeCleanRoute(route);
+  const webMode = isWebEdition();
+  const rawCleanRoute = normalizeCleanRoute(route);
+  const cleanRoute =
+    webMode && (rawCleanRoute === "/updates" || rawCleanRoute === "/database")
+      ? "/"
+      : rawCleanRoute;
+
+  useEffect(() => {
+    if (webMode && (rawCleanRoute === "/updates" || rawCleanRoute === "/database")) {
+      window.location.hash = "#/";
+    }
+  }, [webMode, rawCleanRoute]);
+
   const effectiveVisited =
     isPersistentUserRoute(cleanRoute) && !visitedPersistent.has(cleanRoute)
       ? new Set([...visitedPersistent, cleanRoute])
@@ -176,7 +191,7 @@ export function Router() {
         transientScreen = <Settings />;
         break;
       case "/database":
-        transientScreen = <DatabaseConnection />;
+        transientScreen = webMode ? <Home /> : <DatabaseConnection />;
         break;
       case "/showcase":
         transientScreen = <Showcase />;
@@ -226,12 +241,16 @@ export function Router() {
           aria-hidden={cleanRoute !== "/taotools"}
           className={cleanRoute === "/taotools" ? activeTransitionClass : "hidden"}
         >
-          <Suspense fallback={<RouteFallback />}>
-            <TaotoolsPage />
-          </Suspense>
+          {isWebEdition() ? (
+            <WebTaoToolsExclusiveScreen />
+          ) : (
+            <Suspense fallback={<RouteFallback />}>
+              <TaotoolsPage />
+            </Suspense>
+          )}
         </div>
       )}
-      {effectiveVisited.has("/updates") && (
+      {!webMode && effectiveVisited.has("/updates") && (
         <div
           ref={cleanRoute === "/updates" ? transitionWrapperRef : undefined}
           data-testid="persistent-screen-updates"
@@ -273,6 +292,7 @@ function App() {
   }, []);
 
   const adminApp = import.meta.env.VITE_APP_MODE === "admin";
+  const webMode = isWebEdition();
 
   return (
     <ErrorBoundary>
@@ -280,25 +300,27 @@ function App() {
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <HutaoMediaPickerProvider>
-              {publishPreview ? (
-                <Suspense fallback={<RouteFallback />}>
-                  <PublishPreview />
-                </Suspense>
-              ) : adminApp ? (
-                <Suspense fallback={<RouteFallback />}>
-                  <AdminPublisher />
-                </Suspense>
-              ) : (
-                <>
-                  <SplashIntro />
-                  <NotificationGate>
-                    <Layout>
-                      <Router />
-                    </Layout>
-                    <AppUpdateChecker />
-                  </NotificationGate>
-                </>
-              )}
+              <DownloadAdGateProvider>
+                {publishPreview ? (
+                  <Suspense fallback={<RouteFallback />}>
+                    <PublishPreview />
+                  </Suspense>
+                ) : adminApp ? (
+                  <Suspense fallback={<RouteFallback />}>
+                    <AdminPublisher />
+                  </Suspense>
+                ) : (
+                  <>
+                    {!webMode && <SplashIntro />}
+                    <NotificationGate>
+                      <Layout>
+                        <Router />
+                      </Layout>
+                      {!webMode && <AppUpdateChecker />}
+                    </NotificationGate>
+                  </>
+                )}
+              </DownloadAdGateProvider>
             </HutaoMediaPickerProvider>
             <Toaster />
           </TooltipProvider>

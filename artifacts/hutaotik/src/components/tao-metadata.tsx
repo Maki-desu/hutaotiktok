@@ -399,7 +399,7 @@ export function TaoMetadataSection({
   return (
     <div
       data-testid="tao-metadata-section"
-      className="bg-card rounded-2xl border border-border p-4 space-y-3.5 shadow-sm"
+      className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm"
     >
       <input
         ref={fileInputRef}
@@ -425,41 +425,41 @@ export function TaoMetadataSection({
           type="button"
           data-testid="tao-metadata-pick-btn"
           onClick={() => void handleOpenMediaPicker()}
-          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
-            <Upload className="w-5 h-5" />
+          <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shadow-sm">
+            <Upload className="w-6 h-6" />
           </div>
-          <div className="space-y-0.5">
-            <p className="text-sm font-bold text-foreground">Tap to inspect or edit tags</p>
+          <div className="space-y-1">
+            <p className="text-base font-bold text-foreground">Tap to inspect or edit tags</p>
             <p className="text-xs text-muted-foreground">
               View metadata on any media · Lossless tag editor for MP3, M4A, FLAC &amp; WAV
             </p>
           </div>
         </button>
       ) : (
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           {/* Source file summary card */}
           <div
             data-testid="tao-metadata-file-card"
-            className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5"
+            className="space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
                   <CategoryIcon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-foreground truncate">
+                  <p className="text-sm font-bold text-foreground truncate">
                     {metadata?.fileName ?? selectedFile.name}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <span className="font-mono text-[10px] text-muted-foreground">
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
                       {formatBytesReadable(metadata?.sizeBytes ?? selectedFile.size)}
                     </span>
                     {inspecting ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <Loader2 className="w-3 h-3 animate-spin" />
                         Reading metadata…
                       </span>
                     ) : (
@@ -468,14 +468,14 @@ export function TaoMetadataSection({
                           <Badge
                             data-testid="tao-metadata-format-badge"
                             variant="outline"
-                            className="border-primary/35 bg-primary/10 text-primary text-[10px] font-bold px-1.5 py-0"
+                            className="border-primary/35 bg-primary/10 text-primary text-[11px] font-bold px-2 py-0"
                           >
                             {metadata.formatLabel}
                           </Badge>
                           {metadata.taggableFormat && (
                             <Badge
                               variant="outline"
-                              className="border-emerald-500/35 bg-emerald-500/10 text-emerald-400 text-[10px] font-semibold px-1.5 py-0"
+                              className="border-emerald-500/35 bg-emerald-500/10 text-emerald-400 text-[11px] font-semibold px-2 py-0"
                             >
                               Editable Tags
                             </Badge>
@@ -487,14 +487,14 @@ export function TaoMetadataSection({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={inspecting || isWriting}
                   onClick={() => void handleOpenMediaPicker()}
-                  className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                  className="h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer"
                 >
                   Change
                 </Button>
@@ -505,9 +505,9 @@ export function TaoMetadataSection({
                   disabled={inspecting || isWriting}
                   onClick={handleResetAll}
                   aria-label="Clear selected file"
-                  className="h-7 w-7 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                  className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </Button>
               </div>
             </div>
@@ -525,10 +525,8 @@ export function TaoMetadataSection({
                     src={sourcePreviewUrl}
                     title={metadata.fileName}
                     subtitle={metadata.formatLabel}
-                    compact
+                    size="large"
                     preload="metadata"
-                    maxHeightClassName="max-h-40"
-                    className="rounded-xl"
                   />
                 ) : metadata.category === "image" ? (
                   <CustomImagePreview
@@ -536,7 +534,7 @@ export function TaoMetadataSection({
                     alt={metadata.fileName}
                     title={metadata.fileName}
                     subtitle={metadata.formatLabel}
-                    maxHeightClassName="max-h-40"
+                    maxHeightClassName="max-h-72"
                   />
                 ) : null}
               </div>

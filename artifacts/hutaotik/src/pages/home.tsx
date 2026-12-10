@@ -16,6 +16,7 @@ import {
   Link2,
   Download,
   AlertCircle,
+  AlertTriangle,
   Info,
   Music,
   Image as ImageIcon,
@@ -50,6 +51,7 @@ import {
   SiSpotify,
 } from "react-icons/si";
 import { CompanionMascot } from "@/components/companion-mascot";
+import { getUnavailableDownloaderNotice } from "@/lib/downloader-status";
 
 const MediaPreviewModal = lazy(() =>
   import("@/components/custom-media-preview").then((m) => ({ default: m.MediaPreviewModal })),
@@ -139,6 +141,7 @@ import {
   updateLiveDownloadNotif,
 } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 
 const tiktokInfoCache = createTimedCache<Awaited<ReturnType<typeof fetchTiktokVideo>>>(300_000, 60);
 
@@ -205,11 +208,13 @@ export default function Home() {
   const [batchQueueOpen, setBatchQueueOpen] = useState(false);
   const [batchQueueItems, setBatchQueueItems] = useState<BatchQueueItem[]>([]);
 
+  const webMode = isWebEdition();
+
   // Download Folder Selection (Defaults to pre-created app folder on device storage)
   const [folderName, setFolderName] = useState<string | null>(getStoredFolderName() || "HutaoTik Downloads");
 
   useEffect(() => {
-    if (!getStoredFolderName()) {
+    if (!webMode && !getStoredFolderName()) {
       createAndSetDeviceFolder("HutaoTik Downloads").then((name) => {
         setFolderName(name);
       });
@@ -217,12 +222,14 @@ export default function Home() {
     return () => {
       if (cooldownRef.current) clearInterval(cooldownRef.current);
     };
-  }, []);
+  }, [webMode]);
 
   // Downloading Animation & Completion Visual State
   const [isDownloadingInApp, setIsDownloadingInApp] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
-  const [tiktokFetchStatus, setTiktokFetchStatus] = useState("Fetching in background — safe to exit app…");
+  const [tiktokFetchStatus, setTiktokFetchStatus] = useState(
+    webMode ? "Fetching TikTok video…" : "Fetching in background — safe to exit app…",
+  );
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{ filename: string; folder: string } | null>(null);
 
   const { toast } = useToast();
@@ -237,10 +244,14 @@ export default function Home() {
   const { data: publicSettings } = useGetPublicSettings({
     query: {
       queryKey: getGetPublicSettingsQueryKey(),
-      staleTime: 5 * 60_000,
-      refetchOnWindowFocus: false,
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
     },
   });
+  const selectedPlatformNotice = getUnavailableDownloaderNotice(
+    publicSettings?.unavailableDownloaders,
+    platform,
+  );
 
   const { data: announcements } = useListAnnouncements({
     query: {
@@ -873,7 +884,9 @@ export default function Home() {
 
       toast({
         title: "Download Complete!",
-        description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
+        description: webMode
+          ? `Downloaded ${filename} to your browser downloads.`
+          : `Your download is complete and saved to Documents/${folderName}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Download failed";
@@ -1000,7 +1013,9 @@ export default function Home() {
 
       toast({
         title: "ZIP Download Complete!",
-        description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
+        description: webMode
+          ? `Downloaded ${filename} to your browser downloads.`
+          : `Your download is complete and saved to Documents/${folderName}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "ZIP creation failed";
@@ -1039,7 +1054,7 @@ export default function Home() {
           ) : (
             <SiTiktok className="w-3.5 h-3.5 text-primary" />
           )}
-          <span>
+          <span className="truncate">
             {platform === "facebook"
               ? "Facebook Downloader"
               : platform === "youtube"
@@ -1060,6 +1075,15 @@ export default function Home() {
                               ? "TeraBox File & Video Downloader"
                               : "TikTok Downloader"}
           </span>
+          {selectedPlatformNotice && (
+            <span
+              data-testid={`platform-header-notice-${platform}`}
+              className="ml-auto inline-flex max-w-[55%] items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-400"
+            >
+              <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+              <span className="truncate">{selectedPlatformNotice}</span>
+            </span>
+          )}
         </p>
 
         <DropdownMenu>
@@ -1067,11 +1091,15 @@ export default function Home() {
             <Button
               type="button"
               variant="outline"
-              aria-label={`Selected platform: ${platform}. Choose another downloader`}
-              className="group w-full h-11 justify-between rounded-xl border-border/80 bg-secondary/55 px-3.5 text-sm font-semibold text-foreground hover:border-primary/45 hover:bg-secondary cursor-pointer"
+              aria-label={`Selected platform: ${platform}${selectedPlatformNotice ? ` (${selectedPlatformNotice})` : ""}. Choose another downloader`}
+              className={`group w-full h-11 justify-between rounded-xl px-3.5 text-sm font-semibold text-foreground cursor-pointer ${
+                selectedPlatformNotice
+                  ? "border-rose-500/45 bg-rose-500/[0.08] hover:border-rose-500/60 hover:bg-rose-500/[0.12]"
+                  : "border-border/80 bg-secondary/55 hover:border-primary/45 hover:bg-secondary"
+              }`}
             >
-              <span className="inline-flex items-center gap-2.5">
-                <span key={platform} className="social-icon-select-pop">
+              <span className="inline-flex min-w-0 items-center gap-2.5">
+                <span key={platform} className="social-icon-select-pop shrink-0">
                   {platform === "facebook" ? (
                     <SiFacebook className="h-4 w-4 text-blue-500 transition-transform duration-200 group-hover:scale-110" />
                   ) : platform === "youtube" ? (
@@ -1094,7 +1122,7 @@ export default function Home() {
                     <SiTiktok className="h-4 w-4 text-primary transition-transform duration-200 group-hover:scale-110" />
                   )}
                 </span>
-                <span>
+                <span className="shrink-0">
                   {platform === "facebook"
                     ? "Facebook"
                     : platform === "youtube"
@@ -1115,8 +1143,17 @@ export default function Home() {
                                     ? "TeraBox"
                                     : "TikTok"}
                 </span>
+                {selectedPlatformNotice && (
+                  <span
+                    data-testid={`platform-trigger-notice-${platform}`}
+                    className="inline-flex min-w-0 items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-400"
+                  >
+                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                    <span className="truncate">{selectedPlatformNotice}</span>
+                  </span>
+                )}
               </span>
-              <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -1150,7 +1187,9 @@ export default function Home() {
                 {
                   id: "spotify" as const,
                   label: "Spotify",
-                  subtitle: "Tracks, albums & playlists (ZIP or folder)",
+                  subtitle: webMode
+                    ? "Tracks, albums & playlists (MP3 & ZIP)"
+                    : "Tracks, albums & playlists (ZIP or folder)",
                   icon: <SiSpotify className="h-[18px] w-[18px] text-emerald-500" />,
                 },
                 {
@@ -1192,6 +1231,10 @@ export default function Home() {
               ]
             ).map((item, idx) => {
               const isSelected = platform === item.id;
+              const itemNotice = getUnavailableDownloaderNotice(
+                publicSettings?.unavailableDownloaders,
+                item.id,
+              );
               return (
                 <DropdownMenuItem
                   key={item.id}
@@ -1199,20 +1242,39 @@ export default function Home() {
                   onSelect={() => selectPlatform(item.id)}
                   aria-selected={isSelected}
                   className={`flex min-h-[44px] items-center justify-between gap-3 rounded-xl px-3 py-2 ${
-                    isSelected ? "bg-primary/14 font-semibold" : ""
+                    itemNotice
+                      ? isSelected
+                        ? "bg-rose-500/15 font-semibold"
+                        : "bg-rose-500/[0.06]"
+                      : isSelected
+                        ? "bg-primary/14 font-semibold"
+                        : ""
                   }`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex items-center gap-3 min-w-0 flex-1">
                     <span
-                      className="social-icon-cascade flex h-5 w-5 shrink-0 items-center justify-center"
+                      className={`social-icon-cascade relative flex h-5 w-5 shrink-0 items-center justify-center ${
+                        itemNotice ? "opacity-80" : ""
+                      }`}
                       style={{ "--social-index": idx } as CSSProperties}
                       aria-hidden="true"
                     >
                       {item.icon}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block text-xs font-bold leading-tight text-foreground">
-                        {item.label}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold leading-tight text-foreground">
+                          {item.label}
+                        </span>
+                        {itemNotice && (
+                          <span
+                            data-testid={`platform-item-notice-${item.id}`}
+                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-rose-400"
+                          >
+                            <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                            <span className="truncate">{itemNotice}</span>
+                          </span>
+                        )}
                       </span>
                       <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
                         {item.subtitle}
@@ -1227,6 +1289,19 @@ export default function Home() {
             })}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {selectedPlatformNotice && (
+          <div
+            data-testid={`platform-unavailable-banner-${platform}`}
+            className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <p className="leading-snug">
+              <span className="font-bold text-rose-300">{selectedPlatformNotice}</span>
+              {" — "}Admin flagged this downloader as having issues right now. Downloads may fail until it is fixed.
+            </p>
+          </div>
+        )}
 
         {showClipboardBanner && clipboardLink && (
           <div
@@ -1397,42 +1472,45 @@ export default function Home() {
         </Suspense>
       )}
 
-      {/* ── DOWNLOAD LOCATION CARD ─────────────────── */}
-      <div
-        className="relative !mt-12 animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5"
-        style={{ "--stack-index": 1 } as CSSProperties}
-      >
-        <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
-              <FolderCheck className="w-5 h-5 text-primary" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted-foreground font-medium">
-                Download Location · <span className="text-foreground/85 font-semibold">Active</span>
-              </p>
-              <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
-                <span className="truncate">Documents/{folderName || "HutaoTik Downloads"}</span>
-              </p>
+      {/* ── DOWNLOAD LOCATION CARD (Android APK only — browsers save to Downloads automatically) ── */}
+      {!webMode && (
+        <div
+          data-testid="home-download-location-card"
+          className="relative !mt-12 animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5"
+          style={{ "--stack-index": 1 } as CSSProperties}
+        >
+          <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
+                <FolderCheck className="w-5 h-5 text-primary" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-muted-foreground font-medium">
+                  Download Location · <span className="text-foreground/85 font-semibold">Active</span>
+                </p>
+                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <span className="truncate">Documents/{folderName || "HutaoTik Downloads"}</span>
+                </p>
+              </div>
             </div>
           </div>
+
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Downloaded videos, audio, and photos are saved directly inside this folder on your device.
+          </p>
+
+          <Button
+            type="button"
+            onClick={handleOpenFolderPicker}
+            variant="outline"
+            className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
+            <span className="min-w-0 truncate">Change Download Folder</span>
+          </Button>
         </div>
-
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Downloaded videos, audio, and photos are saved directly inside this folder on your device.
-        </p>
-
-        <Button
-          type="button"
-          onClick={handleOpenFolderPicker}
-          variant="outline"
-          className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
-          <span className="min-w-0 truncate">Change Download Folder</span>
-        </Button>
-      </div>
+      )}
 
       {/* ── Feature section renderer (mounted sections stay alive across platform switches) ── */}
       {/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
@@ -1922,7 +2000,15 @@ export default function Home() {
               {/* ── ANIMATED DOWNLOADING BANNER / PROGRESS VISUAL ───────────────── */}
               {(isDownloadingInApp || isZipping) && (
                 <DownloadProgressCard
-                  title={isZipping ? `Saving photo ZIP to ${folderName}…` : `Downloading to ${folderName}…`}
+                  title={
+                    webMode
+                      ? isZipping
+                        ? "Packaging photo ZIP…"
+                        : "Downloading…"
+                      : isZipping
+                        ? `Saving photo ZIP to ${folderName}…`
+                        : `Downloading to ${folderName}…`
+                  }
                   progress={downloadProgress}
                 />
               )}
@@ -1936,7 +2022,11 @@ export default function Home() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-extrabold text-emerald-400 leading-tight">Download Complete!</p>
-                      <p className="text-[11px] text-foreground font-medium truncate mt-0.5">Your download is complete and saved to Documents/{downloadSuccessInfo.folder}/{downloadSuccessInfo.filename}</p>
+                      <p className="text-[11px] text-foreground font-medium truncate mt-0.5">
+                        {webMode
+                          ? `Downloaded ${downloadSuccessInfo.filename} to your browser downloads.`
+                          : `Your download is complete and saved to Documents/${downloadSuccessInfo.folder}/${downloadSuccessInfo.filename}`}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1959,7 +2049,11 @@ export default function Home() {
                   ) : (
                     <>
                       <Download className="w-4 h-4 shrink-0" />
-                      <span className="min-w-0 truncate">Save {quality === "audio" ? "MP3 Audio" : `${quality.toUpperCase()} Video`} to {folderName}</span>
+                      <span className="min-w-0 truncate">
+                        {webMode
+                          ? `Download ${quality === "audio" ? "MP3 Audio" : `${quality.toUpperCase()} Video`}`
+                          : `Save ${quality === "audio" ? "MP3 Audio" : `${quality.toUpperCase()} Video`} to ${folderName}`}
+                      </span>
                     </>
                   )}
                 </Button>

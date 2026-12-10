@@ -19,6 +19,7 @@ import { DownloadProgressCard } from "@/components/download-progress-card";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { createLinkedAbortController, createTimedCache } from "@/lib/fetch-cache";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 
 interface FBInfo {
   title: string;
@@ -385,7 +386,11 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
       {/* Downloading Animation */}
       {downloading && (
         <DownloadProgressCard
-          title={`Downloading Facebook ${selected === "audio" ? "audio" : "video"} to ${folderName}…`}
+          title={
+            isWebEdition()
+              ? `Downloading Facebook ${selected === "audio" ? "audio" : "video"}…`
+              : `Downloading Facebook ${selected === "audio" ? "audio" : "video"} to ${folderName}…`
+          }
           progress={downloadProgress}
         />
       )}
@@ -402,7 +407,11 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
               <p className="text-[11px] text-foreground font-medium truncate mt-0.5">{downloadSuccessInfo.filename}</p>
               <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                 <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
+                {isWebEdition() ? (
+                  <span>Saved to your browser downloads</span>
+                ) : (
+                  <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
+                )}
               </p>
             </div>
           </div>
@@ -411,7 +420,7 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
 
       {/* Download button */}
       <div className="px-4 pb-4">
-        {!folderName ? (
+        {!isWebEdition() && !folderName ? (
           <Button
             type="button"
             onClick={onOpenFolderPicker}
@@ -435,7 +444,11 @@ export function FacebookSection({ url, folderName, onOpenFolderPicker }: Props) 
             ) : (
               <>
                 <Download className="w-4 h-4 shrink-0" />
-                <span className="min-w-0 truncate">Save {dlLabel || "Facebook Video"} to {folderName}</span>
+                <span className="min-w-0 truncate">
+                  {isWebEdition()
+                    ? `Download ${dlLabel || "Facebook Video"}`
+                    : `Save ${dlLabel || "Facebook Video"} to ${folderName}`}
+                </span>
               </>
             )}
           </Button>

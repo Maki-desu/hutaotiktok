@@ -9,7 +9,7 @@ services:
     name: hutaotiktok-api
     runtime: node
     plan: free
-    buildCommand: chmod +x yt-dlp && pnpm install --no-frozen-lockfile --ignore-scripts && pnpm --filter @workspace/api-server run build
+    buildCommand: chmod +x yt-dlp && pnpm install --no-frozen-lockfile --ignore-scripts && VITE_APP_MODE=web pnpm --filter @workspace/hutaotik run build && pnpm --filter @workspace/api-server run build
     preDeployCommand: pnpm --filter @workspace/db run push
     startCommand: pnpm --filter @workspace/api-server run start
     envVars:
@@ -19,6 +19,8 @@ services:
         value: "10000"
       - fromGroup: taotik
       - fromGroup: hutaotik-cobalt
+      - key: VITE_APP_MODE
+        value: web
       - key: COBALT_API_URL
         value: https://hutaotiktok-cobalt.onrender.com/
 

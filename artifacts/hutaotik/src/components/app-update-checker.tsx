@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { ArrowUpCircle, Clock, ExternalLink, Loader2, ShieldAlert } from "lucide-react";
 import { apiUrl } from "@/lib/api-url";
+import { isWebEdition } from "@/lib/web-edition";
 import {
   clearUpdateNotifications,
   fetchLatestRelease,
@@ -179,6 +180,10 @@ export function AppUpdateChecker() {
   const [progressEvent, setProgressEvent] = useState<AppUpdateProgressEvent | null>(null);
 
   const checkForUpdate = useCallback(async () => {
+    if (isWebEdition()) {
+      setRelease(null);
+      return;
+    }
     try {
       const beforeCode = getInstalledAppVersion().versionCode;
       resetNativeInstalledAppInfoCache();

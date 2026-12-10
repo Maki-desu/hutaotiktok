@@ -386,7 +386,7 @@ export function resolveReleaseDownloadUrl(downloadUrl: string, baseOverride?: st
   const originBase =
     serviceBase && /^https?:\/\//i.test(serviceBase)
       ? serviceBase
-      : windowOrigin ?? "https://hutaotiktok-mja6.onrender.com/";
+      : windowOrigin ?? "https://hutaotiktok-api-2abr.onrender.com/";
   return new URL(downloadUrl, originBase);
 }
 

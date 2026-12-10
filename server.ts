@@ -9,6 +9,7 @@ import { logger } from "./artifacts/api-server/src/lib/logger";
 import { startMonitor } from "./artifacts/api-server/src/lib/monitor";
 import { recacheThumbnails } from "./artifacts/api-server/src/lib/recache-thumbnails";
 import { ensureAppUpdatesSchema } from "./artifacts/api-server/src/routes/app-updates";
+import { ensureAdminSettingsWebColumns } from "./artifacts/api-server/src/routes/admin";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = path.resolve(__dirname, "artifacts/hutaotik");
@@ -49,6 +50,7 @@ async function startServer() {
       if (req.method !== "GET" || req.path.startsWith("/api")) {
         return next();
       }
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.resolve(distPublicDir, "index.html"));
     });
   }
@@ -61,6 +63,7 @@ async function startServer() {
         .query("SELECT 1")
         .then(() => {
           void ensureAppUpdatesSchema();
+          void ensureAdminSettingsWebColumns();
           startMonitor();
           void recacheThumbnails();
         })

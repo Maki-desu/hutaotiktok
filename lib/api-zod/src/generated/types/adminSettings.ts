@@ -26,4 +26,23 @@ export interface AdminSettings {
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
+  unavailableDownloaders?: Record<string, string>;
+  /** @nullable */
+  webAppDownloadUrl?: string | null;
+  webAdMinSeconds?: number;
+  webAdMaxSeconds?: number;
+  /** @nullable */
+  webAdNetworkUrl?: string | null;
+  webAdMode?: "both" | "sponsors" | "network";
+  webSponsorAds?: Array<{
+    id: string;
+    title: string;
+    subtitle?: string;
+    mediaType: "image" | "video";
+    mediaUrl: string;
+    ctaLabel?: string;
+    clickUrl?: string;
+    durationSeconds?: number;
+    enabled: boolean;
+  }>;
 }

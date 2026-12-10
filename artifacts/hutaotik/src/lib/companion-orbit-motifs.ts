@@ -698,6 +698,38 @@ const AEMEATH_CYBER_HALO = svgDataUri(
     `</g>`,
 );
 
+// ── Mornye (WuWa): Astrolabe halo ring & Constellation prism ─────────────────
+const MORNYE_ASTROLABE_RING = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Luminous holographic astrolabe outer & tilted orbital rings
+    `<circle r="8.4" fill="none" stroke="#a5b4fc" stroke-width="1.15"/>` +
+    `<ellipse rx="8.6" ry="3.8" transform="rotate(-24)" fill="none" stroke="#93c5fd" stroke-width="0.85" opacity="0.9"/>` +
+    `<circle r="5.2" fill="none" stroke="#e0e7ff" stroke-width="0.65" stroke-dasharray="2.2 1.6"/>` +
+    // Cardinal star-bead nodes along the halo
+    `<circle cx="0" cy="-8.4" r="1.25" fill="#e0f2fe" stroke="#60a5fa" stroke-width="0.45"/>` +
+    `<circle cx="8.4" cy="0" r="1.15" fill="#f472b6"/>` +
+    `<circle cx="0" cy="8.4" r="1.15" fill="#c7d2fe"/>` +
+    `<circle cx="-8.4" cy="0" r="1.15" fill="#93c5fd"/>` +
+    // Central observatory 4-point star core
+    `<path d="M0 -4.2 L1.1 -1.1 L4.2 0 L1.1 1.1 L0 4.2 L-1.1 1.1 L-4.2 0 L-1.1 -1.1 Z" fill="#f8fafc" stroke="#818cf8" stroke-width="0.5"/>` +
+    `</g>`,
+);
+
+const MORNYE_CONSTELLATION_PRISM = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Subtle celestial constellation lines behind the prism
+    `<path d="M-8.6 -4.4 L-3.2 -7.8 L6.2 -5.8 M-7.4 5.8 L3.6 7.6 L8.4 2.4" fill="none" stroke="#93c5fd" stroke-width="0.65" opacity="0.8"/>` +
+    // Signature geometric triangle prism (echoing her hairclips & earrings)
+    `<polygon points="0,-8.6 7.8,5.4 -7.8,5.4" fill="#e0e7ff" fill-opacity="0.32" stroke="#a5b4fc" stroke-width="1.1" stroke-linejoin="round"/>` +
+    `<polygon points="0,-4.4 4,2.8 -4,2.8" fill="#c7d2fe" stroke="#6366f1" stroke-width="0.65" stroke-linejoin="round"/>` +
+    // Rose-crimson eye glint diamond & starlight vertices
+    `<polygon points="0,-1.8 1.5,0.6 0,2.6 -1.5,0.6" fill="#fb7185"/>` +
+    `<circle cx="-8.6" cy="-4.4" r="1.1" fill="#e0f2fe"/>` +
+    `<circle cx="6.2" cy="-5.8" r="1.2" fill="#93c5fd"/>` +
+    `<circle cx="8.4" cy="2.4" r="1.05" fill="#f472b6"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -1076,6 +1108,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: AEMEATH_CYBER_HALO,
       sizeBoost: 4,
       glowColor: "rgba(103, 232, 249, 0.88)",
+    },
+  ),
+  mornye: makePairSpec(
+    "mornye",
+    {
+      label: "Astrolabe halo ring",
+      src: MORNYE_ASTROLABE_RING,
+      sizeBoost: 4,
+      glowColor: "rgba(165, 180, 252, 0.88)",
+    },
+    {
+      label: "Constellation prism",
+      src: MORNYE_CONSTELLATION_PRISM,
+      sizeBoost: 4,
+      glowColor: "rgba(147, 197, 253, 0.86)",
     },
   ),
 };

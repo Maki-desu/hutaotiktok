@@ -118,6 +118,7 @@ import {
 import { SettingsAccordion } from "@/components/settings-accordion";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { isWebEdition } from "@/lib/web-edition";
 import {
   loadBounceAnimationEnabled,
   saveBounceAnimationEnabled,
@@ -690,10 +691,12 @@ export default function Settings() {
     </div>
   );
 
+  const webMode = isWebEdition();
+
   const customBrandingCount = [
     brandingImages.banner,
     brandingImages.logo,
-    brandingImages.launcherIcon,
+    ...(webMode ? [] : [brandingImages.launcherIcon]),
   ].filter(Boolean).length;
 
   const effectivePerf = resolveEffectivePerformance(
@@ -997,28 +1000,30 @@ export default function Settings() {
               />
             </div>
 
-            <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
-              <label
-                htmlFor="companion-external-identity-switch"
-                className="cursor-pointer space-y-0.5"
-              >
-                <span className="block text-xs font-medium text-foreground">
-                  Match app icon &amp; name outside app
-                </span>
-                <span className="block text-[11px] leading-tight text-muted-foreground">
-                  {companionCharacter === "off"
-                    ? "Uses HutaoTik on home screen & browser tab"
-                    : `Shows ${activeCompanionMeta.name} icon & name on Android home screen & browser tab`}
-                </span>
-              </label>
-              <Switch
-                id="companion-external-identity-switch"
-                data-testid="companion-external-identity-switch"
-                checked={externalIdentitySync}
-                onCheckedChange={toggleExternalIdentitySync}
-                aria-label="Match app icon and name outside app"
-              />
-            </div>
+            {!webMode && (
+              <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
+                <label
+                  htmlFor="companion-external-identity-switch"
+                  className="cursor-pointer space-y-0.5"
+                >
+                  <span className="block text-xs font-medium text-foreground">
+                    Match app icon &amp; name outside app
+                  </span>
+                  <span className="block text-[11px] leading-tight text-muted-foreground">
+                    {companionCharacter === "off"
+                      ? "Uses HutaoTik on home screen & browser tab"
+                      : `Shows ${activeCompanionMeta.name} icon & name on Android home screen & browser tab`}
+                  </span>
+                </label>
+                <Switch
+                  id="companion-external-identity-switch"
+                  data-testid="companion-external-identity-switch"
+                  checked={externalIdentitySync}
+                  onCheckedChange={toggleExternalIdentitySync}
+                  aria-label="Match app icon and name outside app"
+                />
+              </div>
+            )}
 
             <div
               role="tablist"
@@ -1927,14 +1932,14 @@ export default function Settings() {
 
         {/* 6. Display Size & Top Bar */}
         <SettingsAccordion
-          title="Display & Top Bar"
+          title={webMode ? "Display Size" : "Display & Top Bar"}
           icon={<MonitorSmartphone className="h-4 w-4" />}
           iconMotion="lift"
           animationDelay="125ms"
           summary={
             <span className="font-mono text-xs tabular-nums text-muted-foreground">
               {appliedDisplayScale}%
-              {appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET
+              {!webMode && appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET
                 ? ` · ${appliedTopBarOffset}px`
                 : ""}
             </span>
@@ -2039,104 +2044,106 @@ export default function Settings() {
               </div>
             </div>
 
-            {/* Top Bar Offset */}
-            <div className="space-y-2.5 border-t border-border/60 pt-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                  <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
-                  Top Bar Height
-                </span>
-                <span className="font-mono tabular-nums text-muted-foreground">
-                  {pendingTopBarOffset}px ·{" "}
-                  {describeTopBarOffset(pendingTopBarOffset)}
-                </span>
-              </div>
-
-              <div className="relative h-24 rounded-xl border border-border/70 bg-gradient-to-b from-primary/15 via-background/80 to-background overflow-hidden">
-                <div
-                  className="flex items-center justify-between px-3 transition-[padding] duration-150"
-                  style={{
-                    paddingTop: `${Math.round((pendingTopBarOffset / MAX_TOP_BAR_OFFSET) * 52 + 8)}px`,
-                  }}
-                >
-                  <span className="font-syne text-xs font-bold text-foreground">
-                    HutaoTik
+            {/* Top Bar Offset (Android status bar / notch adjustment only) */}
+            {!webMode && (
+              <div className="space-y-2.5 border-t border-border/60 pt-3.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    <ArrowUpDown className="h-3.5 w-3.5 text-primary" />
+                    Top Bar Height
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white">
-                    <MenuIcon className="h-3 w-3 text-primary" />
-                    Menu
+                  <span className="font-mono tabular-nums text-muted-foreground">
+                    {pendingTopBarOffset}px ·{" "}
+                    {describeTopBarOffset(pendingTopBarOffset)}
                   </span>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="Move top buttons higher"
-                  disabled={pendingTopBarOffset <= MIN_TOP_BAR_OFFSET}
-                  onClick={() =>
-                    setPendingTopBarOffset((current) =>
-                      clampTopBarOffset(current - TOP_BAR_OFFSET_STEP),
-                    )
-                  }
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-40"
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                </button>
-                <Slider
-                  aria-label="Top buttons height slider"
-                  min={MIN_TOP_BAR_OFFSET}
-                  max={MAX_TOP_BAR_OFFSET}
-                  step={TOP_BAR_OFFSET_STEP}
-                  value={[pendingTopBarOffset]}
-                  onValueChange={(values) => {
-                    const next = values[0];
-                    if (typeof next === "number")
-                      setPendingTopBarOffset(clampTopBarOffset(next));
-                  }}
-                  className="flex-1 py-2"
-                />
-                <button
-                  type="button"
-                  aria-label="Move top buttons lower"
-                  disabled={pendingTopBarOffset >= MAX_TOP_BAR_OFFSET}
-                  onClick={() =>
-                    setPendingTopBarOffset((current) =>
-                      clampTopBarOffset(current + TOP_BAR_OFFSET_STEP),
-                    )
-                  }
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-40"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                <div className="relative h-24 rounded-xl border border-border/70 bg-gradient-to-b from-primary/15 via-background/80 to-background overflow-hidden">
+                  <div
+                    className="flex items-center justify-between px-3 transition-[padding] duration-150"
+                    style={{
+                      paddingTop: `${Math.round((pendingTopBarOffset / MAX_TOP_BAR_OFFSET) * 52 + 8)}px`,
+                    }}
+                  >
+                    <span className="font-syne text-xs font-bold text-foreground">
+                      HutaoTik
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white">
+                      <MenuIcon className="h-3 w-3 text-primary" />
+                      Menu
+                    </span>
+                  </div>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="apply-top-bar-offset"
-                  onClick={handleApplyTopBarOffset}
-                  disabled={pendingTopBarOffset === appliedTopBarOffset}
-                  className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {pendingTopBarOffset === appliedTopBarOffset
-                    ? "Applied"
-                    : `Apply ${pendingTopBarOffset}px`}
-                </button>
-                {(appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET ||
-                  pendingTopBarOffset !== DEFAULT_TOP_BAR_OFFSET) && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleResetTopBarOffset}
-                    className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-border bg-background/70 px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    aria-label="Move top buttons higher"
+                    disabled={pendingTopBarOffset <= MIN_TOP_BAR_OFFSET}
+                    onClick={() =>
+                      setPendingTopBarOffset((current) =>
+                        clampTopBarOffset(current - TOP_BAR_OFFSET_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-40"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset
+                    <Minus className="h-3.5 w-3.5" />
                   </button>
-                )}
+                  <Slider
+                    aria-label="Top buttons height slider"
+                    min={MIN_TOP_BAR_OFFSET}
+                    max={MAX_TOP_BAR_OFFSET}
+                    step={TOP_BAR_OFFSET_STEP}
+                    value={[pendingTopBarOffset]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (typeof next === "number")
+                        setPendingTopBarOffset(clampTopBarOffset(next));
+                    }}
+                    className="flex-1 py-2"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Move top buttons lower"
+                    disabled={pendingTopBarOffset >= MAX_TOP_BAR_OFFSET}
+                    onClick={() =>
+                      setPendingTopBarOffset((current) =>
+                        clampTopBarOffset(current + TOP_BAR_OFFSET_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background/70 text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="apply-top-bar-offset"
+                    onClick={handleApplyTopBarOffset}
+                    disabled={pendingTopBarOffset === appliedTopBarOffset}
+                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {pendingTopBarOffset === appliedTopBarOffset
+                      ? "Applied"
+                      : `Apply ${pendingTopBarOffset}px`}
+                  </button>
+                  {(appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET ||
+                    pendingTopBarOffset !== DEFAULT_TOP_BAR_OFFSET) && (
+                    <button
+                      type="button"
+                      onClick={handleResetTopBarOffset}
+                      className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-border bg-background/70 px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </SettingsAccordion>
 
@@ -2209,7 +2216,7 @@ export default function Settings() {
           <div className="space-y-2 pb-4 pt-1">
             {renderBrandingControl("banner", "Lobby Banner", "wide")}
             {renderBrandingControl("logo", "App Logo", "square")}
-            {renderBrandingControl("launcherIcon", "Launcher Icon", "square")}
+            {!webMode && renderBrandingControl("launcherIcon", "Launcher Icon", "square")}
             {brandingError && (
               <p role="alert" className="text-xs text-destructive">
                 {brandingError}

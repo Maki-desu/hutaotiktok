@@ -20,6 +20,8 @@ import {
   RotateCcw,
   Share2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +33,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DownloadProgressCard } from "@/components/download-progress-card";
-import { CustomImagePreview, CustomVideoPreview } from "@/components/custom-media-preview";
+import {
+  CustomImagePreview,
+  CustomVideoPreview,
+  formatMediaTime,
+} from "@/components/custom-media-preview";
 import type { DownloadProgressState } from "@/lib/download-progress";
 import { useToast } from "@/hooks/use-toast";
 import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
@@ -98,6 +104,8 @@ export function TaoCropperSection({
   );
   const [durationSeconds, setDurationSeconds] = useState<number>(0);
   const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoMuted, setVideoMuted] = useState(true);
 
   const [aspectId, setAspectId] = useState<CropAspectId>(initialState?.aspectId ?? "free");
   const [cropRect, setCropRect] = useState<NormalizedCropRect>(
@@ -174,6 +182,8 @@ export function TaoCropperSection({
     setNaturalSize({ width: 1080, height: 1080 });
     setDurationSeconds(0);
     setVideoPlaying(false);
+    setVideoTime(0);
+    setVideoMuted(true);
     setAspectId("free");
     setCropRect({ ...FULL_CROP_RECT });
     setCroppedOutput(null);
@@ -423,7 +433,7 @@ export function TaoCropperSection({
   return (
     <div
       data-testid="tao-cropper-section"
-      className="bg-card rounded-2xl border border-border p-4 space-y-3.5 shadow-sm"
+      className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm"
     >
       <input
         ref={fileInputRef}
@@ -441,13 +451,13 @@ export function TaoCropperSection({
             type="button"
             data-testid="tao-cropper-pick-btn"
             onClick={() => void handleOpenPicker()}
-            className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+            className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
-              <Upload className="w-5 h-5" />
+            <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shadow-sm">
+              <Upload className="w-6 h-6" />
             </div>
-            <div className="space-y-0.5">
-              <p className="text-sm font-bold text-foreground">
+            <div className="space-y-1">
+              <p className="text-base font-bold text-foreground">
                 Tap to select a video or image
               </p>
               <p className="text-xs text-muted-foreground">
@@ -466,34 +476,34 @@ export function TaoCropperSection({
           )}
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {/* Compact Source Pill */}
+        <div className="space-y-4">
+          {/* Source File Bar */}
           <div
             data-testid="tao-cropper-source-card"
-            className="rounded-xl border border-border bg-background/60 p-3 flex items-center justify-between gap-2"
+            className="rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
                 <SourceIcon className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-foreground truncate">
+                <p className="text-sm font-bold text-foreground truncate">
                   {activeSummary.name}
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
                     {formatBytes(activeSummary.size)}
                   </span>
                   {inspecting ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Loader2 className="w-3 h-3 animate-spin" />
                       Loading…
                     </span>
                   ) : (
                     detected && (
                       <Badge
                         variant="outline"
-                        className="border-primary/35 bg-primary/10 text-primary text-[10px] font-bold px-1.5 py-0"
+                        className="border-primary/35 bg-primary/10 text-primary text-[11px] font-bold px-2 py-0"
                       >
                         {detected.badgeLabel}
                       </Badge>
@@ -503,14 +513,14 @@ export function TaoCropperSection({
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 disabled={isCropping || isSaving}
                 onClick={() => void handleOpenPicker()}
-                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                className="h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer"
               >
                 Change
               </Button>
@@ -521,43 +531,45 @@ export function TaoCropperSection({
                 disabled={isCropping || isSaving}
                 onClick={handleResetAll}
                 aria-label="Clear selected media"
-                className="h-7 w-7 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </Button>
             </div>
           </div>
 
-          {/* Interactive Crop Stage */}
-          <div className="rounded-xl border border-border bg-black/85 p-2.5 space-y-2">
-            <div className="flex items-center justify-between px-0.5 text-[11px]">
-              <span className="text-muted-foreground font-medium">
-                Drag corners or inside box
+          {/* Spacious Interactive Crop Stage */}
+          <div className="rounded-2xl border border-border/80 bg-zinc-950 overflow-hidden shadow-md">
+            <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/10 text-xs">
+              <span className="text-white/75 font-medium">
+                Drag corners or move crop frame
               </span>
               <span
                 data-testid="tao-cropper-dimensions"
-                className="font-mono font-bold text-primary"
+                className="font-mono font-bold text-primary tabular-nums"
               >
                 {pixelCrop.width} × {pixelCrop.height} px
               </span>
             </div>
 
-            <div className="flex items-center justify-center overflow-hidden rounded-lg bg-black">
+            <div className="flex min-h-[260px] sm:min-h-[340px] items-center justify-center overflow-hidden bg-black p-2.5">
               <div
                 ref={stageRef}
                 data-testid="tao-cropper-stage"
                 style={{
                   aspectRatio: `${Math.max(1, naturalSize.width)} / ${Math.max(1, naturalSize.height)}`,
                 }}
-                className="relative max-h-80 max-w-full select-none touch-none overflow-hidden"
+                className="relative max-h-[460px] max-w-full select-none touch-none overflow-hidden"
               >
                 {sourcePreviewUrl && detected?.kind === "video" ? (
                   <video
                     ref={previewVideoRef}
                     src={sourcePreviewUrl}
-                    muted
+                    muted={videoMuted}
                     loop
                     playsInline
+                    controlsList="nodownload noplaybackrate noremoteplayback"
+                    disablePictureInPicture
                     preload="metadata"
                     onLoadedMetadata={(ev) => {
                       const v = ev.currentTarget;
@@ -568,6 +580,9 @@ export function TaoCropperSection({
                         setDurationSeconds(v.duration);
                       }
                     }}
+                    onTimeUpdate={(ev) => setVideoTime(ev.currentTarget.currentTime)}
+                    onPlay={() => setVideoPlaying(true)}
+                    onPause={() => setVideoPlaying(false)}
                     className="block h-full w-full object-fill pointer-events-none"
                   />
                 ) : sourcePreviewUrl ? (
@@ -584,7 +599,7 @@ export function TaoCropperSection({
                     className="block h-full w-full object-fill pointer-events-none"
                   />
                 ) : (
-                  <div className="h-52 w-52" />
+                  <div className="h-56 w-56" />
                 )}
 
                 {/* Crop Selection Overlay */}
@@ -599,7 +614,7 @@ export function TaoCropperSection({
                     top: `${cropRect.y * 100}%`,
                     width: `${cropRect.w * 100}%`,
                     height: `${cropRect.h * 100}%`,
-                    boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.58)",
+                    boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.62)",
                   }}
                   className="absolute border-2 border-primary cursor-move touch-none"
                 >
@@ -619,10 +634,10 @@ export function TaoCropperSection({
                   {/* 4 Touch-friendly corner handles */}
                   {(
                     [
-                      { id: "nw", pos: "-top-3 -left-3 cursor-nwse-resize", corner: "top-2.5 left-2.5 border-t-[3px] border-l-[3px] rounded-tl-xs" },
-                      { id: "ne", pos: "-top-3 -right-3 cursor-nesw-resize", corner: "top-2.5 right-2.5 border-t-[3px] border-r-[3px] rounded-tr-xs" },
-                      { id: "sw", pos: "-bottom-3 -left-3 cursor-nesw-resize", corner: "bottom-2.5 left-2.5 border-b-[3px] border-l-[3px] rounded-bl-xs" },
-                      { id: "se", pos: "-bottom-3 -right-3 cursor-nwse-resize", corner: "bottom-2.5 right-2.5 border-b-[3px] border-r-[3px] rounded-br-xs" },
+                      { id: "nw", pos: "-top-3.5 -left-3.5 cursor-nwse-resize", corner: "top-3 left-3 border-t-[3px] border-l-[3px] rounded-tl-xs" },
+                      { id: "ne", pos: "-top-3.5 -right-3.5 cursor-nesw-resize", corner: "top-3 right-3 border-t-[3px] border-r-[3px] rounded-tr-xs" },
+                      { id: "sw", pos: "-bottom-3.5 -left-3.5 cursor-nesw-resize", corner: "bottom-3 left-3 border-b-[3px] border-l-[3px] rounded-bl-xs" },
+                      { id: "se", pos: "-bottom-3.5 -right-3.5 cursor-nwse-resize", corner: "bottom-3 right-3 border-b-[3px] border-r-[3px] rounded-br-xs" },
                     ] as const
                   ).map((h) => (
                     <div
@@ -632,38 +647,69 @@ export function TaoCropperSection({
                       onPointerMove={onDragMove}
                       onPointerUp={endDrag}
                       onPointerCancel={endDrag}
-                      className={`absolute ${h.pos} h-7 w-7 touch-none`}
+                      className={`absolute ${h.pos} h-9 w-9 touch-none`}
                     >
                       <span
-                        className={`pointer-events-none absolute ${h.corner} h-3.5 w-3.5 border-primary drop-shadow`}
+                        className={`pointer-events-none absolute ${h.corner} h-4 w-4 border-primary drop-shadow`}
                       />
                     </div>
                   ))}
                 </div>
-
-                {/* Video Play/Pause Preview Pill */}
-                {sourcePreviewUrl && detected?.kind === "video" && (
-                  <button
-                    type="button"
-                    onClick={toggleVideoPreviewPlay}
-                    aria-label={videoPlaying ? "Pause preview" : "Play preview"}
-                    className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1 rounded-full bg-black/75 border border-white/20 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-black/90 cursor-pointer"
-                  >
-                    {videoPlaying ? (
-                      <>
-                        <Pause className="w-3 h-3" />
-                        <span>Pause</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3 h-3" />
-                        <span>Preview</span>
-                      </>
-                    )}
-                  </button>
-                )}
               </div>
             </div>
+
+            {/* Custom Docked Video Transport Deck for Crop Stage */}
+            {sourcePreviewUrl && detected?.kind === "video" && (
+              <div className="border-t border-white/10 bg-zinc-950/95 px-3.5 py-2.5 flex items-center gap-2.5 text-white">
+                <button
+                  type="button"
+                  onClick={toggleVideoPreviewPlay}
+                  aria-label={videoPlaying ? "Pause preview" : "Play preview"}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 cursor-pointer"
+                >
+                  {videoPlaying ? (
+                    <Pause className="w-4 h-4 fill-current" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  )}
+                </button>
+
+                <div className="flex-1 min-w-0 flex items-center gap-2.5">
+                  <input
+                    type="range"
+                    aria-label="Scrub crop preview timeline"
+                    min={0}
+                    max={durationSeconds || 0}
+                    step={0.05}
+                    value={Math.min(videoTime, durationSeconds || 0)}
+                    onChange={(ev) => {
+                      const next = Number(ev.target.value);
+                      if (previewVideoRef.current && Number.isFinite(next)) {
+                        previewVideoRef.current.currentTime = next;
+                      }
+                      setVideoTime(next);
+                    }}
+                    className="h-1.5 flex-1 accent-primary cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] font-semibold tabular-nums text-white/85 whitespace-nowrap shrink-0">
+                    {formatMediaTime(videoTime)} / {formatMediaTime(durationSeconds)}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label={videoMuted ? "Unmute crop preview" : "Mute crop preview"}
+                  onClick={() => {
+                    const next = !videoMuted;
+                    setVideoMuted(next);
+                    if (previewVideoRef.current) previewVideoRef.current.muted = next;
+                  }}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white/85 hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  {videoMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Clean Aspect Ratio Dropdown + Reset */}
@@ -756,7 +802,7 @@ export function TaoCropperSection({
               data-testid="tao-cropper-crop-btn"
               disabled={isCropping || !selectedFile}
               onClick={() => void handleCrop()}
-              className="w-full h-11 rounded-xl font-bold text-sm gap-2 shadow-md shadow-primary/20 cursor-pointer"
+              className="w-full h-12 rounded-2xl font-bold text-sm gap-2 shadow-md shadow-primary/20 cursor-pointer"
             >
               {isCropping ? (
                 <>
@@ -776,21 +822,18 @@ export function TaoCropperSection({
           {croppedOutput && (
             <div
               data-testid="tao-cropper-output-card"
-              className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2.5"
+              className="rounded-2xl border border-emerald-500/35 bg-emerald-500/5 p-3.5 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="text-xs font-bold text-foreground truncate">
+                  <span className="text-sm font-bold text-foreground truncate">
                     Cropped ({pixelCrop.width}×{pixelCrop.height} · .{croppedOutput.extension})
                   </span>
                 </div>
-                <Badge
-                  variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 font-mono text-[10px]"
-                >
+                <span className="font-mono text-xs font-bold text-emerald-400 tabular-nums shrink-0">
                   {formatBytes(croppedOutput.size)}
-                </Badge>
+                </span>
               </div>
 
               <div>
@@ -799,9 +842,7 @@ export function TaoCropperSection({
                     src={croppedOutput.previewUrl}
                     title={`Cropped Video (.${croppedOutput.extension})`}
                     subtitle={`${pixelCrop.width}×${pixelCrop.height} · ${formatBytes(croppedOutput.size)}`}
-                    compact
-                    maxHeightClassName="max-h-44"
-                    className="rounded-xl"
+                    size="large"
                   />
                 ) : (
                   <CustomImagePreview
@@ -809,24 +850,24 @@ export function TaoCropperSection({
                     alt="Cropped output preview"
                     title={`Cropped Image (.${croppedOutput.extension})`}
                     subtitle={`${pixelCrop.width}×${pixelCrop.height} · ${formatBytes(croppedOutput.size)}`}
-                    maxHeightClassName="max-h-44"
+                    maxHeightClassName="max-h-80"
                   />
                 )}
               </div>
 
               {savedInfo && (
-                <p className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] text-emerald-200 truncate">
+                <p className="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200 truncate">
                   Saved to <strong>Documents/{savedInfo.folder}/{savedInfo.filename}</strong>
                 </p>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   type="button"
                   data-testid="tao-cropper-save-btn"
                   disabled={isSaving}
                   onClick={() => void handleSave()}
-                  className="h-10 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
+                  className="h-12 rounded-2xl font-bold text-xs gap-1.5 cursor-pointer"
                 >
                   {isSaving ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -844,7 +885,7 @@ export function TaoCropperSection({
                   data-testid="tao-cropper-share-btn"
                   disabled={isSaving}
                   onClick={() => void handleShare()}
-                  className="h-10 rounded-xl font-bold text-xs gap-1.5 border-primary/35 text-primary hover:bg-primary/10 cursor-pointer"
+                  className="h-12 rounded-2xl font-bold text-xs gap-1.5 border-primary/35 text-primary hover:bg-primary/10 cursor-pointer"
                 >
                   <Share2 className="w-4 h-4" />
                   <span>Share</span>

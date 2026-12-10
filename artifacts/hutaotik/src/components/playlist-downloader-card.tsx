@@ -43,6 +43,7 @@ import {
   startLiveDownloadNotif,
   updateLiveDownloadNotif,
 } from "@/lib/notifications";
+import { isWebEdition } from "@/lib/web-edition";
 import { useToast } from "@/hooks/use-toast";
 
 export type TrackDownloadStatus = "idle" | "queued" | "downloading" | "saved" | "error";
@@ -93,6 +94,7 @@ export function PlaylistDownloaderCard({
   fetchTrackBlob,
   headerExtra,
 }: PlaylistDownloaderCardProps) {
+  const webMode = isWebEdition();
   const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(tracks.map((t) => t.id)),
@@ -743,45 +745,47 @@ export function PlaylistDownloaderCard({
         </div>
       </div>
 
-      {/* Save Destination Mode: ZIP File vs New Folder */}
+      {/* Save Destination Mode: ZIP File vs New Folder (New Folder is Android APK only) */}
       <div className="px-4 py-3 border-t border-border/60 space-y-3">
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Save selected tracks as</p>
-          <div
-            role="group"
-            aria-label="Save mode"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-secondary/70 border border-border/70"
-          >
-            <button
-              type="button"
-              data-testid="playlist-save-mode-zip"
-              disabled={downloading}
-              onClick={() => setSaveMode("zip")}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
-                saveMode === "zip"
-                  ? "bg-card text-foreground shadow-sm border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+        {!webMode && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Save selected tracks as</p>
+            <div
+              role="group"
+              aria-label="Save mode"
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-secondary/70 border border-border/70"
             >
-              <Package className={`w-4 h-4 shrink-0 ${saveMode === "zip" ? brandColorClass : ""}`} />
-              <span>ZIP File</span>
-            </button>
-            <button
-              type="button"
-              data-testid="playlist-save-mode-folder"
-              disabled={downloading}
-              onClick={() => setSaveMode("folder")}
-              className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
-                saveMode === "folder"
-                  ? "bg-card text-foreground shadow-sm border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <FolderPlus className={`w-4 h-4 shrink-0 ${saveMode === "folder" ? brandColorClass : ""}`} />
-              <span>New Folder</span>
-            </button>
+              <button
+                type="button"
+                data-testid="playlist-save-mode-zip"
+                disabled={downloading}
+                onClick={() => setSaveMode("zip")}
+                className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+                  saveMode === "zip"
+                    ? "bg-card text-foreground shadow-sm border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Package className={`w-4 h-4 shrink-0 ${saveMode === "zip" ? brandColorClass : ""}`} />
+                <span>ZIP File</span>
+              </button>
+              <button
+                type="button"
+                data-testid="playlist-save-mode-folder"
+                disabled={downloading}
+                onClick={() => setSaveMode("folder")}
+                className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+                  saveMode === "folder"
+                    ? "bg-card text-foreground shadow-sm border border-border/80"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <FolderPlus className={`w-4 h-4 shrink-0 ${saveMode === "folder" ? brandColorClass : ""}`} />
+                <span>New Folder</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Custom Archive / Folder Name */}
         <div className="space-y-1.5">
@@ -789,7 +793,7 @@ export function PlaylistDownloaderCard({
             htmlFor={`playlist-output-name-${platform}`}
             className="text-xs font-medium text-muted-foreground block"
           >
-            {saveMode === "zip" ? "ZIP file name" : "New folder name"}
+            {webMode || saveMode === "zip" ? "ZIP file name" : "New folder name"}
           </label>
           <div className="flex items-center gap-2">
             <Input
@@ -799,19 +803,21 @@ export function PlaylistDownloaderCard({
               value={outputName}
               onChange={(e) => setOutputName(e.target.value)}
               disabled={downloading}
-              placeholder={saveMode === "zip" ? "My Playlist" : "My Playlist Folder"}
+              placeholder={webMode || saveMode === "zip" ? "My Playlist" : "My Playlist Folder"}
               className="h-10 text-xs bg-secondary/50 border-border/80 rounded-xl"
             />
-            {saveMode === "zip" && (
+            {(webMode || saveMode === "zip") && (
               <span className="text-xs font-mono text-muted-foreground shrink-0">.zip</span>
             )}
           </div>
           <p className="text-[11px] text-muted-foreground leading-snug">
-            {saveMode === "zip"
-              ? `Saves as ${folderName ? `${folderName}/` : ""}${cleanPreviewName}.zip containing all selected tracks.`
-              : directFolderAvailable
-                ? `Creates ${folderName ? `${folderName}/` : ""}${cleanPreviewName} and saves each selected track inside it.`
-                : `Downloads each track directly (or pick a folder on Android/Chrome/Edge to auto-create ${cleanPreviewName}/).`}
+            {webMode
+              ? `Downloads ${cleanPreviewName}.zip containing all selected tracks to your browser downloads.`
+              : saveMode === "zip"
+                ? `Saves as ${folderName ? `${folderName}/` : ""}${cleanPreviewName}.zip containing all selected tracks.`
+                : directFolderAvailable
+                  ? `Creates ${folderName ? `${folderName}/` : ""}${cleanPreviewName} and saves each selected track inside it.`
+                  : `Downloads each track directly (or pick a folder on Android/Chrome/Edge to auto-create ${cleanPreviewName}/).`}
           </p>
         </div>
 
@@ -856,7 +862,7 @@ export function PlaylistDownloaderCard({
         )}
 
         {/* Action Buttons */}
-        {!folderName ? (
+        {!webMode && !folderName ? (
           <Button
             type="button"
             onClick={() => onOpenFolderPicker?.()}
@@ -896,13 +902,13 @@ export function PlaylistDownloaderCard({
             <Download className="w-4 h-4 mr-2" />
             {selectedTracks.length === 0
               ? "Select Tracks to Download"
-              : saveMode === "zip"
+              : webMode || saveMode === "zip"
                 ? `Download ${selectedTracks.length} ${selectedTracks.length === 1 ? "Song" : "Songs"} as ZIP`
                 : `Download ${selectedTracks.length} ${selectedTracks.length === 1 ? "Song" : "Songs"} to New Folder`}
           </Button>
         )}
 
-        {folderName && !downloading && (
+        {!webMode && folderName && !downloading && (
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
             <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="truncate">

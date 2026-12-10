@@ -59,6 +59,18 @@ import {
   type FleetActivityItem,
 } from "@/components/admin-monitoring-panel";
 import { DatabaseSettingsPanel } from "@/components/database-settings-panel";
+import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
+import {
+  AdminWebEditionPanel,
+  type WebEditionSettingsPayload,
+} from "@/components/admin-web-edition-panel";
+import type { WebAdMode, WebSponsorAd } from "@workspace/api-client-react";
+import {
+  countUnavailableDownloaders,
+  normalizeUnavailableDownloaders,
+  type DownloadPlatformId,
+  type UnavailableDownloadersMap,
+} from "@/lib/downloader-status";
 import type { CloudBroadcastAccent, CloudBroadcastKind } from "@/lib/cloud-broadcasts";
 import {
   cancelNativeApkUpload,
@@ -432,6 +444,22 @@ export default function AdminPublisher() {
   const [cloudKind, setCloudKind] = useState<CloudBroadcastKind>("update");
   const [sendingCloudBroadcast, setSendingCloudBroadcast] = useState(false);
   const [deletingCloudId, setDeletingCloudId] = useState<string | null>(null);
+  const [unavailableDownloaders, setUnavailableDownloaders] = useState<UnavailableDownloadersMap>({});
+  const [savingDownloaderStatus, setSavingDownloaderStatus] = useState<DownloadPlatformId | null>(null);
+  const [downloaderStatusError, setDownloaderStatusError] = useState<string | null>(null);
+  const [webEditionSettings, setWebEditionSettings] = useState<WebEditionSettingsPayload>({
+    webAppDownloadUrl: null,
+    webAdMinSeconds: 10,
+    webAdMaxSeconds: 30,
+    webAdNetworkUrl: null,
+    webAdMode: "both",
+    webSponsorAds: [],
+  });
+  const [savingWebEdition, setSavingWebEdition] = useState(false);
+  const [webEditionFeedback, setWebEditionFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [dbDialogOpen, setDbDialogOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
   const [suggestionCounts, setSuggestionCounts] = useState<SuggestionCounts>({
@@ -502,13 +530,14 @@ export default function AdminPublisher() {
     }
     try {
       const headers = getAdminHeaders(false);
-      const [releasesRes, annRes, sugRes, pushRes, reqRes, cloudRes] = await Promise.all([
+      const [releasesRes, annRes, sugRes, pushRes, reqRes, cloudRes, settingsRes] = await Promise.all([
         fetch(apiUrl("/api/admin/app-updates"), { headers, cache: "no-store" }),
         fetch(apiUrl("/api/admin/announcements"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl(`/api/admin/suggestions?sort=${suggestionSort}`), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/push-notifications"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/app-update-requests"), { headers, cache: "no-store" }).catch(() => null),
         fetch(apiUrl("/api/admin/cloud-broadcasts"), { headers, cache: "no-store" }).catch(() => null),
+        fetch(apiUrl("/api/admin/settings"), { headers, cache: "no-store" }).catch(() => null),
       ]);
 
       if (releasesRes.status === 401) {
@@ -606,6 +635,41 @@ export default function AdminPublisher() {
           setCloudConnectedStreams(cloudData.connectedUserStreams);
         }
       }
+      if (settingsRes && settingsRes.ok) {
+        const settingsData = await readApiResponse(settingsRes);
+        if (isRecord(settingsData.unavailableDownloaders)) {
+          setUnavailableDownloaders(
+            normalizeUnavailableDownloaders(settingsData.unavailableDownloaders as Record<string, string>),
+          );
+        } else {
+          setUnavailableDownloaders({});
+        }
+        setWebEditionSettings({
+          webAppDownloadUrl:
+            typeof settingsData.webAppDownloadUrl === "string"
+              ? settingsData.webAppDownloadUrl
+              : null,
+          webAdMinSeconds:
+            typeof settingsData.webAdMinSeconds === "number"
+              ? settingsData.webAdMinSeconds
+              : 10,
+          webAdMaxSeconds:
+            typeof settingsData.webAdMaxSeconds === "number"
+              ? settingsData.webAdMaxSeconds
+              : 30,
+          webAdNetworkUrl:
+            typeof settingsData.webAdNetworkUrl === "string"
+              ? settingsData.webAdNetworkUrl
+              : null,
+          webAdMode:
+            settingsData.webAdMode === "sponsors" || settingsData.webAdMode === "network"
+              ? (settingsData.webAdMode as WebAdMode)
+              : "both",
+          webSponsorAds: Array.isArray(settingsData.webSponsorAds)
+            ? (settingsData.webSponsorAds as WebSponsorAd[])
+            : [],
+        });
+      }
     } catch (cause) {
       if (!options?.silent) {
         setDbError(cause instanceof Error ? cause.message : "Could not load the app database.");
@@ -616,6 +680,104 @@ export default function AdminPublisher() {
       }
     }
   }, [isUnlocked, getAdminHeaders, handleUnauthorized, suggestionSort]);
+
+  const updateUnavailableDownloaders = useCallback(
+    async (nextMap: UnavailableDownloadersMap, changedPlatform: DownloadPlatformId) => {
+      const previous = unavailableDownloaders;
+      setUnavailableDownloaders(nextMap);
+      setSavingDownloaderStatus(changedPlatform);
+      setDownloaderStatusError(null);
+      try {
+        const res = await fetch(apiUrl("/api/admin/settings"), {
+          method: "PUT",
+          headers: getAdminHeaders(true),
+          body: JSON.stringify({ unavailableDownloaders: nextMap }),
+        });
+        if (res.status === 401) {
+          setUnavailableDownloaders(previous);
+          handleUnauthorized();
+          return;
+        }
+        const data = await readApiResponse(res);
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === "string"
+              ? data.error
+              : `Could not update downloader status (HTTP ${res.status}).`,
+          );
+        }
+        if (isRecord(data.unavailableDownloaders)) {
+          setUnavailableDownloaders(
+            normalizeUnavailableDownloaders(data.unavailableDownloaders as Record<string, string>),
+          );
+        }
+      } catch (cause) {
+        setUnavailableDownloaders(previous);
+        setDownloaderStatusError(
+          cause instanceof Error ? cause.message : "Could not save downloader status.",
+        );
+      } finally {
+        setSavingDownloaderStatus(null);
+      }
+    },
+    [unavailableDownloaders, getAdminHeaders, handleUnauthorized],
+  );
+
+  const updateWebEditionSettings = useCallback(
+    async (nextSettings: WebEditionSettingsPayload) => {
+      setSavingWebEdition(true);
+      setWebEditionFeedback(null);
+      try {
+        const res = await fetch(apiUrl("/api/admin/settings"), {
+          method: "PUT",
+          headers: getAdminHeaders(true),
+          body: JSON.stringify(nextSettings),
+        });
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        const data = await readApiResponse(res);
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === "string"
+              ? data.error
+              : `Could not update Web Edition settings (HTTP ${res.status}).`,
+          );
+        }
+        setWebEditionSettings({
+          webAppDownloadUrl:
+            typeof data.webAppDownloadUrl === "string" ? data.webAppDownloadUrl : null,
+          webAdMinSeconds:
+            typeof data.webAdMinSeconds === "number" ? data.webAdMinSeconds : 10,
+          webAdMaxSeconds:
+            typeof data.webAdMaxSeconds === "number" ? data.webAdMaxSeconds : 30,
+          webAdNetworkUrl:
+            typeof data.webAdNetworkUrl === "string" ? data.webAdNetworkUrl : null,
+          webAdMode:
+            data.webAdMode === "sponsors" || data.webAdMode === "network"
+              ? (data.webAdMode as WebAdMode)
+              : "both",
+          webSponsorAds: Array.isArray(data.webSponsorAds)
+            ? (data.webSponsorAds as WebSponsorAd[])
+            : [],
+        });
+        setWebEditionFeedback({
+          type: "success",
+          text: "Web Edition & Ads settings saved and synced live.",
+        });
+      } catch (cause) {
+        setWebEditionFeedback({
+          type: "error",
+          text:
+            cause instanceof Error ? cause.message : "Could not save Web Edition settings.",
+        });
+      } finally {
+        setSavingWebEdition(false);
+      }
+    },
+    [getAdminHeaders, handleUnauthorized],
+  );
 
   useEffect(() => {
     if (isUnlocked) {
@@ -1886,6 +2048,32 @@ export default function AdminPublisher() {
                       </span>
                     )}
                   </TabsTrigger>
+                  <TabsTrigger
+                    value="downloader-status"
+                    data-testid="admin-tab-downloader-status"
+                    className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <span>Download Ops</span>
+                    {countUnavailableDownloaders(unavailableDownloaders) > 0 && (
+                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-400 tabular-nums">
+                        {countUnavailableDownloaders(unavailableDownloaders)}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="web-edition"
+                    data-testid="admin-tab-web-edition"
+                    className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap"
+                  >
+                    <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>Web &amp; Ads</span>
+                    {webEditionSettings.webSponsorAds.filter((a) => a.enabled).length > 0 && (
+                      <span className="rounded-full bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary tabular-nums">
+                        {webEditionSettings.webSponsorAds.filter((a) => a.enabled).length}
+                      </span>
+                    )}
+                  </TabsTrigger>
                   <TabsTrigger value="releases" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">
                     <Database className="h-3.5 w-3.5 shrink-0" />
                     <span>DB ({releases.length})</span>
@@ -1923,6 +2111,48 @@ export default function AdminPublisher() {
                   deletingId={deletingCloudId}
                   onSend={sendCloudBroadcast}
                   onDelete={deleteCloudBroadcast}
+                />
+              </TabsContent>
+
+              {/* ── TAB: UNAVAILABLE DOWNLOAD OPTIONS STATUS ─────────── */}
+              <TabsContent value="downloader-status" className="mt-4 space-y-3">
+                {downloaderStatusError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{downloaderStatusError}</span>
+                  </div>
+                )}
+                <AdminDownloaderStatusPanel
+                  value={unavailableDownloaders}
+                  savingPlatform={savingDownloaderStatus}
+                  onChange={updateUnavailableDownloaders}
+                />
+              </TabsContent>
+
+              {/* ── TAB: WEB EDITION & DOWNLOAD ADS MANAGER ──────────── */}
+              <TabsContent value="web-edition" className="mt-4 space-y-3">
+                {webEditionFeedback && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+                      webEditionFeedback.type === "error"
+                        ? "border-destructive/30 bg-destructive/10 text-destructive"
+                        : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                    }`}
+                  >
+                    {webEditionFeedback.type === "error" ? (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    )}
+                    <span>{webEditionFeedback.text}</span>
+                  </div>
+                )}
+                <AdminWebEditionPanel
+                  value={webEditionSettings}
+                  latestReleaseVersion={releases[0]?.versionName ?? null}
+                  saving={savingWebEdition}
+                  getUploadHeaders={() => getAdminHeaders(false)}
+                  onSave={updateWebEditionSettings}
                 />
               </TabsContent>
 

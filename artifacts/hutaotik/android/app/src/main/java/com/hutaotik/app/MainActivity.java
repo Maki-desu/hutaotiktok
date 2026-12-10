@@ -97,7 +97,7 @@ public class MainActivity extends BridgeActivity {
         "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
         "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
         "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika",
-        "hiyuki", "iroha", "aemeath"
+        "hiyuki", "iroha", "aemeath", "mornye"
     };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();
@@ -197,6 +197,7 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService mediaExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private final Object ytDlpUpdateLock = new Object();
+    private static final AtomicBoolean YOUTUBE_EMERGENCY_UPDATE_ATTEMPTED = new AtomicBoolean(false);
     private volatile BroadcastReceiver activeUpdateReceiver;
     private volatile AtomicBoolean activeUpdatePollCancelled;
     private volatile boolean youtubeUpdateChecked;
@@ -957,52 +958,27 @@ public class MainActivity extends BridgeActivity {
                         ensureYouTubeDownloader();
                         task.updateProgress(45, 0, 0, -1, "Reading YouTube video formats…");
                         task.checkCancelled();
-                        VideoInfo info = null;
-                        Throwable firstInfoErr = null;
-                        try {
-                            info = YoutubeDL.getInstance().getInfo(createYouTubeRequest(safeUrl));
-                        } catch (Throwable err) {
-                            firstInfoErr = err;
-                        }
-                        if (info == null || info.getFormats() == null || info.getFormats().isEmpty()) {
-                            try {
-                                info = YoutubeDL.getInstance().getInfo(createYouTubeFallbackRequest(safeUrl));
-                            } catch (Throwable retryErr) {
-                                if (info == null) {
-                                    throw (firstInfoErr != null ? firstInfoErr : retryErr);
-                                }
-                            }
-                        }
+                        VideoInfo info = fetchYouTubeVideoInfoWithFallback(safeUrl, task);
                         task.checkCancelled();
                         task.updateProgress(90, 0, 0, -1, "Preparing download qualities…");
-                        String audioId = null;
-                        String fallbackAudioId = null;
+                        boolean hasAudioStream = false;
                         java.util.ArrayList<com.yausername.youtubedl_android.mapper.VideoFormat> rawFormats =
                             info.getFormats() != null ? info.getFormats() : new java.util.ArrayList<>();
                         for (com.yausername.youtubedl_android.mapper.VideoFormat format : rawFormats) {
                             String audioCodec = format.getAcodec();
-                            String formatId = format.getFormatId();
-                            if ("none".equals(format.getVcodec()) &&
-                                audioCodec != null && !"none".equals(audioCodec) &&
-                                formatId != null && formatId.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}")) {
-                                if (audioCodec.startsWith("mp4a") && "m4a".equals(format.getExt())) {
-                                    audioId = formatId;
-                                } else if (fallbackAudioId == null) {
-                                    fallbackAudioId = formatId;
-                                }
+                            if (audioCodec != null && !"none".equals(audioCodec)) {
+                                hasAudioStream = true;
+                                break;
                             }
                         }
-                        if (audioId == null) audioId = fallbackAudioId;
 
-                        TreeMap<Integer, String> availableFormats = new TreeMap<>((a, b) -> b.compareTo(a));
+                        TreeMap<Integer, Boolean> availableHeights = new TreeMap<>((a, b) -> b.compareTo(a));
                         for (com.yausername.youtubedl_android.mapper.VideoFormat format : rawFormats) {
                             String videoCodec = format.getVcodec();
                             String audioCodec = format.getAcodec();
-                            String formatId = format.getFormatId();
                             String ext = format.getExt();
-                            if (videoCodec == null || "none".equals(videoCodec) ||
-                                formatId == null || !formatId.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}") ||
-                                format.getHeight() <= 0) {
+                            int height = format.getHeight();
+                            if (videoCodec == null || "none".equals(videoCodec) || height < 144 || height > 4320) {
                                 continue;
                             }
                             if (ext != null && !"mp4".equals(ext) && !"webm".equals(ext) && !"m3u8".equals(ext)) {
@@ -1010,19 +986,20 @@ public class MainActivity extends BridgeActivity {
                             }
 
                             boolean needsMux = audioCodec == null || "none".equals(audioCodec);
-                            if (needsMux && audioId == null) continue;
-                            availableFormats.put(
-                                format.getHeight(),
-                                needsMux ? formatId + "+" + audioId : formatId
-                            );
+                            if (needsMux && !hasAudioStream) continue;
+                            Boolean existingNeedsMux = availableHeights.get(height);
+                            if (existingNeedsMux == null || (existingNeedsMux && !needsMux)) {
+                                availableHeights.put(height, needsMux);
+                            }
                         }
 
                         JSONArray formats = new JSONArray();
-                        for (Map.Entry<Integer, String> entry : availableFormats.entrySet()) {
+                        for (Map.Entry<Integer, Boolean> entry : availableHeights.entrySet()) {
+                            String qualityPreset = entry.getKey() + "p";
                             JSONObject format = new JSONObject();
-                            format.put("formatStr", entry.getValue());
-                            format.put("qualityLabel", entry.getKey() + "p");
-                            format.put("needsMux", entry.getValue().contains("+"));
+                            format.put("formatStr", qualityPreset);
+                            format.put("qualityLabel", qualityPreset);
+                            format.put("needsMux", Boolean.TRUE.equals(entry.getValue()));
                             formats.put(format);
                         }
                         if (formats.length() == 0) {
@@ -1080,7 +1057,7 @@ public class MainActivity extends BridgeActivity {
                         ensureYouTubeUrl(url);
                         ensureYouTubeDownloader();
                         task.checkCancelled();
-                        outputDir = downloadYouTubeFile(url, formatStr, requestId);
+                        outputDir = downloadYouTubeFile(url, formatStr, requestId, task);
                         task.checkCancelled();
                         File output = findYouTubeOutput(outputDir, "audio".equals(formatStr));
                         task.updateProgress(95, 0, 0, -1, "Saving to device folder…");
@@ -1712,6 +1689,105 @@ public class MainActivity extends BridgeActivity {
                     } finally {
                         if (inputFile != null) inputFile.delete();
                         if (workDir != null) deleteYouTubeTempDirectory(workDir);
+                    }
+                },
+                null
+            );
+        }
+
+        @JavascriptInterface
+        public void reverseTempVideo(
+            String saveId,
+            String audioMode,
+            double speedMultiplier,
+            boolean boomerang,
+            double durationSeconds,
+            String requestId
+        ) {
+            Context appCtx = getApplicationContext();
+            DownloadForegroundService.runBackgroundTask(
+                appCtx,
+                requestId,
+                boomerang ? "TaoReverser · Building boomerang" : "TaoReverser · Reversing video",
+                "TaoReverser",
+                false,
+                (task) -> {
+                    File inputFile = saveId != null ? pendingBlobFiles.remove(saveId) : null;
+                    File outputDir = null;
+                    try {
+                        if (inputFile == null || !inputFile.exists() || inputFile.length() <= 0) {
+                            throw new IllegalStateException("Source video file was missing.");
+                        }
+                        File cacheRoot = new File(appCtx.getCacheDir(), "taoconverter");
+                        if (!cacheRoot.exists() && !cacheRoot.mkdirs()) {
+                            throw new IllegalStateException("Could not create TaoReverser cache folder.");
+                        }
+                        String convertedId = UUID.randomUUID().toString();
+                        outputDir = new File(cacheRoot, "rev_out_" + convertedId);
+                        if (!outputDir.mkdirs()) {
+                            throw new IllegalStateException("Could not allocate temporary reverse folder.");
+                        }
+
+                        task.updateProgress(5, 0, 0, -1, boomerang ? "Preparing boomerang…" : "Preparing video reverser…");
+
+                        TaoMediaConverter.ConvertedResult reversed = TaoMediaConverter.reverseVideo(
+                            inputFile,
+                            outputDir,
+                            audioMode,
+                            speedMultiplier,
+                            boomerang,
+                            durationSeconds,
+                            (args, maxDurationSec, startPct, endPct, statusLabel) -> {
+                                ensureBundledFfmpeg();
+                                task.updateProgress(startPct, 0, 0, -1, statusLabel);
+                                runBundledFfmpeg(args, maxDurationSec, requestId, startPct, endPct, statusLabel);
+                            },
+                            (pct, status) -> {
+                                task.updateProgress(pct, 0, 0, -1, status);
+                                sendDownloadProgress(requestId, pct, 0, 0, -1, status);
+                            }
+                        );
+
+                        String prefix = boomerang ? "Taoboomerang_" : "Taoreverse_";
+                        File stableFile = new File(cacheRoot, prefix + convertedId + "." + reversed.extension);
+                        if (!reversed.file.renameTo(stableFile)) {
+                            try (FileOutputStream fos = new FileOutputStream(stableFile)) {
+                                MediaFolderSaver.copyFile(reversed.file, fos);
+                            }
+                            reversed.file.delete();
+                        }
+                        deleteYouTubeTempDirectory(outputDir);
+                        outputDir = null;
+
+                        ConvertedMediaEntry entry = new ConvertedMediaEntry(
+                            stableFile,
+                            reversed.mimeType,
+                            reversed.extension
+                        );
+                        convertedMediaFiles.put(convertedId, entry);
+
+                        task.updateProgress(100, stableFile.length(), stableFile.length(), -1, "Reverse complete");
+                        task.markCompleted(
+                            (boomerang ? "Boomerang " : "Reversed ") +
+                                reversed.extension.toUpperCase(Locale.ROOT) + " (" +
+                                HutaoNotificationHelper.formatBytes(stableFile.length()) + ")",
+                            null,
+                            reversed.mimeType
+                        );
+
+                        JSONObject response = new JSONObject();
+                        response.put("convertedId", convertedId);
+                        response.put("size", stableFile.length());
+                        response.put("filePath", stableFile.getAbsolutePath());
+                        response.put("mimeType", reversed.mimeType);
+                        response.put("extension", reversed.extension);
+                        sendMediaResult(requestId, response);
+                    } catch (Throwable e) {
+                        task.markFailed(e.getMessage());
+                        sendMediaError(requestId, e);
+                    } finally {
+                        if (inputFile != null) inputFile.delete();
+                        if (outputDir != null) deleteYouTubeTempDirectory(outputDir);
                     }
                 },
                 null
@@ -2494,56 +2570,204 @@ public class MainActivity extends BridgeActivity {
             .addOption("--add-header", "Referer:https://www.facebook.com/");
     }
 
-    private YoutubeDLRequest createYouTubeRequest(String url) {
-        return new YoutubeDLRequest(url)
+    private static final class YouTubeClientProfile {
+        final String extractorArgs;
+        final boolean forceIpv4;
+        final String retryLabel;
+
+        YouTubeClientProfile(String extractorArgs, boolean forceIpv4, String retryLabel) {
+            this.extractorArgs = extractorArgs;
+            this.forceIpv4 = forceIpv4;
+            this.retryLabel = retryLabel;
+        }
+    }
+
+    private static final YouTubeClientProfile[] YOUTUBE_CLIENT_PROFILES = new YouTubeClientProfile[] {
+        new YouTubeClientProfile("youtube:skip=translated_subs", false, "standard stream"),
+        new YouTubeClientProfile("youtube:player_client=tv,web_safari;skip=translated_subs", true, "TV/Safari stream"),
+        new YouTubeClientProfile("youtube:player_client=android_vr,mweb,web_embedded;skip=translated_subs", false, "mobile fallback stream"),
+        new YouTubeClientProfile("youtube:player_client=ios,android;skip=translated_subs", true, "direct mobile stream"),
+    };
+
+    private YoutubeDLRequest createYouTubeProfileRequest(
+        String url,
+        YouTubeClientProfile profile,
+        boolean clearCache
+    ) {
+        YoutubeDLRequest request = new YoutubeDLRequest(url)
             .addOption("--no-playlist")
             .addOption("--no-warnings")
             .addOption("--no-check-certificates")
-            .addOption("--extractor-args", "youtube:player_client=android_vr,android_sdkless,web;skip=translated_subs")
+            .addOption("--no-cache-dir")
+            .addOption("--retries", "3")
+            .addOption("--fragment-retries", "3")
+            .addOption("--extractor-args", profile.extractorArgs)
             .addOption("--socket-timeout", "15");
+        if (profile.forceIpv4) {
+            request.addOption("--force-ipv4");
+        }
+        if (clearCache) {
+            request.addOption("--rm-cache-dir");
+        }
+        return request;
     }
 
-    private YoutubeDLRequest createYouTubeFallbackRequest(String url) {
-        return new YoutubeDLRequest(url)
-            .addOption("--no-playlist")
-            .addOption("--no-warnings")
-            .addOption("--no-check-certificates")
-            .addOption("--extractor-args", "youtube:skip=translated_subs")
-            .addOption("--socket-timeout", "15");
+    private boolean isRetryableYouTubeBlockError(Throwable err) {
+        if (err == null) return false;
+        StringBuilder sb = new StringBuilder();
+        Throwable cur = err;
+        int depth = 0;
+        while (cur != null && depth < 4) {
+            if (cur.getMessage() != null) {
+                sb.append(' ').append(cur.getMessage());
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        String msg = sb.toString().toLowerCase(Locale.ROOT);
+        return msg.contains("403") ||
+            msg.contains("forbidden") ||
+            msg.contains("nsig") ||
+            msg.contains("sabr") ||
+            msg.contains("signature") ||
+            msg.contains("po token") ||
+            msg.contains("unable to extract") ||
+            msg.contains("requested format is not available") ||
+            msg.contains("sign in");
     }
 
-    private String resolveNativeYouTubeFormatSelector(String formatStr, boolean audio) {
+    private boolean tryImmediateYtDlpUpdateIfBlocked(
+        Context appContext,
+        DownloadForegroundService.TaskContext task
+    ) {
+        if (!YOUTUBE_EMERGENCY_UPDATE_ATTEMPTED.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            if (task != null) {
+                task.checkCancelled();
+                task.updateProgress(10, 0, 0, -1, "Updating YouTube engine to bypass 403…");
+            }
+            YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(
+                appContext,
+                YoutubeDL.UpdateChannel._NIGHTLY
+            );
+            Log.i(TAG, "On-demand yt-dlp nightly update completed: " + status);
+            if (status == YoutubeDL.UpdateStatus.DONE || status == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) {
+                android.content.SharedPreferences prefs =
+                    appContext.getSharedPreferences("hutaotik_ytdlp", MODE_PRIVATE);
+                prefs.edit().putLong("last_update_check_ms", System.currentTimeMillis()).apply();
+            }
+            return status == YoutubeDL.UpdateStatus.DONE;
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            throw cancelled;
+        } catch (Throwable updateErr) {
+            Log.w(TAG, "On-demand yt-dlp nightly update failed safely.", updateErr);
+            return false;
+        }
+    }
+
+    private VideoInfo fetchYouTubeVideoInfoWithFallback(
+        String safeUrl,
+        DownloadForegroundService.TaskContext task
+    ) throws Exception {
+        Throwable lastErr = null;
+        for (int i = 0; i < 3; i++) {
+            if (task != null) task.checkCancelled();
+            try {
+                VideoInfo info = YoutubeDL.getInstance().getInfo(
+                    createYouTubeProfileRequest(safeUrl, YOUTUBE_CLIENT_PROFILES[i], false)
+                );
+                if (info != null && info.getFormats() != null && !info.getFormats().isEmpty()) {
+                    return info;
+                }
+                if (info != null && i == 2) {
+                    return info;
+                }
+            } catch (java.util.concurrent.CancellationException cancelled) {
+                throw cancelled;
+            } catch (Throwable err) {
+                lastErr = err;
+            }
+        }
+        if (isRetryableYouTubeBlockError(lastErr) &&
+            tryImmediateYtDlpUpdateIfBlocked(getApplicationContext(), task)) {
+            if (task != null) task.checkCancelled();
+            return YoutubeDL.getInstance().getInfo(
+                createYouTubeProfileRequest(safeUrl, YOUTUBE_CLIENT_PROFILES[0], true)
+            );
+        }
+        if (lastErr instanceof Exception) {
+            throw (Exception) lastErr;
+        }
+        throw new IllegalStateException(
+            lastErr != null && lastErr.getMessage() != null
+                ? lastErr.getMessage()
+                : "Could not read YouTube video formats."
+        );
+    }
+
+    private boolean isHeightPresetFormatStr(String formatStr) {
+        return formatStr != null && formatStr.matches("\\d{3,4}p");
+    }
+
+    private String resolveNativeYouTubeFormatSelector(String formatStr, boolean audio, boolean relaxRawFormatId) {
         if (audio) {
             return "bestaudio[ext=m4a]/bestaudio/best";
         }
-        if ("1080p".equals(formatStr)) {
-            return "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best";
+        if (isHeightPresetFormatStr(formatStr)) {
+            String height = formatStr.substring(0, formatStr.length() - 1);
+            return "bestvideo[height<=" + height + "][ext=mp4]+bestaudio[ext=m4a]/" +
+                "bestvideo[height<=" + height + "]+bestaudio/" +
+                "best[height<=" + height + "][ext=mp4]/" +
+                "best[height<=" + height + "]/best";
         }
-        if ("720p".equals(formatStr)) {
-            return "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best";
-        }
-        if ("480p".equals(formatStr)) {
-            return "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best";
-        }
-        if ("360p".equals(formatStr)) {
-            return "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best";
-        }
-        if ("best".equals(formatStr)) {
-            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best";
+        if ("best".equals(formatStr) || relaxRawFormatId) {
+            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best";
         }
         return formatStr;
     }
 
-    private File downloadYouTubeFile(String url, String formatStr, String requestId) throws Exception {
+    private void executeNativeYouTubeAttempt(
+        String url,
+        YouTubeClientProfile profile,
+        String selector,
+        boolean audio,
+        boolean multiStream,
+        boolean clearCache,
+        File outputTemplate,
+        String requestId,
+        String statusLabel
+    ) throws Exception {
+        YoutubeDLRequest request = createYouTubeProfileRequest(url, profile, clearCache)
+            .addOption("-f", selector)
+            .addOption("-o", outputTemplate.getAbsolutePath());
+        if (audio) {
+            request.addOption("--extract-audio").addOption("--audio-format", "m4a");
+        } else {
+            request.addOption("--merge-output-format", "mp4")
+                .addOption("--remux-video", "mp4");
+        }
+        YoutubeDL.getInstance().execute(
+            request,
+            requestId,
+            createYtDlpProgressCallback(requestId, multiStream, statusLabel)
+        );
+    }
+
+    private File downloadYouTubeFile(
+        String url,
+        String formatStr,
+        String requestId,
+        DownloadForegroundService.TaskContext task
+    ) throws Exception {
         boolean audio = "audio".equals(formatStr);
-        boolean isPreset = "1080p".equals(formatStr) || "720p".equals(formatStr) ||
-            "480p".equals(formatStr) || "360p".equals(formatStr) || "best".equals(formatStr);
+        boolean isPreset = isHeightPresetFormatStr(formatStr) || "best".equals(formatStr);
         if (!audio && !isPreset &&
             (formatStr == null || !formatStr.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}(?:\\+[a-zA-Z0-9][a-zA-Z0-9_-]{0,23})?"))) {
             throw new IllegalArgumentException("Select a valid YouTube video quality.");
         }
         boolean multiStream = !audio && (isPreset || formatStr.contains("+"));
-        String selector = resolveNativeYouTubeFormatSelector(formatStr, audio);
 
         File outputDir = new File(new File(getCacheDir(), "youtube-downloads"), UUID.randomUUID().toString());
         if (!outputDir.mkdirs()) {
@@ -2551,55 +2775,88 @@ public class MainActivity extends BridgeActivity {
         }
 
         File outputTemplate = new File(outputDir, "youtube.%(ext)s");
-        YoutubeDLRequest primaryRequest = createYouTubeRequest(url)
-            .addOption("-f", selector)
-            .addOption("-o", outputTemplate.getAbsolutePath());
-        if (audio) {
-            primaryRequest.addOption("--extract-audio").addOption("--audio-format", "m4a");
-        } else {
-            primaryRequest.addOption("--merge-output-format", "mp4")
-                .addOption("--remux-video", "mp4");
-        }
-        try {
-            YoutubeDL.getInstance().execute(
-                primaryRequest,
-                requestId,
-                createYtDlpProgressCallback(
-                    requestId,
-                    multiStream,
-                    audio ? "Downloading YouTube audio…" : "Downloading YouTube video…"
-                )
-            );
-        } catch (Exception primaryErr) {
-            deleteYouTubeTempDirectory(outputDir);
-            if (!outputDir.mkdirs()) {
-                throw primaryErr;
-            }
-            YoutubeDLRequest fallbackRequest = createYouTubeFallbackRequest(url)
-                .addOption("-f", audio ? "bestaudio[ext=m4a]/bestaudio/best" : (isPreset ? selector : "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"))
-                .addOption("-o", outputTemplate.getAbsolutePath());
-            if (audio) {
-                fallbackRequest.addOption("--extract-audio").addOption("--audio-format", "m4a");
-            } else {
-                fallbackRequest.addOption("--merge-output-format", "mp4")
-                    .addOption("--remux-video", "mp4");
-            }
-            try {
-                YoutubeDL.getInstance().execute(
-                    fallbackRequest,
-                    requestId,
-                    createYtDlpProgressCallback(
-                        requestId,
-                        multiStream,
-                        audio ? "Retrying YouTube audio…" : "Retrying YouTube video…"
-                    )
-                );
-            } catch (Exception retryErr) {
+        Exception lastErr = null;
+
+        for (int i = 0; i < YOUTUBE_CLIENT_PROFILES.length; i++) {
+            if (task != null) task.checkCancelled();
+            if (i > 0) {
                 deleteYouTubeTempDirectory(outputDir);
-                throw retryErr;
+                if (!outputDir.mkdirs()) {
+                    throw lastErr != null
+                        ? lastErr
+                        : new IllegalStateException("Could not reset temporary YouTube download directory.");
+                }
+            }
+            YouTubeClientProfile profile = YOUTUBE_CLIENT_PROFILES[i];
+            String selector = resolveNativeYouTubeFormatSelector(formatStr, audio, i > 0);
+            String statusLabel = i == 0
+                ? (audio ? "Downloading YouTube audio…" : "Downloading YouTube video…")
+                : (audio ? "Retrying YouTube audio (" + profile.retryLabel + ")…" : "Retrying YouTube video (" + profile.retryLabel + ")…");
+            try {
+                executeNativeYouTubeAttempt(
+                    url,
+                    profile,
+                    selector,
+                    audio,
+                    multiStream,
+                    false,
+                    outputTemplate,
+                    requestId,
+                    statusLabel
+                );
+                return outputDir;
+            } catch (java.util.concurrent.CancellationException cancelled) {
+                deleteYouTubeTempDirectory(outputDir);
+                throw cancelled;
+            } catch (Exception err) {
+                if (task != null && task.isCancelled()) {
+                    deleteYouTubeTempDirectory(outputDir);
+                    throw new java.util.concurrent.CancellationException("Download cancelled.");
+                }
+                lastErr = err;
+                Log.w(TAG, "YouTube download attempt " + (i + 1) + " failed (" + profile.retryLabel + "): " + err.getMessage());
             }
         }
-        return outputDir;
+
+        // Self-healing pass: if YouTube returned 403/Forbidden or extraction errors, update yt-dlp nightly and retry
+        if (isRetryableYouTubeBlockError(lastErr) &&
+            tryImmediateYtDlpUpdateIfBlocked(getApplicationContext(), task)) {
+            for (int i = 0; i < 2; i++) {
+                if (task != null) task.checkCancelled();
+                deleteYouTubeTempDirectory(outputDir);
+                if (!outputDir.mkdirs()) {
+                    throw lastErr;
+                }
+                YouTubeClientProfile profile = YOUTUBE_CLIENT_PROFILES[i];
+                String selector = resolveNativeYouTubeFormatSelector(formatStr, audio, true);
+                try {
+                    executeNativeYouTubeAttempt(
+                        url,
+                        profile,
+                        selector,
+                        audio,
+                        multiStream,
+                        i == 0,
+                        outputTemplate,
+                        requestId,
+                        audio ? "Retrying YouTube audio with updated engine…" : "Retrying YouTube video with updated engine…"
+                    );
+                    return outputDir;
+                } catch (java.util.concurrent.CancellationException cancelled) {
+                    deleteYouTubeTempDirectory(outputDir);
+                    throw cancelled;
+                } catch (Exception err) {
+                    if (task != null && task.isCancelled()) {
+                        deleteYouTubeTempDirectory(outputDir);
+                        throw new java.util.concurrent.CancellationException("Download cancelled.");
+                    }
+                    lastErr = err;
+                }
+            }
+        }
+
+        deleteYouTubeTempDirectory(outputDir);
+        throw lastErr != null ? lastErr : new IllegalStateException("YouTube download failed.");
     }
 
     private File findYouTubeOutput(File outputDir, boolean audio) {
@@ -2687,11 +2944,13 @@ public class MainActivity extends BridgeActivity {
                 long now = System.currentTimeMillis();
                 long lastChecked = prefs.getLong("last_update_check_ms", 0L);
                 if (now - lastChecked < YTDLP_UPDATE_INTERVAL_MS) return;
-                prefs.edit().putLong("last_update_check_ms", now).apply();
                 YoutubeDL.UpdateStatus status = YoutubeDL.getInstance().updateYoutubeDL(
                     appContext,
                     YoutubeDL.UpdateChannel._NIGHTLY
                 );
+                if (status == YoutubeDL.UpdateStatus.DONE || status == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) {
+                    prefs.edit().putLong("last_update_check_ms", System.currentTimeMillis()).apply();
+                }
                 Log.i(TAG, "Background yt-dlp update check completed: " + status);
             } catch (Throwable e) {
                 Log.w(TAG, "Background yt-dlp update skipped safely.", e);

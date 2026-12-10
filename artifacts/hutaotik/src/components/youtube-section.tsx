@@ -27,6 +27,7 @@ import {
   isNativeYouTubeAvailable,
 } from "@/lib/youtube-native";
 import type { PlaylistFormatOption, PlaylistTrack } from "@/lib/playlist-downloader";
+import { isWebEdition } from "@/lib/web-edition";
 
 interface YTFormat {
   formatStr: string;
@@ -434,29 +435,45 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
 
     try {
       if (nativeOnDevice) {
-        await downloadYouTubeOnDevice(
-          url,
-          activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
-          filename,
-          folderName,
-          setDownloadProgress,
-        );
-        saveLocalHistoryRecord({
-          title: info.title || "YouTube Video",
-          author: info.channelName,
-          authorUsername: info.channelName,
-          thumbnail: info.thumbnail,
-          quality: selectedLabel,
-          sourceUrl: url,
-          downloadUrl,
-          platform: "youtube",
-        });
-        setDownloadSuccessInfo({ filename, folder: folderName });
-        toast({
-          title: "YouTube Download Complete!",
-          description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
-        });
-        return;
+        try {
+          await downloadYouTubeOnDevice(
+            url,
+            activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
+            filename,
+            folderName,
+            setDownloadProgress,
+          );
+          saveLocalHistoryRecord({
+            title: info.title || "YouTube Video",
+            author: info.channelName,
+            authorUsername: info.channelName,
+            thumbnail: info.thumbnail,
+            quality: selectedLabel,
+            sourceUrl: url,
+            downloadUrl,
+            platform: "youtube",
+          });
+          setDownloadSuccessInfo({ filename, folder: folderName });
+          toast({
+            title: "YouTube Download Complete!",
+            description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
+          });
+          return;
+        } catch (nativeErr: unknown) {
+          const nativeMsg = nativeErr instanceof Error ? nativeErr.message : "";
+          if (/cancel/i.test(nativeMsg)) {
+            throw nativeErr;
+          }
+          // Fall back to server-side downloader (Node EJS + multi-client + Cobalt/SoundCloud fallback)
+          if (activeSelection.type === "audio") {
+            filename = `${safeTitle}.mp3`;
+            selectedLabel = "MP3";
+          }
+          setDownloadProgress({
+            percent: 8,
+            status: "On-device stream blocked — trying server fallback…",
+          });
+        }
       }
 
       const res = await fetch(downloadUrl, { referrerPolicy: "no-referrer" });
@@ -701,7 +718,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       {/* Downloading Animation */}
       {downloading && (
         <DownloadProgressCard
-          title={`Downloading YouTube ${isAudio ? "audio" : "video"} to ${folderName}…`}
+          title={
+            isWebEdition()
+              ? `Downloading YouTube ${isAudio ? "audio" : "video"}…`
+              : `Downloading YouTube ${isAudio ? "audio" : "video"} to ${folderName}…`
+          }
           progress={downloadProgress}
         />
       )}
@@ -753,7 +774,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
               <p className="text-[11px] text-foreground font-medium truncate mt-0.5">{downloadSuccessInfo.filename}</p>
               <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                 <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
+                {isWebEdition() ? (
+                  <span>Saved to your browser downloads</span>
+                ) : (
+                  <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
+                )}
               </p>
             </div>
           </div>
@@ -762,7 +787,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
 
       {/* Download button */}
       <div className="px-4 pb-4">
-        {!folderName ? (
+        {!isWebEdition() && !folderName ? (
           <Button
             type="button"
             onClick={onOpenFolderPicker}
@@ -786,7 +811,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             ) : (
               <>
                 <Download className="w-4 h-4 shrink-0" />
-                <span className="min-w-0 truncate">Save {dlLabel || "YouTube Video"} to {folderName}</span>
+                <span className="min-w-0 truncate">
+                  {isWebEdition()
+                    ? `Download ${dlLabel || "YouTube Video"}`
+                    : `Save ${dlLabel || "YouTube Video"} to ${folderName}`}
+                </span>
               </>
             )}
           </Button>

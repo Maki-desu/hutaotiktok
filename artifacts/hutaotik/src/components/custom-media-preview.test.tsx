@@ -76,6 +76,7 @@ describe("CustomMediaPreview components", () => {
       "./tao-converter.tsx",
       "./tao-cropper.tsx",
       "./tao-metadata.tsx",
+      "./tao-reverser.tsx",
     ];
     for (const rel of files) {
       const src = readFileSync(resolve(import.meta.dirname, rel), "utf8");
@@ -86,5 +87,20 @@ describe("CustomMediaPreview components", () => {
         /<audio[\s\S]{0,200}\bcontrols\b/,
       );
     }
+  });
+
+  it("renders large studio player with docked custom control deck", () => {
+    const html = renderToStaticMarkup(
+      <CustomVideoPreview
+        src="https://example.com/studio.mp4"
+        title="Studio Clip"
+        size="large"
+      />,
+    );
+
+    expect(html).toContain('data-player-size="large"');
+    expect(html).toContain('data-testid="custom-video-controls"');
+    expect(html).toContain('aria-label="Seek back 5 seconds"');
+    expect(html).toContain('aria-label="Seek forward 5 seconds"');
   });
 });

@@ -37,6 +37,12 @@ import {
 } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
 import { useToast } from "@/hooks/use-toast";
+import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
+import {
+  AdminWebEditionPanel,
+  type WebEditionSettingsPayload,
+} from "@/components/admin-web-edition-panel";
+import type { DownloadPlatformId, UnavailableDownloadersMap } from "@/lib/downloader-status";
 
 interface ShowcaseVideoAdmin {
   id: number;
@@ -962,6 +968,7 @@ function FeaturesTab() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [pending, setPending] = useState<string | null>(null);
+  const [savingPlatform, setSavingPlatform] = useState<DownloadPlatformId | null>(null);
 
   const handleToggle = (field: string, value: boolean) => {
     setPending(field);
@@ -979,6 +986,51 @@ function FeaturesTab() {
         },
         onSettled: () => setPending(null),
       }
+    );
+  };
+
+  const [savingWebEdition, setSavingWebEdition] = useState(false);
+
+  const handleUnavailableChange = (
+    next: UnavailableDownloadersMap,
+    changedPlatform: DownloadPlatformId,
+  ) => {
+    setSavingPlatform(changedPlatform);
+    updateMutation.mutate(
+      { data: { unavailableDownloaders: next } },
+      {
+        onSuccess: () => {
+          toast({
+            title: next[changedPlatform]
+              ? "Marked downloader as unavailable"
+              : "Downloader restored to normal",
+          });
+          queryClient.invalidateQueries({ queryKey: getGetAdminSettingsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetPublicSettingsQueryKey() });
+        },
+        onError: () => {
+          toast({ title: "Failed to update downloader status", variant: "destructive" });
+        },
+        onSettled: () => setSavingPlatform(null),
+      },
+    );
+  };
+
+  const handleWebEditionSave = (next: WebEditionSettingsPayload) => {
+    setSavingWebEdition(true);
+    updateMutation.mutate(
+      { data: next },
+      {
+        onSuccess: () => {
+          toast({ title: "Web Edition & Ads settings saved" });
+          queryClient.invalidateQueries({ queryKey: getGetAdminSettingsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetPublicSettingsQueryKey() });
+        },
+        onError: () => {
+          toast({ title: "Failed to save Web Edition settings", variant: "destructive" });
+        },
+        onSettled: () => setSavingWebEdition(false),
+      },
     );
   };
 
@@ -1050,6 +1102,31 @@ function FeaturesTab() {
           isLoading={pending === "analyzeEnabled"}
         />
       </div>
+
+      <AdminDownloaderStatusPanel
+        value={settings?.unavailableDownloaders}
+        savingPlatform={savingPlatform}
+        onChange={handleUnavailableChange}
+      />
+
+      <AdminWebEditionPanel
+        value={{
+          webAppDownloadUrl: settings?.webAppDownloadUrl ?? null,
+          webAdMinSeconds: settings?.webAdMinSeconds ?? 10,
+          webAdMaxSeconds: settings?.webAdMaxSeconds ?? 30,
+          webAdNetworkUrl: settings?.webAdNetworkUrl ?? null,
+          webAdMode: settings?.webAdMode ?? "both",
+          webSponsorAds: settings?.webSponsorAds ?? [],
+        }}
+        saving={savingWebEdition}
+        getUploadHeaders={() => {
+          const headers: Record<string, string> = {};
+          const token = localStorage.getItem("admin_token");
+          if (token) headers["x-admin-token"] = token;
+          return headers;
+        }}
+        onSave={handleWebEditionSave}
+      />
     </div>
   );
 }

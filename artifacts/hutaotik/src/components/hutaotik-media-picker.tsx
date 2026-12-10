@@ -15,8 +15,10 @@ import {
   Clock,
   Film,
   FolderOpen,
+  Grid2X2,
   HardDrive,
   Image as ImageIcon,
+  LayoutGrid,
   Loader2,
   Music,
   RefreshCw,
@@ -105,7 +107,7 @@ function MediaGridTile({
       let cancelled = false;
       const timer = window.setTimeout(() => {
         if (cancelled) return;
-        const loaded = loadNativeThumbnailDataUrl(item.nativeUri!, 220);
+        const loaded = loadNativeThumbnailDataUrl(item.nativeUri!, 360);
         if (!cancelled && loaded) setNativeThumb(loaded);
       }, 15);
       return () => {
@@ -125,10 +127,10 @@ function MediaGridTile({
         data-testid={`media-picker-tile-${item.kind}`}
         aria-pressed={selected}
         onClick={() => onToggle(item)}
-        className={`relative block w-full aspect-square overflow-hidden rounded-xl border-2 bg-background/80 text-left transition-transform duration-150 active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+        className={`relative block w-full aspect-square overflow-hidden rounded-2xl border-2 bg-background/80 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
           selected
             ? "border-primary ring-2 ring-primary/35"
-            : "border-border/70 hover:border-primary/50"
+            : "border-border/75 hover:border-primary/55"
         }`}
       >
         {nativeThumb ? (
@@ -140,17 +142,17 @@ function MediaGridTile({
             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-card via-background to-primary/10 px-2 text-center">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/15 text-primary">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-card via-background to-primary/10 px-3 text-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
               {item.kind === "audio" ? (
-                <Music className="h-4 w-4" />
+                <Music className="h-5 w-5" />
               ) : item.kind === "video" ? (
-                <Film className="h-4 w-4" />
+                <Film className="h-5 w-5" />
               ) : (
-                <ImageIcon className="h-4 w-4" />
+                <ImageIcon className="h-5 w-5" />
               )}
             </span>
-            <span className="line-clamp-2 break-all text-[10px] font-medium leading-tight text-foreground/85">
+            <span className="line-clamp-2 break-all text-xs font-semibold leading-snug text-foreground/90">
               {item.name}
             </span>
           </div>
@@ -159,42 +161,42 @@ function MediaGridTile({
         {/* Measured bottom scrim for legibility */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 via-black/50 to-transparent"
         />
 
         {/* Selection indicator */}
         <span
           aria-hidden="true"
-          className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-bold tabular-nums transition-colors ${
+          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold tabular-nums transition-colors ${
             selected
-              ? "border-primary bg-primary text-primary-foreground shadow"
-              : "border-white/50 bg-black/45 text-transparent"
+              ? "border-primary bg-primary text-primary-foreground shadow-md"
+              : "border-white/60 bg-black/50 text-transparent"
           }`}
         >
-          {selected ? (multiple ? selectedOrder : <Check className="h-3.5 w-3.5" />) : null}
+          {selected ? (multiple ? selectedOrder : <Check className="h-4 w-4" />) : null}
         </span>
 
         {/* Video duration / kind cue */}
         {item.kind === "video" && (
-          <span className="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white backdrop-blur-sm">
-            <Film className="h-2.5 w-2.5 text-primary" />
+          <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-bold tabular-nums text-white backdrop-blur-sm">
+            <Film className="h-3 w-3 text-primary" />
             {durationText || "Video"}
           </span>
         )}
 
         {item.kind === "audio" && (
-          <span className="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white backdrop-blur-sm">
-            <Music className="h-2.5 w-2.5 text-primary" />
+          <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2 py-1 text-[11px] font-bold tabular-nums text-white backdrop-blur-sm">
+            <Music className="h-3 w-3 text-primary" />
             {durationText || "Audio"}
           </span>
         )}
 
         {/* Clean filename + size footer */}
-        <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 min-w-0">
-          <p className="truncate text-[10.5px] font-semibold leading-tight text-white">
+        <div className="pointer-events-none absolute inset-x-2.5 bottom-2 min-w-0">
+          <p className="truncate text-xs font-semibold leading-tight text-white drop-shadow-sm">
             {item.name}
           </p>
-          <p className="truncate text-[9.5px] tabular-nums text-white/75">
+          <p className="truncate text-[11px] tabular-nums text-white/80">
             {formatMediaSize(item.size)}
           </p>
         </div>
@@ -208,9 +210,9 @@ function MediaGridTile({
             e.stopPropagation();
             onDeleteVaultItem(item.id);
           }}
-          className="absolute bottom-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-black/75 text-white/85 opacity-0 transition-opacity hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+          className="absolute bottom-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg bg-black/80 text-white/90 opacity-0 transition-opacity hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
         >
-          <Trash2 className="h-3 w-3" />
+          <Trash2 className="h-3.5 w-3.5" />
         </button>
       )}
     </div>
@@ -232,6 +234,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
   const [kindFilter, setKindFilter] = useState<"all" | HutaoMediaKind>("all");
   const [albumFilter, setAlbumFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [tileDensity, setTileDensity] = useState<"large" | "compact">("large");
   const [loading, setLoading] = useState(false);
   const [materializing, setMaterializing] = useState(false);
   const [permissionNeeded, setPermissionNeeded] = useState(false);
@@ -530,15 +533,15 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
           onPaste={handlePaste}
-          className="flex max-h-[88dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-3xl border border-border/85 bg-card p-0 shadow-2xl"
+          className="flex h-[94dvh] max-h-[94dvh] w-[calc(100vw-0.5rem)] max-w-5xl sm:h-[90dvh] sm:w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/85 bg-card p-0 shadow-2xl [&>button:last-child]:hidden"
         >
           {/* Header */}
-          <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border/70 px-4 py-3.5 text-left sm:px-5">
+          <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border/70 px-4 py-4 text-left sm:px-6">
             <div className="min-w-0 flex-1 space-y-0.5">
-              <DialogTitle className="truncate text-base font-bold tracking-tight text-foreground">
+              <DialogTitle className="truncate text-base sm:text-lg font-bold tracking-tight text-foreground">
                 {options.title || "HutaoTik Media Picker"}
               </DialogTitle>
-              <DialogDescription className="truncate text-xs text-muted-foreground">
+              <DialogDescription className="truncate text-xs sm:text-sm text-muted-foreground">
                 {options.subtitle ||
                   (multiple
                     ? `Select up to ${maxCount} items · Tap thumbnails or drop files here`
@@ -549,20 +552,20 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
               type="button"
               aria-label="Close media picker"
               onClick={() => finishPicker([])}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background/70 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-border/75 bg-background/70 text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" />
             </button>
           </DialogHeader>
 
           {/* Source Switcher + Filter Toolbar */}
-          <div className="space-y-2.5 border-b border-border/70 bg-background/40 px-4 py-3 sm:px-5">
+          <div className="space-y-3 border-b border-border/70 bg-background/40 px-4 py-3.5 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Source Segmented Control */}
               <div
                 role="tablist"
                 aria-label="Media source"
-                className="inline-flex items-center gap-1 rounded-xl border border-border/70 bg-background/80 p-1"
+                className="inline-flex items-center gap-1 rounded-2xl border border-border/75 bg-background/80 p-1"
               >
                 {isNativeGalleryAvailable && (
                   <button
@@ -573,13 +576,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                       setSourceTab("gallery");
                       refreshNativeGallery(kindFilter, albumFilter);
                     }}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                       sourceTab === "gallery"
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                    <ImageIcon className="h-4 w-4 shrink-0" />
                     <span>Gallery</span>
                   </button>
                 )}
@@ -594,13 +597,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     setAlbumFilter("");
                     void refreshRecent();
                   }}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                     sourceTab === "recent"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  <Clock className="h-4 w-4 shrink-0" />
                   <span>Recent ({recentItems.length})</span>
                 </button>
 
@@ -616,13 +619,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                         void handleBrowseWebFolder();
                       }
                     }}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                       sourceTab === "folder"
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                    <FolderOpen className="h-4 w-4 shrink-0" />
                     <span>{folderName ? folderName : "Open Folder"}</span>
                   </button>
                 )}
@@ -630,7 +633,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
 
               {/* Kind Segmented Filter */}
               {kindButtons.length > 1 && (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-border/70 bg-background/80 p-1">
+                <div className="inline-flex items-center gap-1 rounded-2xl border border-border/75 bg-background/80 p-1">
                   {kindButtons.map((btn) => (
                     <button
                       key={btn.id}
@@ -641,7 +644,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                           refreshNativeGallery(btn.id, albumFilter);
                         }
                       }}
-                      className={`h-8 rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`h-9 rounded-xl px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                         kindFilter === btn.id
                           ? "bg-accent text-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -654,16 +657,16 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
               )}
             </div>
 
-            {/* Search + Album Filter Row */}
+            {/* Search + Album Filter + Tile Size Toggle Row */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[10rem] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative min-w-[11rem] flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search media by filename..."
-                  className="h-9 rounded-xl bg-background/85 pl-8 text-xs"
+                  className="h-10 rounded-xl bg-background/85 pl-10 text-sm"
                 />
               </div>
 
@@ -676,7 +679,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     setAlbumFilter(next);
                     refreshNativeGallery(kindFilter, next);
                   }}
-                  className="h-9 max-w-[10.5rem] rounded-xl border border-border bg-background/85 px-2.5 text-xs font-medium text-foreground outline-none focus:border-primary"
+                  className="h-10 max-w-[11.5rem] rounded-xl border border-border bg-background/85 px-3 text-xs font-semibold text-foreground outline-none focus:border-primary"
                 >
                   <option value="">All Albums</option>
                   {galleryAlbums.map((alb) => (
@@ -687,15 +690,39 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                 </select>
               )}
 
+              <button
+                type="button"
+                onClick={() => setTileDensity((d) => (d === "large" ? "compact" : "large"))}
+                aria-label={
+                  tileDensity === "large"
+                    ? "Switch to compact media grid"
+                    : "Switch to large media grid"
+                }
+                title={tileDensity === "large" ? "Compact grid" : "Large tiles"}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-background/85 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors cursor-pointer"
+              >
+                {tileDensity === "large" ? (
+                  <>
+                    <Grid2X2 className="h-4 w-4 text-primary" />
+                    <span className="hidden sm:inline">Large</span>
+                  </>
+                ) : (
+                  <>
+                    <LayoutGrid className="h-4 w-4 text-primary" />
+                    <span className="hidden sm:inline">Compact</span>
+                  </>
+                )}
+              </button>
+
               {sourceTab === "folder" && canBrowseWebFolder && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => void handleBrowseWebFolder()}
-                  className="h-9 rounded-xl px-3 text-xs"
+                  className="h-10 rounded-xl px-3.5 text-xs font-semibold"
                 >
-                  <FolderOpen className="mr-1.5 h-3.5 w-3.5" />
+                  <FolderOpen className="mr-1.5 h-4 w-4" />
                   Change Folder
                 </Button>
               )}
@@ -706,9 +733,9 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                   variant="ghost"
                   size="sm"
                   onClick={() => void handleClearVault()}
-                  className="h-9 rounded-xl px-2.5 text-xs text-muted-foreground hover:text-destructive"
+                  className="h-10 rounded-xl px-3 text-xs font-semibold text-muted-foreground hover:text-destructive"
                 >
-                  <Trash2 className="mr-1 h-3.5 w-3.5" />
+                  <Trash2 className="mr-1.5 h-4 w-4" />
                   Clear
                 </Button>
               )}
@@ -719,51 +746,51 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                   variant="ghost"
                   size="sm"
                   onClick={() => refreshNativeGallery(kindFilter, albumFilter)}
-                  className="h-9 w-9 rounded-xl p-0 text-muted-foreground hover:text-foreground"
+                  className="h-10 w-10 rounded-xl p-0 text-muted-foreground hover:text-foreground"
                   aria-label="Refresh gallery"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
                 </Button>
               )}
             </div>
           </div>
 
-          {/* Scrollable Visual Grid Body */}
+          {/* Spacious Scrollable Visual Grid Body */}
           <div
-            className={`relative min-h-[16rem] flex-1 overflow-y-auto p-4 sm:p-5 transition-colors ${
+            className={`relative min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 transition-colors ${
               dragActive ? "bg-primary/10" : ""
             }`}
           >
             {dragActive && (
-              <div className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 backdrop-blur-sm">
-                <Upload className="h-7 w-7 text-primary" />
-                <p className="mt-2 text-sm font-bold text-foreground">Drop media to select</p>
+              <div className="pointer-events-none absolute inset-4 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 backdrop-blur-sm">
+                <Upload className="h-9 w-9 text-primary" />
+                <p className="mt-2.5 text-base font-bold text-foreground">Drop media to select</p>
               </div>
             )}
 
             {loading ? (
-              <div className="flex min-h-[14rem] flex-col items-center justify-center gap-2 text-muted-foreground">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" />
-                <p className="text-xs font-medium">Loading media gallery…</p>
+              <div className="flex h-full min-h-[18rem] flex-col items-center justify-center gap-3 text-muted-foreground">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm font-medium">Loading media gallery…</p>
               </div>
             ) : sourceTab === "gallery" && permissionNeeded ? (
-              <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-background/60 p-6 text-center">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                  <ShieldAlert className="h-5 w-5" />
+              <div className="flex h-full min-h-[18rem] flex-col items-center justify-center gap-4 rounded-2xl border border-border/70 bg-background/60 p-6 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <ShieldAlert className="h-6 w-6" />
                 </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-foreground">
+                <div className="space-y-1.5">
+                  <p className="text-base font-bold text-foreground">
                     Allow Gallery Access for HutaoTik
                   </p>
-                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                  <p className="max-w-md text-xs sm:text-sm leading-relaxed text-muted-foreground">
                     Grant photo, video, and audio permission so HutaoTik can show your visual albums directly inside this picker.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <Button
                     type="button"
                     onClick={handleRequestGalleryPermission}
-                    className="h-10 rounded-xl px-4 text-xs font-semibold"
+                    className="h-11 rounded-xl px-5 text-xs font-bold"
                   >
                     Allow Gallery Access
                   </Button>
@@ -771,37 +798,37 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     type="button"
                     variant="outline"
                     onClick={() => systemInputRef.current?.click()}
-                    className="h-10 rounded-xl px-4 text-xs font-semibold"
+                    className="h-11 rounded-xl px-5 text-xs font-bold"
                   >
                     Browse System Files
                   </Button>
                 </div>
               </div>
             ) : filteredItems.length === 0 ? (
-              <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3.5 rounded-2xl border border-dashed border-border/80 bg-background/50 p-6 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                  <Upload className="h-5 w-5" />
+              <div className="flex h-full min-h-[18rem] flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border/80 bg-background/50 p-6 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <Upload className="h-6 w-6" />
                 </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-bold text-foreground">
+                <div className="space-y-1.5">
+                  <p className="text-base font-bold text-foreground">
                     {searchQuery.trim()
                       ? "No matching media found"
                       : sourceTab === "recent"
                         ? "Your HutaoTik Recent Vault is empty"
                         : "No media in this view yet"}
                   </p>
-                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                  <p className="max-w-md text-xs sm:text-sm leading-relaxed text-muted-foreground">
                     Pick a file from your device, open a local folder, or drag &amp; drop / paste media here. Everything you pick is saved in Recent for 1-tap reuse.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <Button
                     type="button"
                     data-testid="media-picker-browse-device-empty"
                     onClick={() => systemInputRef.current?.click()}
-                    className="h-10 rounded-xl px-4 text-xs font-semibold"
+                    className="h-11 rounded-xl px-5 text-xs font-bold"
                   >
-                    <Upload className="mr-1.5 h-3.5 w-3.5" />
+                    <Upload className="mr-1.5 h-4 w-4" />
                     Choose from Device
                   </Button>
                   {canBrowseWebFolder && (
@@ -809,16 +836,24 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                       type="button"
                       variant="outline"
                       onClick={() => void handleBrowseWebFolder()}
-                      className="h-10 rounded-xl px-4 text-xs font-semibold"
+                      className="h-11 rounded-xl px-5 text-xs font-bold"
                     >
-                      <FolderOpen className="mr-1.5 h-3.5 w-3.5" />
+                      <FolderOpen className="mr-1.5 h-4 w-4" />
                       Browse Local Folder
                     </Button>
                   )}
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+              <div
+                data-testid="media-picker-grid"
+                data-density={tileDensity}
+                className={
+                  tileDensity === "large"
+                    ? "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 sm:gap-4"
+                    : "grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 sm:gap-3"
+                }
+              >
                 {filteredItems.map((item) => (
                   <MediaGridTile
                     key={item.id}
@@ -836,21 +871,21 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
           </div>
 
           {/* Sticky Bottom Thumb-Zone Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/70 bg-background/75 px-4 py-3 backdrop-blur-md sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-background/80 px-4 py-3.5 backdrop-blur-md sm:px-6">
             <Button
               type="button"
               variant="outline"
               data-testid="media-picker-browse-device"
               onClick={() => systemInputRef.current?.click()}
-              className="h-11 rounded-xl px-3.5 text-xs font-semibold"
+              className="h-12 rounded-2xl px-4 text-xs sm:text-sm font-bold"
             >
-              <HardDrive className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              <HardDrive className="mr-2 h-4 w-4 text-primary" />
               <span>Device Files</span>
             </Button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               {selectedItems.length > 0 && (
-                <span className="hidden text-xs font-medium tabular-nums text-muted-foreground sm:inline">
+                <span className="hidden text-xs sm:text-sm font-medium tabular-nums text-muted-foreground sm:inline">
                   {selectedItems.length} selected · {formatMediaSize(selectedTotalBytes)}
                 </span>
               )}
@@ -859,11 +894,11 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                 data-testid="media-picker-confirm"
                 disabled={selectedItems.length === 0 || materializing}
                 onClick={handleConfirmSelection}
-                className="h-11 min-w-[8.5rem] rounded-xl px-5 text-xs font-bold"
+                className="h-12 min-w-[9.5rem] rounded-2xl px-6 text-xs sm:text-sm font-bold"
               >
                 {materializing ? (
                   <>
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Loading…
                   </>
                 ) : selectedItems.length > 0 ? (

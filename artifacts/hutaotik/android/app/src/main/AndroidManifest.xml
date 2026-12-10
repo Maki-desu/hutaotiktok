@@ -8,6 +8,7 @@
         android:roundIcon="@mipmap/${appRoundIcon}"
         android:supportsRtl="true"
         android:largeHeap="true"
+        android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/AppTheme">
 
@@ -114,6 +115,9 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
         <activity-alias android:name=".Launcher_aemeath" android:targetActivity=".MainActivity" android:label="Aemeath" android:icon="@mipmap/ic_launcher_char_aemeath" android:roundIcon="@mipmap/ic_launcher_char_aemeath" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_mornye" android:targetActivity=".MainActivity" android:label="Mornye" android:icon="@mipmap/ic_launcher_char_mornye" android:roundIcon="@mipmap/ic_launcher_char_mornye" android:enabled="false" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
 

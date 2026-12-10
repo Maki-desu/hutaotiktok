@@ -49,6 +49,14 @@ interface NativeMediaBridge {
     durationSeconds: number,
     requestId: string,
   ): void;
+  reverseTempVideo?(
+    saveId: string,
+    audioMode: string,
+    speedMultiplier: number,
+    boomerang: boolean,
+    durationSeconds: number,
+    requestId: string,
+  ): void;
   saveConvertedMedia?(
     convertedId: string,
     filename: string,
@@ -503,6 +511,86 @@ export async function cropMediaNative(
     }
 
     onProgress?.(100, `Cropped ${extension.toUpperCase()}`);
+    return {
+      convertedId,
+      size,
+      filePath,
+      previewUrl: Capacitor.convertFileSrc(filePath),
+      mimeType,
+      extension,
+    };
+  } finally {
+    unsubscribe();
+    pendingMediaRequests.delete(requestId);
+  }
+}
+
+export function hasNativeVideoReverser(): boolean {
+  const bridge = getBridge();
+  return Boolean(
+    bridge?.beginTempSave &&
+      bridge?.appendTempSaveChunk &&
+      bridge?.reverseTempVideo &&
+      bridge?.saveConvertedMedia,
+  );
+}
+
+export async function reverseVideoNative(
+  blob: Blob,
+  inputExtension: string,
+  options: {
+    audioMode: "reverse" | "mute" | "keep";
+    speedMultiplier: number;
+    boomerang: boolean;
+    durationSeconds: number;
+  },
+  onProgress?: (percent: number, status?: string) => void,
+): Promise<NativeConvertedMedia> {
+  const bridge = getBridge();
+  if (!hasNativeVideoReverser() || !bridge?.reverseTempVideo) {
+    throw new Error("On-device FFmpeg video reverser is unavailable.");
+  }
+  ensureResultHandler();
+
+  const cleanExt = inputExtension.replace(/[^a-zA-Z0-9]/g, "") || "mp4";
+  onProgress?.(2, "Preparing video for reversing…");
+
+  const saveId = await streamBlobToTempSave(blob, cleanExt, (fraction) => {
+    onProgress?.(2 + Math.round(fraction * 14), "Loading video into on-device reverser…");
+  });
+
+  const requestId = `reverse-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const unsubscribe = registerNativeDownloadProgressListener(requestId, (nativeProgress) => {
+    const mapped = 16 + Math.round((clampPercent(nativeProgress.percent) / 100) * 83);
+    onProgress?.(
+      Math.min(99, mapped),
+      nativeProgress.status || (options.boomerang ? "Building boomerang…" : "Reversing video…"),
+    );
+  });
+
+  try {
+    const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      pendingMediaRequests.set(requestId, { resolve, reject });
+      bridge.reverseTempVideo!(
+        saveId,
+        options.audioMode,
+        options.speedMultiplier,
+        options.boomerang,
+        options.durationSeconds,
+        requestId,
+      );
+    });
+
+    const convertedId = typeof result.convertedId === "string" ? result.convertedId : "";
+    const filePath = typeof result.filePath === "string" ? result.filePath : "";
+    const size = typeof result.size === "number" ? result.size : 0;
+    const mimeType = typeof result.mimeType === "string" ? result.mimeType : "video/mp4";
+    const extension = typeof result.extension === "string" ? result.extension : "mp4";
+    if (!convertedId || !filePath || size <= 0) {
+      throw new Error("The native video reverser returned an invalid output.");
+    }
+
+    onProgress?.(100, options.boomerang ? "Boomerang complete" : "Reversed MP4 ready");
     return {
       convertedId,
       size,

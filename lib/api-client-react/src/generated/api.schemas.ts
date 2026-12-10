@@ -181,6 +181,20 @@ export interface AppUpdatePublishResult {
   warning?: string;
 }
 
+export interface WebSponsorAd {
+  id: string;
+  title: string;
+  subtitle?: string;
+  mediaType: "image" | "video";
+  mediaUrl: string;
+  ctaLabel?: string;
+  clickUrl?: string;
+  durationSeconds?: number;
+  enabled: boolean;
+}
+
+export type WebAdMode = "both" | "sponsors" | "network";
+
 export interface AdminSettings {
   /** @nullable */
   logoUrl?: string | null;
@@ -201,6 +215,15 @@ export interface AdminSettings {
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
+  unavailableDownloaders?: Record<string, string>;
+  /** @nullable */
+  webAppDownloadUrl?: string | null;
+  webAdMinSeconds?: number;
+  webAdMaxSeconds?: number;
+  /** @nullable */
+  webAdNetworkUrl?: string | null;
+  webAdMode?: WebAdMode;
+  webSponsorAds?: WebSponsorAd[];
 }
 
 export interface AdminSettingsUpdate {
@@ -223,6 +246,15 @@ export interface AdminSettingsUpdate {
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
+  unavailableDownloaders?: Record<string, string>;
+  /** @nullable */
+  webAppDownloadUrl?: string | null;
+  webAdMinSeconds?: number;
+  webAdMaxSeconds?: number;
+  /** @nullable */
+  webAdNetworkUrl?: string | null;
+  webAdMode?: WebAdMode;
+  webSponsorAds?: WebSponsorAd[];
 }
 
 export interface PublicSettings {
@@ -244,6 +276,15 @@ export interface PublicSettings {
   youtubeEnabled?: boolean;
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
+  unavailableDownloaders?: Record<string, string>;
+  /** @nullable */
+  webAppDownloadUrl?: string | null;
+  webAdMinSeconds?: number;
+  webAdMaxSeconds?: number;
+  /** @nullable */
+  webAdNetworkUrl?: string | null;
+  webAdMode?: WebAdMode;
+  webSponsorAds?: WebSponsorAd[];
 }
 
 export interface MonitoredAccount {

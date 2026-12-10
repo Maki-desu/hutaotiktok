@@ -145,6 +145,7 @@ export const COMPANION_BRANDING_PACKS: Readonly<
   hiyuki: createPack("hiyuki", 9, 12),
   iroha: createPack("iroha", 8, 9),
   aemeath: createPack("aemeath", 12, 7),
+  mornye: createPack("mornye", 11, 11),
 };
 
 export function isActiveCompanionCharacterId(

@@ -33,6 +33,7 @@ import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { createTimedCache } from "@/lib/fetch-cache";
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 
 export type TeraboxFileKind =
   | "apk"
@@ -464,7 +465,11 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
 
       {downloadingFsId && (
         <DownloadProgressCard
-          title={`Downloading TeraBox file to ${folderName}…`}
+          title={
+            isWebEdition()
+              ? "Downloading TeraBox file…"
+              : `Downloading TeraBox file to ${folderName}…`
+          }
           progress={downloadProgress}
           className="px-4 pt-3"
         />
@@ -485,7 +490,11 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
               </p>
               <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                 <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
+                {isWebEdition() ? (
+                  <span>Saved to your browser downloads</span>
+                ) : (
+                  <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
+                )}
               </p>
             </div>
           </div>
@@ -517,7 +526,7 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
       )}
 
       <div className="p-4 space-y-2.5">
-        {!folderName && (
+        {!isWebEdition() && !folderName && (
           <Button
             type="button"
             onClick={onOpenFolderPicker}
@@ -600,7 +609,7 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
           })}
         </div>
 
-        {folderName && (
+        {!isWebEdition() && folderName && (
           <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1 min-w-0 px-2 pt-1">
             <FolderCheck className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">

@@ -25,6 +25,7 @@ export const COMPANION_CHARACTER_IDS = [
   "hiyuki",
   "iroha",
   "aemeath",
+  "mornye",
   "off",
 ] as const;
 
@@ -302,6 +303,12 @@ export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
     background: "#110a1a",
     gradientEnabled: true,
     gradientEnd: "#1e1638",
+  }),
+  createCharacterOption("mornye", "Mornye", "wuwa", {
+    accent: "#a5b4fc",
+    background: "#080b1a",
+    gradientEnabled: true,
+    gradientEnd: "#161e40",
   }),
   {
     id: "off",

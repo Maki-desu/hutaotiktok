@@ -31,6 +31,7 @@ import {
   type SocialVideoPlatform,
 } from "@/lib/social-native";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 
 export type SocialSectionPlatform = SocialVideoPlatform | "reddit" | "threads";
 
@@ -391,7 +392,11 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
-          <span className="truncate">{fetchStatus} · Safe to leave the app, we&apos;ll notify you when ready.</span>
+          <span className="truncate">
+            {isWebEdition()
+              ? fetchStatus
+              : `${fetchStatus} · Safe to leave the app, we'll notify you when ready.`}
+          </span>
         </div>
       </div>
     );
@@ -482,7 +487,11 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
 
       {downloading && (
         <DownloadProgressCard
-          title={`Downloading ${providerName} ${isImage ? "image" : "video"} to ${folderName}…`}
+          title={
+            isWebEdition()
+              ? `Downloading ${providerName} ${isImage ? "image" : "video"}…`
+              : `Downloading ${providerName} ${isImage ? "image" : "video"} to ${folderName}…`
+          }
           progress={downloadProgress}
           className="px-4 pb-3"
         />
@@ -503,7 +512,11 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
               </p>
               <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                 <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
+                {isWebEdition() ? (
+                  <span>Saved to your browser downloads</span>
+                ) : (
+                  <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
+                )}
               </p>
             </div>
           </div>
@@ -519,7 +532,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
               : `Highest available${info.height ? ` · ${info.height}p` : ""}`}
           </span>
         </div>
-        {!folderName ? (
+        {!isWebEdition() && !folderName ? (
           <Button
             type="button"
             onClick={onOpenFolderPicker}
@@ -544,13 +557,15 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
               <>
                 <Download className="w-4 h-4 shrink-0" />
                 <span className="min-w-0 truncate">
-                  Save {isImage ? "Original Image" : "Highest Quality MP4"} to {folderName}
+                  {isWebEdition()
+                    ? `Download ${isImage ? "Original Image" : "Highest Quality MP4"}`
+                    : `Save ${isImage ? "Original Image" : "Highest Quality MP4"} to ${folderName}`}
                 </span>
               </>
             )}
           </Button>
         )}
-        {folderName && (
+        {!isWebEdition() && folderName && (
           <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1 min-w-0 px-2">
             <FolderCheck className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Saves to Documents/{folderName}</span>

@@ -24,6 +24,7 @@ import { saveBlobToDevice } from "@/lib/download-folder";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 import { PlaylistDownloaderCard } from "@/components/playlist-downloader-card";
 import {
   formatTrackDuration,
@@ -182,12 +183,15 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     return blob;
   };
 
+  const webMode = isWebEdition();
+
   const handleDownloadSingleTrack = async () => {
     if (!info || info.tracks.length === 0) return;
-    if (!folderName) {
+    if (!webMode && !folderName) {
       onOpenFolderPicker?.();
       return;
     }
+    const targetFolder = folderName || "HutaoTik Downloads";
 
     const track = info.tracks[0];
     setDownloadingSingle(true);
@@ -218,7 +222,7 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
       const ext = blob.type.includes("audio/mp4") ? "m4a" : "mp3";
       const filename = `${baseName.slice(0, 88)}.${ext}`;
 
-      await saveBlobToDevice(blob, filename, folderName, setSingleProgress, {
+      await saveBlobToDevice(blob, filename, targetFolder, setSingleProgress, {
         startPercent: 92,
         endPercent: 100,
       });
@@ -244,10 +248,12 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
         platform: "spotify",
       });
 
-      setSingleSavedInfo({ filename, folder: folderName });
+      setSingleSavedInfo({ filename, folder: targetFolder });
       toast({
         title: "Spotify Track Saved",
-        description: `Saved ${filename} to ${folderName}.`,
+        description: webMode
+          ? `Downloaded ${filename} to your browser downloads.`
+          : `Saved ${filename} to ${targetFolder}.`,
       });
     } catch (err: unknown) {
       toast({
@@ -393,13 +399,15 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
                 MP3 Download Complete
               </p>
               <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                {singleSavedInfo.folder}/{singleSavedInfo.filename}
+                {webMode
+                  ? `${singleSavedInfo.filename} · Browser downloads`
+                  : `${singleSavedInfo.folder}/${singleSavedInfo.filename}`}
               </p>
             </div>
           </div>
         )}
 
-        {!folderName ? (
+        {!webMode && !folderName ? (
           <Button
             type="button"
             onClick={() => onOpenFolderPicker?.()}
@@ -430,7 +438,7 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
           </Button>
         )}
 
-        {folderName && (
+        {!webMode && folderName && (
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
             <FolderCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="truncate">

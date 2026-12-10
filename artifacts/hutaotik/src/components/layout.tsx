@@ -9,12 +9,14 @@ import {
   Coffee,
   Copy,
   Database,
+  Download,
   ExternalLink,
   History as HistoryIcon,
   Home as HomeIcon,
   Lightbulb,
   Menu,
   Settings as SettingsIcon,
+  Smartphone,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -62,6 +64,11 @@ import {
 } from "@/components/reply-notifications-menu";
 import { OptCloudMenu } from "@/components/opt-cloud-menu";
 import { DatabaseInactiveBanner } from "@/components/database-inactive-banner";
+import {
+  WebAppDownloadBanner,
+  useResolvedWebAppDownload,
+} from "@/components/web-app-download-banner";
+import { isWebEdition } from "@/lib/web-edition";
 import {
   applyExternalAppIdentity,
   onExternalIdentityChanged,
@@ -406,13 +413,15 @@ export function Layout({ children }: { children: ReactNode }) {
   const bannerSrc =
     companionBranding.bannerSrc || brandingImages.banner || publicSettings?.bannerUrl || bannerFallback;
 
+  const webMode = isWebEdition();
+
   useEffect(() => {
     const syncIdentity = () => {
       void applyExternalAppIdentity({
         characterId: activeCompanionId,
         iconSrc: logoSrc,
         defaultTitle: publicSettings?.siteTitle || "HutaoTik",
-        applyNativeLauncher: true,
+        applyNativeLauncher: !webMode,
       });
     };
     syncIdentity();
@@ -420,7 +429,7 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => {
       unsubExternal();
     };
-  }, [activeCompanionId, logoSrc, publicSettings?.siteTitle]);
+  }, [activeCompanionId, logoSrc, publicSettings?.siteTitle, webMode]);
 
   const profileUrl = normalizeUrl(publicSettings?.tiktokProfileUrl);
 
@@ -483,12 +492,22 @@ export function Layout({ children }: { children: ReactNode }) {
     }
   };
 
-  const navItems = USER_NAV_ITEMS;
+  const { target: webAppTarget, openAppDownload } = useResolvedWebAppDownload();
+  const navItems = webMode
+    ? USER_NAV_ITEMS.filter(
+        (item) =>
+          item.path !== "/taotools" &&
+          item.path !== "/updates" &&
+          item.path !== "/database",
+      )
+    : USER_NAV_ITEMS;
 
   const settingsNavItem = {
     path: "/settings",
     label: "Settings",
-    description: "Display size, fonts, theme & cache",
+    description: webMode
+      ? "Display size, fonts, theme & branding"
+      : "Display size, fonts, theme & cache",
     icon: SettingsIcon,
     testId: "nav-settings",
   } as const;
@@ -670,6 +689,32 @@ export function Layout({ children }: { children: ReactNode }) {
                     <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                   )}
                 </DropdownMenuItem>
+
+                {webMode && (
+                  <>
+                    <DropdownMenuSeparator className="my-1.5 bg-border/70" />
+                    <DropdownMenuItem
+                      data-testid="nav-download-full-app"
+                      onSelect={() => openAppDownload()}
+                      className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 bg-primary/12 text-foreground focus:bg-primary/20"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/45 bg-primary/20 text-primary">
+                        <Smartphone className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold leading-tight text-foreground">
+                          Full App (No Ads)
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
+                          {webAppTarget.versionName
+                            ? `Unlock TaoTools · APK v${webAppTarget.versionName}`
+                            : "Unlock TaoTools & ad-free downloads"}
+                        </span>
+                      </span>
+                      <Download className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </nav>
@@ -679,42 +724,45 @@ export function Layout({ children }: { children: ReactNode }) {
       </div>
 
       {/* Slim utility row below the hero banner (keeps banner artwork 100% unobstructed) */}
-      <div className="w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5">
-        {profileUrl && publicSettings?.tiktokAvatarUrl ? (
-          <a
-            href={profileRedirectUrl}
-            onClick={handleProfileClick}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="link-admin-profile"
-            className="inline-flex items-center gap-3 bg-card border border-border hover:border-primary/50 px-3.5 py-2 rounded-2xl transition-all duration-200 group shadow-sm hover:shadow-lg hover:shadow-primary/10 hover:-translate-y-0.5 active:translate-y-0"
-            style={{ animation: "slide-up-fade-in 0.45s 0.1s ease backwards" }}
-          >
-            <img
-              src={publicSettings.tiktokAvatarUrl}
-              alt="admin"
-              loading="lazy"
-              decoding="async"
-              className="w-8 h-8 rounded-full border border-primary/40 object-cover shrink-0 transition-transform duration-200 group-hover:scale-105"
-            />
-            <div>
-              <p className="text-[11px] text-muted-foreground leading-none mb-0.5">TikTok</p>
-              <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors duration-200 leading-none">
-                {publicSettings?.adminName || "Follow Us"}
-              </p>
-            </div>
-            <ExternalLink className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors duration-200 ml-auto" />
-          </a>
-        ) : (
-          <span aria-hidden="true" />
-        )}
+      {(!webMode || (profileUrl && publicSettings?.tiktokAvatarUrl)) && (
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+          {profileUrl && publicSettings?.tiktokAvatarUrl ? (
+            <a
+              href={profileRedirectUrl}
+              onClick={handleProfileClick}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="link-admin-profile"
+              className="inline-flex items-center gap-3 bg-card border border-border hover:border-primary/50 px-3.5 py-2 rounded-2xl transition-all duration-200 group shadow-sm hover:shadow-lg hover:shadow-primary/10 hover:-translate-y-0.5 active:translate-y-0"
+              style={{ animation: "slide-up-fade-in 0.45s 0.1s ease backwards" }}
+            >
+              <img
+                src={publicSettings.tiktokAvatarUrl}
+                alt="admin"
+                loading="lazy"
+                decoding="async"
+                className="w-8 h-8 rounded-full border border-primary/40 object-cover shrink-0 transition-transform duration-200 group-hover:scale-105"
+              />
+              <div>
+                <p className="text-[11px] text-muted-foreground leading-none mb-0.5">TikTok</p>
+                <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors duration-200 leading-none">
+                  {publicSettings?.adminName || "Follow Us"}
+                </p>
+              </div>
+              <ExternalLink className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors duration-200 ml-auto" />
+            </a>
+          ) : (
+            <span aria-hidden="true" />
+          )}
 
-        <OptCloudMenu />
-      </div>
+          {!webMode && <OptCloudMenu />}
+        </div>
+      )}
 
       {/* ── Main Content ──────────────────────────────── */}
       <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5">
-        <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />
+        <WebAppDownloadBanner currentPath={location} />
+        {!webMode && <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />}
         {children}
       </main>
 

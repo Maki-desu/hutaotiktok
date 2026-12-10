@@ -253,6 +253,18 @@ export const DeleteAnnouncementResponse = zod.object({
 })
 
 
+export const WebSponsorAdItem = zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "subtitle": zod.string().optional(),
+  "mediaType": zod.enum(["image", "video"]),
+  "mediaUrl": zod.string(),
+  "ctaLabel": zod.string().optional(),
+  "clickUrl": zod.string().optional(),
+  "durationSeconds": zod.number().optional(),
+  "enabled": zod.boolean(),
+});
+
 /**
  * @summary Get admin settings
  */
@@ -271,7 +283,14 @@ export const GetAdminSettingsResponse = zod.object({
   "youtubeEnabled": zod.boolean().optional(),
   "facebookEnabled": zod.boolean().optional(),
   "analyzeEnabled": zod.boolean().optional(),
-  "maxShowcasePins": zod.number().optional()
+  "maxShowcasePins": zod.number().optional(),
+  "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "webAppDownloadUrl": zod.string().nullish(),
+  "webAdMinSeconds": zod.number().optional(),
+  "webAdMaxSeconds": zod.number().optional(),
+  "webAdNetworkUrl": zod.string().nullish(),
+  "webAdMode": zod.enum(["both", "sponsors", "network"]).optional(),
+  "webSponsorAds": zod.array(WebSponsorAdItem).optional(),
 })
 
 
@@ -293,7 +312,14 @@ export const UpdateAdminSettingsBody = zod.object({
   "youtubeEnabled": zod.boolean().optional(),
   "facebookEnabled": zod.boolean().optional(),
   "analyzeEnabled": zod.boolean().optional(),
-  "maxShowcasePins": zod.number().optional()
+  "maxShowcasePins": zod.number().optional(),
+  "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "webAppDownloadUrl": zod.string().nullish(),
+  "webAdMinSeconds": zod.number().optional(),
+  "webAdMaxSeconds": zod.number().optional(),
+  "webAdNetworkUrl": zod.string().nullish(),
+  "webAdMode": zod.enum(["both", "sponsors", "network"]).optional(),
+  "webSponsorAds": zod.array(WebSponsorAdItem).optional(),
 })
 
 export const UpdateAdminSettingsResponse = zod.object({
@@ -311,7 +337,14 @@ export const UpdateAdminSettingsResponse = zod.object({
   "youtubeEnabled": zod.boolean().optional(),
   "facebookEnabled": zod.boolean().optional(),
   "analyzeEnabled": zod.boolean().optional(),
-  "maxShowcasePins": zod.number().optional()
+  "maxShowcasePins": zod.number().optional(),
+  "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "webAppDownloadUrl": zod.string().nullish(),
+  "webAdMinSeconds": zod.number().optional(),
+  "webAdMaxSeconds": zod.number().optional(),
+  "webAdNetworkUrl": zod.string().nullish(),
+  "webAdMode": zod.enum(["both", "sponsors", "network"]).optional(),
+  "webSponsorAds": zod.array(WebSponsorAdItem).optional(),
 })
 
 
@@ -332,7 +365,14 @@ export const GetPublicSettingsResponse = zod.object({
   "showcaseEnabled": zod.boolean().optional(),
   "youtubeEnabled": zod.boolean().optional(),
   "facebookEnabled": zod.boolean().optional(),
-  "analyzeEnabled": zod.boolean().optional()
+  "analyzeEnabled": zod.boolean().optional(),
+  "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "webAppDownloadUrl": zod.string().nullish(),
+  "webAdMinSeconds": zod.number().optional(),
+  "webAdMaxSeconds": zod.number().optional(),
+  "webAdNetworkUrl": zod.string().nullish(),
+  "webAdMode": zod.enum(["both", "sponsors", "network"]).optional(),
+  "webSponsorAds": zod.array(WebSponsorAdItem).optional(),
 })
 
 

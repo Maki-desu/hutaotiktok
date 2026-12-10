@@ -37,6 +37,7 @@ import {
 } from "@/lib/background-fetch";
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
+import { isWebEdition } from "@/lib/web-edition";
 
 interface TwitterFormat {
   height: number | null;
@@ -575,9 +576,13 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
       {downloading && (
         <DownloadProgressCard
           title={
-            downloadingMode === "gif"
-              ? `Creating animated GIF in ${folderName}…`
-              : `Downloading X video to ${folderName}…`
+            isWebEdition()
+              ? downloadingMode === "gif"
+                ? "Creating animated GIF…"
+                : "Downloading X video…"
+              : downloadingMode === "gif"
+                ? `Creating animated GIF in ${folderName}…`
+                : `Downloading X video to ${folderName}…`
           }
           progress={downloadProgress}
           className="px-4 pb-3"
@@ -592,14 +597,18 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
             <p className="text-[11px] text-foreground truncate mt-0.5">{downloadSuccessInfo.filename}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
               <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-              Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong>
+              {isWebEdition() ? (
+                <span>Saved to your browser downloads</span>
+              ) : (
+                <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
+              )}
             </p>
           </div>
         </div>
       )}
 
       <div className="px-4 pb-4 space-y-2">
-        {!folderName ? (
+        {!isWebEdition() && !folderName ? (
           <Button
             type="button"
             onClick={onOpenFolderPicker}
@@ -623,7 +632,9 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
               ) : (
                 <>
                   <Film className="w-4 h-4 shrink-0" />
-                  <span className="min-w-0 truncate">Download GIF (.gif) to {folderName}</span>
+                  <span className="min-w-0 truncate">
+                    {isWebEdition() ? "Download GIF (.gif)" : `Download GIF (.gif) to ${folderName}`}
+                  </span>
                 </>
               )}
             </Button>
@@ -663,7 +674,11 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
               ) : (
                 <>
                   <Download className="w-4 h-4 shrink-0" />
-                  <span className="min-w-0 truncate">Save {selectedFormat?.qualityLabel ?? "X Video"} to {folderName}</span>
+                  <span className="min-w-0 truncate">
+                    {isWebEdition()
+                      ? `Download ${selectedFormat?.qualityLabel ?? "X Video"}`
+                      : `Save ${selectedFormat?.qualityLabel ?? "X Video"} to ${folderName}`}
+                  </span>
                 </>
               )}
             </Button>

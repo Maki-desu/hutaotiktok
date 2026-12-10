@@ -336,7 +336,7 @@ export function TaoConverterSection({
         : FileImage;
 
   return (
-    <div data-testid="tao-converter-section" className="bg-card rounded-2xl border border-border p-4 space-y-3.5 shadow-sm">
+    <div data-testid="tao-converter-section" className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm">
       <input
         ref={fileInputRef}
         type="file"
@@ -352,41 +352,41 @@ export function TaoConverterSection({
           type="button"
           data-testid="tao-converter-pick-btn"
           onClick={() => void handleOpenPicker()}
-          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-7 px-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
-            <Upload className="w-5 h-5" />
+          <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shadow-sm">
+            <Upload className="w-6 h-6" />
           </div>
-          <div className="space-y-0.5">
-            <p className="text-sm font-bold text-foreground">Tap to select a file</p>
+          <div className="space-y-1">
+            <p className="text-base font-bold text-foreground">Tap to select a file</p>
             <p className="text-xs text-muted-foreground">
               Video, Audio, Image, GIF, or WebP
             </p>
           </div>
         </button>
       ) : (
-        <div className="space-y-3.5">
-          {/* Compact Source File Pill */}
+        <div className="space-y-4">
+          {/* Source File Card + Big Custom Preview */}
           <div
             data-testid="tao-converter-detected-card"
-            className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5"
+            className="space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-8 h-8 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
                   <SourceCategoryIcon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-foreground truncate">
+                  <p className="text-sm font-bold text-foreground truncate">
                     {activeSummary.name}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <span className="font-mono text-[10px] text-muted-foreground">
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
                       {formatBytes(activeSummary.size)}
                     </span>
                     {inspecting ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <Loader2 className="w-3 h-3 animate-spin" />
                         Detecting…
                       </span>
                     ) : (
@@ -394,7 +394,7 @@ export function TaoConverterSection({
                         <Badge
                           data-testid="tao-converter-detected-badge"
                           variant="outline"
-                          className="border-primary/35 bg-primary/10 text-primary text-[10px] font-bold px-1.5 py-0"
+                          className="border-primary/35 bg-primary/10 text-primary text-[11px] font-bold px-2 py-0"
                         >
                           {detected.badgeLabel}
                         </Badge>
@@ -404,14 +404,14 @@ export function TaoConverterSection({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={isConverting || isSaving}
                   onClick={() => void handleOpenPicker()}
-                  className="h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                  className="h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer"
                 >
                   Change
                 </Button>
@@ -422,9 +422,9 @@ export function TaoConverterSection({
                   disabled={isConverting || isSaving}
                   onClick={handleResetAll}
                   aria-label="Clear selected file"
-                  className="h-7 w-7 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                  className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </Button>
               </div>
             </div>
@@ -436,10 +436,8 @@ export function TaoConverterSection({
                     src={sourcePreviewUrl}
                     title={activeSummary.name}
                     subtitle={detected.format.toUpperCase()}
-                    compact
+                    size="large"
                     preload="metadata"
-                    maxHeightClassName="max-h-36"
-                    className="rounded-xl"
                   />
                 ) : detected.kind === "audio" ? (
                   <CustomAudioPreview
@@ -453,7 +451,7 @@ export function TaoConverterSection({
                     alt={activeSummary.name}
                     title={activeSummary.name}
                     subtitle={detected.format.toUpperCase()}
-                    maxHeightClassName="max-h-36"
+                    maxHeightClassName="max-h-72"
                   />
                 )}
               </div>
@@ -712,7 +710,7 @@ export function TaoConverterSection({
                   data-testid="tao-converter-convert-btn"
                   disabled={isConverting || !selectedFile || !selectedTarget}
                   onClick={() => void handleConvert()}
-                  className="w-full h-11 rounded-xl font-bold text-sm gap-2 shadow-md shadow-primary/20 cursor-pointer"
+                  className="w-full h-12 rounded-2xl font-bold text-sm gap-2 shadow-md shadow-primary/20 cursor-pointer"
                 >
                   {isConverting ? (
                     <>
@@ -732,21 +730,18 @@ export function TaoConverterSection({
               {convertedOutput && (
                 <div
                   data-testid="tao-converter-output-card"
-                  className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2.5"
+                  className="rounded-2xl border border-emerald-500/35 bg-emerald-500/5 p-3.5 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span className="text-xs font-bold text-foreground truncate">
+                      <span className="text-sm font-bold text-foreground truncate">
                         {selectedTarget.label} (.{convertedOutput.extension})
                       </span>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 font-mono text-[10px]"
-                    >
+                    <span className="font-mono text-xs font-bold text-emerald-400 tabular-nums shrink-0">
                       {formatBytes(convertedOutput.size)}
-                    </Badge>
+                    </span>
                   </div>
 
                   <div>
@@ -755,9 +750,7 @@ export function TaoConverterSection({
                         src={convertedOutput.previewUrl}
                         title={`${selectedTarget.label} (.${convertedOutput.extension})`}
                         subtitle={formatBytes(convertedOutput.size)}
-                        compact
-                        maxHeightClassName="max-h-44"
-                        className="rounded-xl"
+                        size="large"
                       />
                     ) : convertedOutput.mimeType.startsWith("audio/") ? (
                       <CustomAudioPreview
@@ -771,24 +764,24 @@ export function TaoConverterSection({
                         alt="Converted output preview"
                         title={`${selectedTarget.label} (.${convertedOutput.extension})`}
                         subtitle={formatBytes(convertedOutput.size)}
-                        maxHeightClassName="max-h-44"
+                        maxHeightClassName="max-h-72"
                       />
                     )}
                   </div>
 
                   {savedInfo && (
-                    <p className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] text-emerald-200 truncate">
+                    <p className="rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200 truncate">
                       Saved to <strong>Documents/{savedInfo.folder}/{savedInfo.filename}</strong>
                     </p>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <Button
                       type="button"
                       data-testid="tao-converter-save-btn"
                       disabled={isSaving}
                       onClick={() => void handleSave()}
-                      className="h-10 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
+                      className="h-12 rounded-2xl font-bold text-xs gap-1.5 cursor-pointer"
                     >
                       {isSaving ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -806,7 +799,7 @@ export function TaoConverterSection({
                       data-testid="tao-converter-share-btn"
                       disabled={isSaving}
                       onClick={() => void handleShare()}
-                      className="h-10 rounded-xl font-bold text-xs gap-1.5 border-primary/35 text-primary hover:bg-primary/10 cursor-pointer"
+                      className="h-12 rounded-2xl font-bold text-xs gap-1.5 border-primary/35 text-primary hover:bg-primary/10 cursor-pointer"
                     >
                       <Share2 className="w-4 h-4" />
                       <span>Share</span>

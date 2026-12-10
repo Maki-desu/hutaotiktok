@@ -79,6 +79,7 @@ export interface CustomVideoPreviewProps {
   loop?: boolean;
   preload?: "none" | "metadata" | "auto";
   compact?: boolean;
+  size?: "compact" | "default" | "large";
   hideControls?: boolean;
   allowExpand?: boolean;
   initialTime?: number;
@@ -102,6 +103,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
       loop: initialLoop = false,
       preload = "metadata",
       compact = false,
+      size,
       hideControls = false,
       allowExpand = true,
       initialTime,
@@ -331,20 +333,37 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
       }
     };
 
+    const resolvedSize: "compact" | "default" | "large" =
+      size ?? (compact ? "compact" : "default");
+    const isCompact = resolvedSize === "compact";
+    const isLarge = resolvedSize === "large";
+    const useDockedDeck = !isCompact;
+
     const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
     const bufferedPercent = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
-    const showChrome = !hideControls && (controlsVisible || !isPlaying || isScrubbing);
+    const showOverlayChrome = !hideControls && (controlsVisible || !isPlaying || isScrubbing);
+    const stageHeightClass =
+      maxHeightClassName ||
+      (isCompact
+        ? "max-h-48"
+        : isLarge
+          ? "min-h-[250px] sm:min-h-[340px] max-h-[540px]"
+          : "min-h-[200px] sm:min-h-[260px] max-h-[460px]");
+    const videoHeightClass =
+      maxHeightClassName ||
+      (isCompact ? "max-h-48" : isLarge ? "max-h-[540px]" : "max-h-[460px]");
 
     return (
       <>
         <div
           data-testid="custom-video-preview"
+          data-player-size={resolvedSize}
           tabIndex={hideControls ? undefined : 0}
           onKeyDown={handleKeyDown}
           onMouseMove={revealControls}
           onTouchStart={revealControls}
           className={cn(
-            "group/player relative w-full overflow-hidden rounded-2xl border border-border/75 bg-zinc-950 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/70 select-none",
+            "group/player relative w-full overflow-hidden rounded-2xl border border-border/80 bg-zinc-950 shadow-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 select-none",
             className,
           )}
         >
@@ -352,8 +371,8 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
           <div
             onClick={handleSurfaceClick}
             className={cn(
-              "relative flex w-full items-center justify-center bg-gradient-to-b from-zinc-900/90 via-black to-zinc-950 cursor-pointer",
-              maxHeightClassName || (compact ? "max-h-44" : "max-h-[420px]"),
+              "relative flex w-full items-center justify-center bg-gradient-to-b from-zinc-900 via-black to-zinc-950 cursor-pointer overflow-hidden",
+              stageHeightClass,
             )}
           >
             <video
@@ -365,6 +384,9 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
               muted={isMuted}
               loop={isLooping}
               playsInline
+              controlsList="nodownload noplaybackrate noremoteplayback"
+              disablePictureInPicture
+              disableRemotePlayback
               preload={preload}
               onLoadedMetadata={(ev) => {
                 const v = ev.currentTarget;
@@ -413,23 +435,23 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
               }}
               className={cn(
                 "w-full object-contain bg-black",
-                maxHeightClassName || (compact ? "max-h-44" : "max-h-[420px]"),
+                videoHeightClass,
                 hideControls ? "invisible" : "",
                 videoClassName,
               )}
             />
 
-            {/* Top subtle scrim + title / expand affordance */}
-            {!hideControls && (title || subtitle) && !compact && (
+            {/* Top Cinema HUD */}
+            {!hideControls && (title || subtitle) && !isCompact && (
               <div
                 className={cn(
-                  "pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/75 via-black/30 to-transparent px-3.5 pt-3 pb-6 transition-opacity duration-200",
-                  showChrome ? "opacity-100" : "opacity-0",
+                  "pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 pt-3 pb-7 transition-opacity duration-200",
+                  showOverlayChrome ? "opacity-100" : "opacity-0",
                 )}
               >
                 <div className="min-w-0">
                   {title && (
-                    <p className="truncate text-xs font-semibold text-white drop-shadow-sm">
+                    <p className="truncate text-xs sm:text-sm font-bold text-white drop-shadow-sm">
                       {title}
                     </p>
                   )}
@@ -442,9 +464,9 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
 
             {/* Buffering spinner */}
             {!hideControls && isBuffering && !hasError && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-black/65 backdrop-blur-md">
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-black/70 backdrop-blur-md">
+                  <Loader2 className="h-6 w-6 animate-spin text-primary" />
                 </div>
               </div>
             )}
@@ -453,7 +475,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
             {!hideControls && seekFlash && (
               <div
                 className={cn(
-                  "pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 font-mono text-xs font-semibold tabular-nums text-white backdrop-blur-md shadow-lg",
+                  "pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full border border-white/20 bg-black/75 px-3.5 py-1.5 font-mono text-xs font-bold tabular-nums text-white backdrop-blur-md shadow-lg",
                   seekFlash === "-5s" ? "left-6" : "right-6",
                 )}
               >
@@ -466,14 +488,14 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <div
                   className={cn(
-                    "flex items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-xl backdrop-blur-md transition-transform duration-200 group-hover/player:scale-105",
-                    compact ? "h-11 w-11" : "h-14 w-14",
+                    "flex items-center justify-center rounded-full border border-primary/50 bg-black/60 text-white shadow-2xl shadow-black/60 ring-4 ring-primary/15 backdrop-blur-md transition-transform duration-200 group-hover/player:scale-105",
+                    isCompact ? "h-12 w-12" : isLarge ? "h-[68px] w-[68px]" : "h-15 w-15",
                   )}
                 >
                   <Play
                     className={cn(
                       "fill-white text-white ml-0.5",
-                      compact ? "h-4 w-4" : "h-6 w-6",
+                      isCompact ? "h-5 w-5" : isLarge ? "h-7 w-7" : "h-6 w-6",
                     )}
                   />
                 </div>
@@ -493,7 +515,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                 <button
                   type="button"
                   onClick={() => setReloadNonce((n) => n + 1)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Retry preview
@@ -502,19 +524,21 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
             )}
           </div>
 
-          {/* Custom Frosted Control Deck */}
+          {/* Custom Studio Transport Control Deck */}
           {!hideControls && !hasError && (
             <div
               onClick={(e) => e.stopPropagation()}
+              data-testid="custom-video-controls"
               className={cn(
-                "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200",
-                compact ? "px-2.5 pt-4 pb-2" : "px-3 pt-6 pb-2.5",
-                showChrome ? "opacity-100" : "pointer-events-none opacity-0",
+                useDockedDeck
+                  ? "relative border-t border-white/10 bg-zinc-950/95 px-3.5 pt-2.5 pb-3 sm:px-4"
+                  : "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-2.5 pt-4 pb-2 transition-opacity duration-200",
+                !useDockedDeck && (showOverlayChrome ? "opacity-100" : "pointer-events-none opacity-0"),
               )}
             >
               {/* Scrubber Rail */}
               <div
-                className="group/scrub relative flex h-5 items-center"
+                className="group/scrub relative flex h-6 items-center"
                 onMouseMove={(ev) => {
                   const rect = ev.currentTarget.getBoundingClientRect();
                   if (rect.width > 0) {
@@ -527,13 +551,18 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                 {hoverPercent !== null && duration > 0 && (
                   <div
                     style={{ left: `${Math.min(92, Math.max(8, hoverPercent * 100))}%` }}
-                    className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md border border-white/15 bg-zinc-950/90 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-white shadow-md backdrop-blur-md"
+                    className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-md border border-white/15 bg-zinc-900/95 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-white shadow-md backdrop-blur-md"
                   >
                     {formatMediaTime(hoverPercent * duration)}
                   </div>
                 )}
 
-                <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover/scrub:h-1.5">
+                <div
+                  className={cn(
+                    "relative w-full overflow-hidden rounded-full bg-white/20 transition-all",
+                    useDockedDeck ? "h-1.5 group-hover/scrub:h-2" : "h-1 group-hover/scrub:h-1.5",
+                  )}
+                >
                   <div
                     className="absolute inset-y-0 left-0 rounded-full bg-white/35"
                     style={{ width: `${bufferedPercent}%` }}
@@ -547,7 +576,10 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                 {/* Tactile thumb dot */}
                 <div
                   style={{ left: `${progressPercent}%` }}
-                  className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-md transition-transform group-hover/scrub:scale-125"
+                  className={cn(
+                    "pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-md transition-transform group-hover/scrub:scale-125",
+                    useDockedDeck ? "h-3.5 w-3.5" : "h-3 w-3",
+                  )}
                 />
 
                 <input
@@ -565,80 +597,84 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
               </div>
 
               {/* Controls Row */}
-              <div className="mt-1 flex items-center justify-between gap-1.5 text-white">
-                <div className="flex items-center gap-0.5 min-w-0">
+              <div className="mt-1.5 flex items-center justify-between gap-1.5 text-white">
+                <div className="flex items-center gap-1 min-w-0">
                   <button
                     type="button"
                     aria-label={isPlaying ? "Pause video" : "Play video"}
                     onClick={togglePlay}
                     className={cn(
-                      "inline-flex items-center justify-center rounded-lg text-white transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 shrink-0",
-                      compact ? "h-8 w-8" : "h-9 w-9",
+                      "inline-flex items-center justify-center rounded-xl transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 shrink-0 cursor-pointer",
+                      useDockedDeck
+                        ? "h-10 w-10 bg-primary text-primary-foreground shadow-sm shadow-primary/30 hover:bg-primary/90"
+                        : "h-8 w-8 text-white hover:bg-white/15",
                     )}
                   >
                     {isPlaying ? (
-                      <Pause className="h-4 w-4 fill-white" />
+                      <Pause className="h-4 w-4 fill-current" />
                     ) : (
-                      <Play className="h-4 w-4 fill-white ml-0.5" />
+                      <Play className="h-4 w-4 fill-current ml-0.5" />
                     )}
                   </button>
 
-                  {!compact && (
+                  {!isCompact && (
                     <>
                       <button
                         type="button"
                         aria-label="Seek back 5 seconds"
                         onClick={() => seekBy(-5)}
-                        className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white shrink-0"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         aria-label="Seek forward 5 seconds"
                         onClick={() => seekBy(5)}
-                        className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white shrink-0"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
                       >
-                        <RotateCw className="h-3.5 w-3.5" />
+                        <RotateCw className="h-4 w-4" />
                       </button>
                     </>
                   )}
 
                   <span
                     data-testid="custom-video-time"
-                    className="px-1.5 font-mono text-[11px] font-medium tabular-nums text-white/90 whitespace-nowrap shrink-0"
+                    className="px-1.5 font-mono text-xs font-semibold tabular-nums text-white/90 whitespace-nowrap shrink-0"
                   >
                     {formatMediaTime(currentTime)}
-                    <span className="text-white/45 mx-0.5">/</span>
+                    <span className="text-white/40 mx-1">/</span>
                     {formatMediaTime(duration)}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     aria-label={`Playback speed ${speed}x`}
                     onClick={cycleSpeed}
                     className={cn(
-                      "inline-flex items-center justify-center rounded-lg px-2 font-mono text-[11px] font-semibold tabular-nums text-white/90 transition-colors hover:bg-white/15 hover:text-white whitespace-nowrap shrink-0",
-                      compact ? "h-8" : "h-9",
+                      "inline-flex items-center justify-center rounded-xl px-2.5 font-mono text-xs font-bold tabular-nums text-white/90 transition-colors hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer",
+                      useDockedDeck ? "h-10 border border-white/10 bg-white/5" : "h-8",
                     )}
                   >
                     {speed}x
                   </button>
 
-                  {!compact && (
+                  {!isCompact && (
                     <button
                       type="button"
                       aria-label={isLooping ? "Disable loop" : "Enable loop"}
                       aria-pressed={isLooping}
                       onClick={toggleLoop}
                       className={cn(
-                        "inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/15 shrink-0",
-                        isLooping ? "text-primary" : "text-white/80 hover:text-white",
+                        "inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-white/10 shrink-0 cursor-pointer",
+                        isLooping
+                          ? "bg-primary/20 text-primary border border-primary/35"
+                          : "text-white/80 hover:text-white",
                       )}
                     >
-                      <Repeat className="h-3.5 w-3.5" />
+                      <Repeat className="h-4 w-4" />
                     </button>
                   )}
 
@@ -648,8 +684,8 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                       aria-label={isMuted ? "Unmute video" : "Mute video"}
                       onClick={toggleMute}
                       className={cn(
-                        "inline-flex items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white shrink-0",
-                        compact ? "h-8 w-8" : "h-9 w-9",
+                        "inline-flex items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer",
+                        useDockedDeck ? "h-10 w-10" : "h-8 w-8",
                       )}
                     >
                       {isMuted || volume === 0 ? (
@@ -658,7 +694,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                         <Volume2 className="h-4 w-4" />
                       )}
                     </button>
-                    {!compact && (
+                    {!isCompact && (
                       <div className="hidden sm:flex w-0 overflow-hidden items-center transition-all duration-200 group-hover/vol:w-16 group-focus-within/vol:w-16">
                         <input
                           type="range"
@@ -680,11 +716,11 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                       aria-label="Expand preview"
                       onClick={openExpandedModal}
                       className={cn(
-                        "inline-flex items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white shrink-0",
-                        compact ? "h-8 w-8" : "h-9 w-9",
+                        "inline-flex items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer",
+                        useDockedDeck ? "h-10 w-10 border border-white/10 bg-white/5" : "h-8 w-8",
                       )}
                     >
-                      <Maximize2 className="h-3.5 w-3.5" />
+                      <Maximize2 className="h-4 w-4" />
                     </button>
                   )}
                 </div>
@@ -1042,10 +1078,10 @@ export function MediaPreviewModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="custom-media-preview-modal"
-        className="max-w-2xl border-border/80 bg-zinc-950/95 p-0 text-white shadow-2xl backdrop-blur-2xl overflow-hidden"
+        className="w-[calc(100vw-0.75rem)] max-w-4xl border-border/80 bg-zinc-950/95 p-0 text-white shadow-2xl backdrop-blur-2xl overflow-hidden rounded-3xl"
       >
-        <DialogHeader className="border-b border-white/10 px-4 py-3 pr-12 text-left">
-          <DialogTitle className="truncate text-sm font-semibold text-white">
+        <DialogHeader className="border-b border-white/10 px-4 py-3.5 pr-12 text-left sm:px-5">
+          <DialogTitle className="truncate text-sm sm:text-base font-bold text-white">
             {title || (kind === "image" ? "Image Preview" : "Video Preview")}
           </DialogTitle>
           <DialogDescription className="truncate text-xs text-white/65">
@@ -1057,7 +1093,7 @@ export function MediaPreviewModal({
 
         <div className="p-3 sm:p-4">
           {kind === "embed" && embedUrl ? (
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black">
+            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black">
               <iframe
                 src={embedUrl}
                 title={title || "Embedded video preview"}
@@ -1074,9 +1110,10 @@ export function MediaPreviewModal({
               autoPlay
               muted={muted}
               loop={loop}
+              size="large"
               initialTime={initialTime}
               allowExpand={false}
-              maxHeightClassName="max-h-[68vh]"
+              maxHeightClassName="min-h-[300px] sm:min-h-[400px] max-h-[72vh]"
               className="border-white/10"
             />
           ) : (

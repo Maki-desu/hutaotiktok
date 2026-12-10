@@ -40,6 +40,7 @@ import {
   type HistorySortMode,
   type LocalHistoryRecord,
 } from "@/lib/local-history";
+import { isWebEdition } from "@/lib/web-edition";
 const MediaPreviewModal = lazy(() =>
   import("@/components/custom-media-preview").then((m) => ({ default: m.MediaPreviewModal })),
 );
@@ -275,7 +276,9 @@ export default function History() {
           });
           toast({
             title: "Re-download Complete!",
-            description: `Saved ${filename} inside ${folderName}`,
+            description: isWebEdition()
+              ? `Downloaded ${filename} to your browser downloads.`
+              : `Saved ${filename} inside ${folderName}`,
           });
           return;
         }
@@ -350,7 +353,9 @@ export default function History() {
           }
           toast({
             title: "GIF Re-download Complete!",
-            description: `Saved ${filename} inside ${folderName}`,
+            description: isWebEdition()
+              ? `Downloaded ${filename} to your browser downloads.`
+              : `Saved ${filename} inside ${folderName}`,
           });
           return;
         }
@@ -436,31 +441,38 @@ export default function History() {
 
       // 4. YouTube
       if (record.platform === "youtube" && record.sourceUrl && isNativeYouTubeAvailable()) {
-        setProgressState({ percent: 5, status: "Fetching YouTube streams…" });
-        const nativeInfo = await fetchYouTubeInfoOnDevice(record.sourceUrl);
-        let formatStr = "audio";
-        if (!isYouTubeAudio) {
-          const requestedHeight = Number.parseInt(record.quality, 10);
-          const selectedFormat =
-            nativeInfo.formats.find((format) => format.qualityLabel === `${requestedHeight}p`) ??
-            nativeInfo.formats[0];
-          if (!selectedFormat) {
-            throw new Error("No directly playable YouTube MP4 format is currently available.");
+        try {
+          setProgressState({ percent: 5, status: "Fetching YouTube streams…" });
+          const nativeInfo = await fetchYouTubeInfoOnDevice(record.sourceUrl);
+          let formatStr = "audio";
+          if (!isYouTubeAudio) {
+            const requestedHeight = Number.parseInt(record.quality, 10);
+            const selectedFormat =
+              nativeInfo.formats.find((format) => format.qualityLabel === `${requestedHeight}p`) ??
+              nativeInfo.formats[0];
+            if (!selectedFormat) {
+              throw new Error("No directly playable YouTube MP4 format is currently available.");
+            }
+            formatStr = selectedFormat.formatStr;
           }
-          formatStr = selectedFormat.formatStr;
+          await downloadYouTubeOnDevice(
+            record.sourceUrl,
+            formatStr,
+            filename,
+            folderName,
+            setProgressState,
+          );
+          toast({
+            title: "Re-download Complete!",
+            description: `Saved ${filename} inside ${folderName}`,
+          });
+          return;
+        } catch (nativeErr) {
+          if (nativeErr instanceof Error && /cancel/i.test(nativeErr.message)) {
+            throw nativeErr;
+          }
+          setProgressState({ percent: 8, status: "On-device stream blocked — trying server fallback…" });
         }
-        await downloadYouTubeOnDevice(
-          record.sourceUrl,
-          formatStr,
-          filename,
-          folderName,
-          setProgressState,
-        );
-        toast({
-          title: "Re-download Complete!",
-          description: `Saved ${filename} inside ${folderName}`,
-        });
-        return;
       }
 
       // 5. Facebook
@@ -509,7 +521,9 @@ export default function History() {
 
       toast({
         title: "Re-download Complete!",
-        description: `Saved ${filename} inside ${folderName}`,
+        description: isWebEdition()
+          ? `Downloaded ${filename} to your browser downloads.`
+          : `Saved ${filename} inside ${folderName}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Re-download failed";

@@ -4,6 +4,11 @@ import {
   fetchBlobWithProgress,
   type DownloadProgressState,
 } from "@/lib/download-progress";
+import {
+  isWebEdition,
+  requestWebDownloadAdGate,
+  WebAdGateCancelledError,
+} from "@/lib/web-edition";
 
 let currentDirHandle: FileSystemDirectoryHandle | null = null;
 
@@ -273,6 +278,17 @@ export async function promptSelectDirectory(): Promise<{ name: string; handle?: 
   return null;
 }
 
+function triggerBrowserBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export async function saveBlobToDevice(
   blob: Blob,
   filename: string,
@@ -304,74 +320,92 @@ export async function saveBlobToDevice(
     console.warn("Native Android storage save failed; trying fallback.", err);
   }
 
-  // 2. Desktop File System Access API
-  if (currentDirHandle) {
-    try {
-      const fileHandle = await currentDirHandle.getFileHandle(filename, { create: true });
-      const writable = await (fileHandle as unknown as {
-        createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
-      }).createWritable();
-      await writable.write(blob);
-      await writable.close();
-      emitSaveProgress(1);
-      return;
-    } catch {
-      /* fallback to Capacitor Filesystem or Blob URL */
-    }
-  }
-
-  // 3. Capacitor Filesystem fallback (only for smaller payloads if native bridge unavailable)
-  let savedLocally = false;
-  if (blob.size <= 35 * 1024 * 1024) {
-    try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const res = reader.result as string;
-          const base64 = res.split(",")[1] || res;
-          resolve(base64);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-      emitSaveProgress(0.5);
-
+  const executeWebFileSave = async () => {
+    // 2. Desktop File System Access API
+    if (currentDirHandle) {
       try {
-        await Filesystem.writeFile({
-          path: `${cleanFolder}/${filename}`,
-          data: base64Data,
-          directory: Directory.Documents,
-          recursive: true,
-        });
-        savedLocally = true;
+        const fileHandle = await currentDirHandle.getFileHandle(filename, { create: true });
+        const writable = await (fileHandle as unknown as {
+          createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
+        }).createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return;
       } catch {
+        /* fallback to Capacitor Filesystem or Blob URL */
+      }
+    }
+
+    // 3. Capacitor Filesystem fallback (only for smaller payloads if native bridge unavailable)
+    let savedLocally = false;
+    if (!isWebEdition() && blob.size <= 35 * 1024 * 1024) {
+      try {
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const res = reader.result as string;
+            const base64 = res.split(",")[1] || res;
+            resolve(base64);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        emitSaveProgress(0.5);
+
         try {
           await Filesystem.writeFile({
             path: `${cleanFolder}/${filename}`,
             data: base64Data,
-            directory: Directory.ExternalStorage,
+            directory: Directory.Documents,
             recursive: true,
           });
           savedLocally = true;
         } catch {
-          /* fallback to browser blob link */
+          try {
+            await Filesystem.writeFile({
+              path: `${cleanFolder}/${filename}`,
+              data: base64Data,
+              directory: Directory.ExternalStorage,
+              recursive: true,
+            });
+            savedLocally = true;
+          } catch {
+            /* fallback to browser blob link */
+          }
         }
+      } catch {
+        /* fallback to browser blob link */
       }
-    } catch {
-      /* fallback to browser blob link */
+    }
+
+    if (!savedLocally) {
+      triggerBrowserBlobDownload(blob, filename);
+    }
+  };
+
+  // Web Edition plays a 10-30s ad before every download; native Android APK skips this completely.
+  if (isWebEdition()) {
+    onProgress?.({
+      percent: clampPercent(startPercent),
+      loadedBytes: blob.size,
+      totalBytes: blob.size,
+      status: "Waiting for short sponsor ad…",
+    });
+    const gateResult = await requestWebDownloadAdGate({
+      filename,
+      fileSizeBytes: blob.size,
+      onExecuteSave: executeWebFileSave,
+    });
+    if (gateResult === "cancelled") {
+      throw new WebAdGateCancelledError();
+    }
+    if (gateResult === "executed") {
+      emitSaveProgress(1);
+      return;
     }
   }
 
-  if (!savedLocally) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  }
+  await executeWebFileSave();
   emitSaveProgress(1);
 }
 
@@ -514,8 +548,8 @@ export async function saveBlobToSubfolder(
   const endPercent = progressRange?.endPercent ?? 100;
 
   if (target.dirHandle) {
-    try {
-      const fileHandle = await target.dirHandle.getFileHandle(filename, { create: true });
+    const writeToSubDir = async () => {
+      const fileHandle = await target.dirHandle!.getFileHandle(filename, { create: true });
       const writable = await (
         fileHandle as unknown as {
           createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
@@ -523,6 +557,29 @@ export async function saveBlobToSubfolder(
       ).createWritable();
       await writable.write(blob);
       await writable.close();
+    };
+
+    try {
+      if (isWebEdition()) {
+        const gateResult = await requestWebDownloadAdGate({
+          filename,
+          fileSizeBytes: blob.size,
+          onExecuteSave: writeToSubDir,
+        });
+        if (gateResult === "cancelled") {
+          throw new WebAdGateCancelledError();
+        }
+        if (gateResult === "executed") {
+          onProgress?.({
+            percent: clampPercent(endPercent),
+            loadedBytes: blob.size,
+            totalBytes: blob.size,
+            status: `Saved to ${target.subFolder}`,
+          });
+          return;
+        }
+      }
+      await writeToSubDir();
       onProgress?.({
         percent: clampPercent(endPercent),
         loadedBytes: blob.size,
@@ -530,7 +587,8 @@ export async function saveBlobToSubfolder(
         status: `Saved to ${target.subFolder}`,
       });
       return;
-    } catch {
+    } catch (err) {
+      if (err instanceof WebAdGateCancelledError) throw err;
       /* fall through to standard save */
     }
   }

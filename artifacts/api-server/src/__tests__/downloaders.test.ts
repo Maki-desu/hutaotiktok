@@ -20,10 +20,17 @@ import {
   extractPlaylistNodesFromYouTubeJson,
   extractYtInitialDataJson,
   getYtDlpYouTubeExtraArgs,
+  getYtDlpYouTubeProfileArgs,
   isAllowedYouTubeFormatStr,
   isYouTubeBotCheckError,
   parseYouTubePlaylistRssXml,
+  resolveYouTubeVideoFormatSelector,
+  YOUTUBE_YTDLP_CLIENT_PROFILES,
 } from "../lib/youtube";
+import {
+  parseUnavailableDownloaders,
+  sanitizeUnavailableDownloaders,
+} from "../routes/admin";
 
 describe("media-tools resolver", () => {
   it("finds bundled yt-dlp from nested package working directory", () => {
@@ -316,7 +323,7 @@ describe("YouTube playlist extraction", () => {
     assert.equal(isAllowedYouTubeFormatStr("--exec evil"), false);
   });
 
-  it("detects YouTube bot-check errors and supplies node JS runtime args for yt-dlp", () => {
+  it("detects YouTube bot-check errors and supplies node JS runtime and multi-client 403 retry args", () => {
     assert.equal(
       isYouTubeBotCheckError(new Error("ERROR: [youtube] abc: Sign in to confirm you’re not a bot.")),
       true,
@@ -325,6 +332,38 @@ describe("YouTube playlist extraction", () => {
     const args = getYtDlpYouTubeExtraArgs(true);
     assert.ok(args.includes("--js-runtimes"));
     assert.ok(args.includes("node"));
+    assert.ok(args.includes("--no-cache-dir"));
+    assert.ok(YOUTUBE_YTDLP_CLIENT_PROFILES.length >= 4);
+
+    const profile0 = getYtDlpYouTubeProfileArgs(0);
+    const profile1 = getYtDlpYouTubeProfileArgs(1);
+    assert.ok(profile0.includes("youtube:skip=translated_subs"));
+    assert.ok(profile1.includes("--force-ipv4"));
+    assert.ok(profile1.some((a) => a.includes("tv,web_safari")));
+
+    assert.ok(resolveYouTubeVideoFormatSelector("1440p", true).includes("height<=1440"));
+    assert.equal(resolveYouTubeVideoFormatSelector("137+140", true, false), "137+140");
+    assert.ok(resolveYouTubeVideoFormatSelector("137+140", true, true).includes("bestvideo[ext=mp4]"));
+  });
+});
+
+describe("Unavailable downloader status sanitization", () => {
+  it("keeps valid download platforms, trims labels, and drops unknown or blank entries", () => {
+    const clean = sanitizeUnavailableDownloaders({
+      YouTube: "  Problem · Not working properly  ",
+      terabox: "Broken\nnow",
+      spotify: "   ",
+      unknown_site: "Broken",
+    });
+    assert.deepEqual(clean, {
+      youtube: "Problem · Not working properly",
+      terabox: "Broken now",
+    });
+
+    assert.deepEqual(parseUnavailableDownloaders('{"youtube":"Broken"}'), {
+      youtube: "Broken",
+    });
+    assert.deepEqual(parseUnavailableDownloaders("not-valid-json"), {});
   });
 });
 
