@@ -65,4 +65,18 @@ describe("AdminPublisher SSR & integration checks", () => {
     expect(src).not.toContain("carbon-bug-surface");
     expect(src).not.toMatch(/Suggestions?\s*Box/i);
   });
+
+  it("falls back to Admin Sign-In on 401 and does not bake random unshared keys in build-android-admin.mjs", () => {
+    const adminSrc = fs.readFileSync(path.join(__dirname, "admin-publisher.tsx"), "utf8");
+    const buildScriptSrc = fs.readFileSync(
+      path.join(__dirname, "..", "..", "build-android-admin.mjs"),
+      "utf8",
+    );
+
+    expect(adminSrc).toContain('DEFAULT_API_SERVER_URL = "https://hutaotiktok-api-2abr.onrender.com"');
+    expect(adminSrc).toContain("embeddedKeyRejected");
+    expect(adminSrc).toContain("setEmbeddedKeyRejected(true)");
+    expect(buildScriptSrc).toContain("https://hutaotiktok-api-2abr.onrender.com");
+    expect(buildScriptSrc).not.toContain("randomBytes");
+  });
 });

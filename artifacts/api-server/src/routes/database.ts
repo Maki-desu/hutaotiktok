@@ -118,7 +118,7 @@ function extractBearerToken(req: Request): string | null {
 
 function isRequestAuthorized(req: Request): boolean {
   const bearer = extractBearerToken(req);
-  if (bearer && verifyDatabaseAdminToken(bearer)) {
+  if (bearer && (verifyDatabaseAdminToken(bearer) || isValidAdminToken(bearer))) {
     return true;
   }
 

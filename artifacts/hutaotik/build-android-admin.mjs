@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { build } from "vite";
 
@@ -22,7 +21,12 @@ if (apiUrl && new URL(apiUrl).protocol !== "https:") {
 }
 
 function resolveAdminAppKey() {
-  const fromEnv = (process.env.VITE_ADMIN_APP_KEY || process.env.ADMIN_APP_KEY || "").trim();
+  const fromEnv = (
+    process.env.VITE_ADMIN_APP_KEY ||
+    process.env.ADMIN_APP_KEY ||
+    process.env.ADMIN_PASSWORD ||
+    ""
+  ).trim();
   if (fromEnv) return fromEnv;
 
   const keyFileUrl = new URL("./.admin-app-key.local", import.meta.url);
@@ -31,26 +35,16 @@ function resolveAdminAppKey() {
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
-      const match = trimmed.match(/^(?:VITE_)?ADMIN_APP_KEY\s*=\s*(.+)$/);
+      const match = trimmed.match(/^(?:VITE_)?(?:ADMIN_APP_KEY|ADMIN_PASSWORD)\s*=\s*(.+)$/);
       const value = (match ? match[1] : trimmed).trim().replace(/^["']|["']$/g, "");
       if (value) return value;
     }
   }
 
-  const generated = randomBytes(32).toString("hex");
-  writeFileSync(
-    keyFileUrl,
-    [
-      "# Local private key embedded ONLY into Hutaotik-Admin.apk (gitignored — never commit).",
-      "# Add this exact value to your Render API Environment Variables as ADMIN_APP_KEY,",
-      "# OR replace it with your existing Render ADMIN_PASSWORD and rebuild Hutaotik-Admin.apk.",
-      `ADMIN_APP_KEY=${generated}`,
-      "",
-    ].join("\n"),
-    { encoding: "utf8", mode: 0o600 },
+  console.log(
+    "No ADMIN_APP_KEY or ADMIN_PASSWORD provided — building Hutaotik-Admin.apk with interactive Admin Sign-In.",
   );
-  console.log("Generated new local admin app key at artifacts/hutaotik/.admin-app-key.local");
-  return generated;
+  return "";
 }
 
 const adminAppKey = resolveAdminAppKey();

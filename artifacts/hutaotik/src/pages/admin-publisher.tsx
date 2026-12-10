@@ -87,6 +87,7 @@ import {
   type PickedNativeApk,
 } from "@/lib/admin-upload";
 import { formatStorageBytes } from "@/lib/cache-storage";
+import { clearDatabaseAuthToken, setDatabaseAuthToken } from "@/lib/database-connection";
 import {
   formatArchiveCountdown,
   formatRelativeTime,
@@ -379,6 +380,7 @@ export default function AdminPublisher() {
   const nativeUploadAvailable = isNativeAdminUploadAvailable();
 
   const [token, setToken] = useState(() => localStorage.getItem("hutaotik_release_admin_token") ?? "");
+  const [embeddedKeyRejected, setEmbeddedKeyRejected] = useState(false);
   const [serverUrl, setServerUrl] = useState(() => {
     const stored = localStorage.getItem("hutaotik_admin_api_url")?.trim();
     if (stored && stored.replace(/\/+$/, "").toLowerCase() === "https://hutaotiktok-mja6.onrender.com") {
@@ -393,7 +395,12 @@ export default function AdminPublisher() {
   const [serverDialogError, setServerDialogError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [activeTab, setActiveTab] = useState("publish");
-  const isUnlocked = hasEmbeddedKey || token.length > 0;
+  const canUseEmbeddedKey = hasEmbeddedKey && !embeddedKeyRejected;
+  const isUnlocked = canUseEmbeddedKey || token.length > 0;
+
+  useEffect(() => {
+    setDatabaseAuthToken(token || null);
+  }, [token]);
 
   // Publish form state
   const [mode, setMode] = useState<PublishMode>("update");
@@ -502,27 +509,34 @@ export default function AdminPublisher() {
     (includeJson = false): Record<string, string> => {
       const headers: Record<string, string> = {};
       if (includeJson) headers["Content-Type"] = "application/json";
-      if (hasEmbeddedKey) {
-        headers["x-admin-key"] = EMBEDDED_ADMIN_KEY;
-      } else if (token) {
+      if (token) {
         headers["x-admin-token"] = token;
+      } else if (canUseEmbeddedKey) {
+        headers["x-admin-key"] = EMBEDDED_ADMIN_KEY;
       }
       return headers;
     },
-    [hasEmbeddedKey, token],
+    [canUseEmbeddedKey, token],
   );
 
   const handleUnauthorized = useCallback(() => {
-    if (hasEmbeddedKey) {
-      setDbError(
-        "The Render API rejected this admin app's built-in key (HTTP 401). Push the latest backend to Render and add ADMIN_APP_KEY to your Render Environment Variables (or rebuild Hutaotik-Admin.apk with your Render ADMIN_PASSWORD), then tap Refresh.",
+    if (token) {
+      localStorage.removeItem("hutaotik_release_admin_token");
+      clearDatabaseAuthToken();
+      setToken("");
+      setError("Your admin session expired. Sign in again.");
+      return;
+    }
+    if (canUseEmbeddedKey) {
+      setEmbeddedKeyRejected(true);
+      setDbError(null);
+      setError(
+        "The Render API rejected this build's embedded key (HTTP 401). Sign in below with your Render ADMIN_PASSWORD or ADMIN_APP_KEY, or verify the Render API URL.",
       );
       return;
     }
-    localStorage.removeItem("hutaotik_release_admin_token");
-    setToken("");
-    setError("Your admin session expired. Sign in again.");
-  }, [hasEmbeddedKey]);
+    setError("Admin sign-in is required.");
+  }, [canUseEmbeddedKey, token]);
 
   const loadDatabase = useCallback(async (options?: { silent?: boolean }) => {
     if (!isUnlocked) return;
@@ -805,11 +819,13 @@ export default function AdminPublisher() {
     };
 
     let eventSource: EventSource | null = null;
-    if (typeof EventSource !== "undefined") {
+    const authParam = token
+      ? `token=${encodeURIComponent(token)}`
+      : canUseEmbeddedKey
+        ? `adminKey=${encodeURIComponent(EMBEDDED_ADMIN_KEY)}`
+        : "";
+    if (typeof EventSource !== "undefined" && authParam) {
       try {
-        const authParam = hasEmbeddedKey
-          ? `adminKey=${encodeURIComponent(EMBEDDED_ADMIN_KEY)}`
-          : `token=${encodeURIComponent(token)}`;
         const streamUrl = `${apiUrl("/api/admin/app-updates/stream")}?${authParam}`;
         eventSource = new EventSource(streamUrl);
         eventSource.onopen = () => {
@@ -861,7 +877,7 @@ export default function AdminPublisher() {
       document.removeEventListener("visibilitychange", onVisibilityOrFocus);
       setLiveConnected(false);
     };
-  }, [isUnlocked, hasEmbeddedKey, token, serverUrl, loadDatabase]);
+  }, [isUnlocked, canUseEmbeddedKey, token, serverUrl, loadDatabase]);
 
   useEffect(() => {
     if (!nativeUploadAvailable) return;
@@ -946,6 +962,7 @@ export default function AdminPublisher() {
         throw new Error("This URL is not the Hutaotik API service. Check the Render URL and try again.");
       }
       setServerUrl(savedApiUrl);
+      setEmbeddedKeyRejected(false);
       setServerDialogOpen(false);
       await loadDatabase();
     } catch (cause) {
@@ -961,6 +978,7 @@ export default function AdminPublisher() {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setDbError(null);
     try {
       const savedApiUrl = saveAdminApiUrl(serverUrl.trim());
       setServerUrl(savedApiUrl);
@@ -982,6 +1000,7 @@ export default function AdminPublisher() {
         );
       }
       localStorage.setItem("hutaotik_release_admin_token", data.token);
+      setDatabaseAuthToken(data.token);
       setToken(data.token);
       setPassword("");
     } catch (cause) {
@@ -1604,8 +1623,13 @@ export default function AdminPublisher() {
 
   const signOut = () => {
     localStorage.removeItem("hutaotik_release_admin_token");
+    clearDatabaseAuthToken();
     setToken("");
+    if (hasEmbeddedKey) {
+      setEmbeddedKeyRejected(true);
+    }
     setResult(null);
+    setDbError(null);
     setReleases([]);
     setDevices([]);
     setStats(null);
@@ -1864,7 +1888,7 @@ export default function AdminPublisher() {
               >
                 <RefreshCw className={`h-4 w-4 ${loadingDb ? "animate-spin" : ""}`} />
               </Button>
-              {!hasEmbeddedKey && (
+              {(!canUseEmbeddedKey || token.length > 0) && (
                 <Button
                   type="button"
                   variant="outline"
@@ -1888,7 +1912,7 @@ export default function AdminPublisher() {
                 Admin Sign-In
               </CardTitle>
               <CardDescription>
-                Connect to your Hutaotik API server and sign in with your configured admin password.
+                Connect to your Hutaotik API server and sign in with your Render ADMIN_PASSWORD or ADMIN_APP_KEY.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -1907,7 +1931,7 @@ export default function AdminPublisher() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="admin-password">Admin password</Label>
+                  <Label htmlFor="admin-password">Admin password or key</Label>
                   <Input
                     id="admin-password"
                     type="password"
@@ -1997,9 +2021,24 @@ export default function AdminPublisher() {
             )}
 
             {dbError && (
-              <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span className="break-words">{dbError}</span>
+              <div role="alert" className="flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="break-words">{dbError}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setServerUrlDraft(serverUrl);
+                    setServerDialogError(null);
+                    setServerDialogOpen(true);
+                  }}
+                  className="h-8 shrink-0 rounded-lg border-destructive/40 bg-background/60 px-2.5 text-[11px] font-semibold text-foreground hover:bg-background"
+                >
+                  Server URL
+                </Button>
               </div>
             )}
 

@@ -12,10 +12,37 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
   return timingSafeEqual(hashA, hashB);
 }
 
+export function hasConfiguredAdminCredentials(): boolean {
+  const configuredAppKey = process.env.ADMIN_APP_KEY?.trim();
+  const configuredPassword = process.env.ADMIN_PASSWORD?.trim();
+  return Boolean(
+    (configuredAppKey && configuredAppKey.length >= 16) ||
+      (configuredPassword && configuredPassword.length > 0),
+  );
+}
+
+function resolveAdminSessionSecret(): string | null {
+  const configuredSecret = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (configuredSecret && configuredSecret.length >= 32) {
+    return configuredSecret;
+  }
+
+  // Fail closed unless an explicit admin secret is configured in server env.
+  const seed =
+    (process.env.ADMIN_APP_KEY?.trim().length ?? 0) >= 16
+      ? process.env.ADMIN_APP_KEY!.trim()
+      : process.env.ADMIN_PASSWORD?.trim() || "";
+  if (!seed) return null;
+
+  return createHmac("sha256", seed)
+    .update("hutaotik-admin-session-signing-v1")
+    .digest("hex");
+}
+
 export function createAdminToken(): string {
-  const secret = process.env.ADMIN_SESSION_SECRET;
+  const secret = resolveAdminSessionSecret();
   if (!secret || secret.length < 32) {
-    throw new Error("ADMIN_SESSION_SECRET must be at least 32 characters.");
+    throw new Error("Admin session signing secret is not configured.");
   }
   const payload = Buffer.from(
     JSON.stringify({ expiresAt: Date.now() + SESSION_TTL_MS }),
@@ -27,7 +54,7 @@ export function createAdminToken(): string {
 }
 
 export function isValidAdminToken(token: string): boolean {
-  const secret = process.env.ADMIN_SESSION_SECRET;
+  const secret = resolveAdminSessionSecret();
   const [payload, signature, extra] = token.split(".");
   if (!payload || !signature || extra !== undefined || !secret) return false;
 
@@ -61,13 +88,21 @@ export function isValidAdminAppKey(providedKey: string): boolean {
   if (trimmed.length === 0) return false;
 
   const configuredAppKey = process.env.ADMIN_APP_KEY?.trim();
-  if (configuredAppKey && configuredAppKey.length >= 16) {
-    return timingSafeStringEqual(trimmed, configuredAppKey);
+  if (
+    configuredAppKey &&
+    configuredAppKey.length >= 16 &&
+    timingSafeStringEqual(trimmed, configuredAppKey)
+  ) {
+    return true;
   }
 
   const fallbackPassword = process.env.ADMIN_PASSWORD?.trim();
-  if (fallbackPassword && fallbackPassword.length > 0) {
-    return timingSafeStringEqual(trimmed, fallbackPassword);
+  if (
+    fallbackPassword &&
+    fallbackPassword.length > 0 &&
+    timingSafeStringEqual(trimmed, fallbackPassword)
+  ) {
+    return true;
   }
 
   return false;

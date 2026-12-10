@@ -8,7 +8,8 @@ import {
 import {
   requireAdmin,
   createAdminToken,
-  timingSafeStringEqual,
+  hasConfiguredAdminCredentials,
+  isValidAdminAppKey,
 } from "../middlewares/admin";
 import { logger } from "../lib/logger";
 
@@ -21,14 +22,15 @@ router.post("/admin/login", async (req, res): Promise<void> => {
     return;
   }
 
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const sessionSecret = process.env.ADMIN_SESSION_SECRET;
-  if (!adminPassword || !sessionSecret || sessionSecret.length < 32) {
-    res.status(503).json({ error: "Admin login is not securely configured on the server." });
+  if (!hasConfiguredAdminCredentials()) {
+    res.status(503).json({
+      error:
+        "Admin login is not configured on the server. Set ADMIN_PASSWORD or ADMIN_APP_KEY in your Render environment variables.",
+    });
     return;
   }
 
-  if (!timingSafeStringEqual(parsed.data.password, adminPassword)) {
+  if (!isValidAdminAppKey(parsed.data.password)) {
     res.status(401).json({ error: "Invalid password" });
     return;
   }
