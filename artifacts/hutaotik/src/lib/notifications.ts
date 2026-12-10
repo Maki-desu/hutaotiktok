@@ -84,7 +84,7 @@ export function resolveApiOriginBase(): string {
   if (/^https?:\/\//i.test(raw)) {
     return raw.replace(/\/+$/, "");
   }
-  return "https://hutaotiktok-mja6.onrender.com";
+  return "https://hutaotiktok-api-2abr.onrender.com";
 }
 
 export function loadNotificationPreferences(): NotificationPreferences {

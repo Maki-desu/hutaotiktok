@@ -30,7 +30,7 @@ public final class HutaoNotificationHelper {
     public static final String KEY_LAST_UPDATE_CODE = "last_notified_update_code";
     public static final String KEY_LAST_ANNOUNCEMENT_ID = "last_notified_announcement_id";
     public static final String KEY_LAST_CUSTOM_PUSH_ID = "last_notified_custom_push_id";
-    public static final String DEFAULT_API_BASE_URL = "https://hutaotiktok-mja6.onrender.com";
+    public static final String DEFAULT_API_BASE_URL = "https://hutaotiktok-api-2abr.onrender.com";
 
     public static final String CHANNEL_DOWNLOAD_PROGRESS = "hutaotik_downloads_progress";
     public static final String CHANNEL_DOWNLOAD_COMPLETE = "hutaotik_downloads_complete";
@@ -146,7 +146,11 @@ public final class HutaoNotificationHelper {
             return DEFAULT_API_BASE_URL;
         }
         String trimmed = stored.trim();
-        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        String normalized = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        if ("https://hutaotiktok-mja6.onrender.com".equalsIgnoreCase(normalized)) {
+            return DEFAULT_API_BASE_URL;
+        }
+        return normalized;
     }
 
     public static void savePreferences(

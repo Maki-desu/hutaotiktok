@@ -33,8 +33,8 @@ import {
 import { getCloudBroadcastHealthSummary } from "./cloud-broadcasts";
 
 const router: IRouter = Router();
-const DEFAULT_APP_VERSION_CODE = 61;
-const DEFAULT_APP_VERSION_NAME = "1.3.2";
+const DEFAULT_APP_VERSION_CODE = 63;
+const DEFAULT_APP_VERSION_NAME = "1.3.4";
 const MAX_APK_UPLOAD_BYTES = 250 * 1024 * 1024;
 const ALLOWED_REQUEST_STATUSES = new Set(["pending", "resolved", "dismissed"] as const);
 const CANONICAL_REQUEST_REASONS = new Set([

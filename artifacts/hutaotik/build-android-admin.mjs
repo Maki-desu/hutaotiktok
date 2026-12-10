@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { build } from "vite";
 
-const apiUrl = process.env.VITE_API_URL?.trim() || "https://hutaotiktok-mja6.onrender.com";
+const apiUrl = process.env.VITE_API_URL?.trim() || "https://hutaotiktok-api-2abr.onrender.com";
 const gradleFile = new URL("./android/app/build.gradle", import.meta.url);
 const gradleConfig = readFileSync(gradleFile, "utf8");
 const versionCode = gradleConfig.match(

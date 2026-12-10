@@ -15,7 +15,7 @@ import {
   resolveEffectiveCompanionBranding,
 } from "@/lib/companion-branding";
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.2";
+const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.4";
 const DISCORD_INVITE_URL = "https://discord.gg/wu6ndP3Qgf";
 const SPLASH_SEEN_KEY = "hutaotik_splash_seen";
 

@@ -133,7 +133,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
-const DEFAULT_API_SERVER_URL = "https://hutaotiktok-mja6.onrender.com";
+const DEFAULT_API_SERVER_URL = "https://hutaotiktok-api-2abr.onrender.com";
 const EMBEDDED_ADMIN_KEY = (import.meta.env.VITE_ADMIN_APP_KEY ?? "").trim();
 
 type PushStatus = {
@@ -374,17 +374,19 @@ function uploadMultipartWithProgress(
 }
 
 export default function AdminPublisher() {
-  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.3.2";
+  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.3.4";
   const hasEmbeddedKey = EMBEDDED_ADMIN_KEY.length > 0;
   const nativeUploadAvailable = isNativeAdminUploadAvailable();
 
   const [token, setToken] = useState(() => localStorage.getItem("hutaotik_release_admin_token") ?? "");
-  const [serverUrl, setServerUrl] = useState(
-    () =>
-      localStorage.getItem("hutaotik_admin_api_url") ||
-      import.meta.env.VITE_API_URL?.trim() ||
-      DEFAULT_API_SERVER_URL,
-  );
+  const [serverUrl, setServerUrl] = useState(() => {
+    const stored = localStorage.getItem("hutaotik_admin_api_url")?.trim();
+    if (stored && stored.replace(/\/+$/, "").toLowerCase() === "https://hutaotiktok-mja6.onrender.com") {
+      localStorage.removeItem("hutaotik_admin_api_url");
+      return import.meta.env.VITE_API_URL?.trim() || DEFAULT_API_SERVER_URL;
+    }
+    return stored || import.meta.env.VITE_API_URL?.trim() || DEFAULT_API_SERVER_URL;
+  });
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
   const [serverUrlDraft, setServerUrlDraft] = useState(serverUrl);
   const [savingServerUrl, setSavingServerUrl] = useState(false);

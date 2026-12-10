@@ -1,11 +1,22 @@
 const apiBaseUrl = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 const ADMIN_API_BASE_KEY = "hutaotik_admin_api_url";
+const RETIRED_ADMIN_API_ORIGIN = "https://hutaotiktok-mja6.onrender.com";
+
+function readRuntimeAdminUrl(): string | null {
+  if (import.meta.env.VITE_APP_MODE !== "admin" || typeof window === "undefined") {
+    return null;
+  }
+  const stored = localStorage.getItem(ADMIN_API_BASE_KEY)?.trim() ?? "";
+  if (!stored) return null;
+  if (stored.replace(/\/+$/, "").toLowerCase() === RETIRED_ADMIN_API_ORIGIN) {
+    localStorage.removeItem(ADMIN_API_BASE_KEY);
+    return null;
+  }
+  return stored;
+}
 
 export function apiUrl(path: string): string {
-  const runtimeAdminUrl =
-    import.meta.env.VITE_APP_MODE === "admin" && typeof window !== "undefined"
-      ? localStorage.getItem(ADMIN_API_BASE_KEY)
-      : null;
+  const runtimeAdminUrl = readRuntimeAdminUrl();
   return `${(runtimeAdminUrl || apiBaseUrl).replace(/\/+$/, "")}${path}`;
 }
 
