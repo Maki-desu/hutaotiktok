@@ -27,6 +27,7 @@ export interface AdminSettings {
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
   unavailableDownloaders?: Record<string, string>;
+  downloaderNotes?: Record<string, { enabled: boolean; text: string }>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
   webAdsEnabled?: boolean;

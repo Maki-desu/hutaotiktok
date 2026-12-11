@@ -38,11 +38,16 @@ import {
 import { SiFacebook } from "react-icons/si";
 import { useToast } from "@/hooks/use-toast";
 import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
+import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
 } from "@/components/admin-web-edition-panel";
-import type { DownloadPlatformId, UnavailableDownloadersMap } from "@/lib/downloader-status";
+import type {
+  DownloadPlatformId,
+  DownloaderNotesMap,
+  UnavailableDownloadersMap,
+} from "@/lib/downloader-status";
 
 interface ShowcaseVideoAdmin {
   id: number;
@@ -969,6 +974,7 @@ function FeaturesTab() {
   const { toast } = useToast();
   const [pending, setPending] = useState<string | null>(null);
   const [savingPlatform, setSavingPlatform] = useState<DownloadPlatformId | null>(null);
+  const [savingNotePlatform, setSavingNotePlatform] = useState<DownloadPlatformId | null>(null);
 
   const handleToggle = (field: string, value: boolean) => {
     setPending(field);
@@ -1012,6 +1018,34 @@ function FeaturesTab() {
           toast({ title: "Failed to update downloader status", variant: "destructive" });
         },
         onSettled: () => setSavingPlatform(null),
+      },
+    );
+  };
+
+  const handleDownloaderNotesChange = (
+    next: DownloaderNotesMap,
+    changedPlatform: DownloadPlatformId,
+  ) => {
+    setSavingNotePlatform(changedPlatform);
+    updateMutation.mutate(
+      { data: { downloaderNotes: next } },
+      {
+        onSuccess: () => {
+          const entry = next[changedPlatform];
+          toast({
+            title: !entry
+              ? "Downloader note removed"
+              : entry.enabled
+                ? "Downloader note enabled"
+                : "Downloader note hidden (saved)",
+          });
+          queryClient.invalidateQueries({ queryKey: getGetAdminSettingsQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetPublicSettingsQueryKey() });
+        },
+        onError: () => {
+          toast({ title: "Failed to save downloader note", variant: "destructive" });
+        },
+        onSettled: () => setSavingNotePlatform(null),
       },
     );
   };
@@ -1102,6 +1136,12 @@ function FeaturesTab() {
           isLoading={pending === "analyzeEnabled"}
         />
       </div>
+
+      <AdminDownloaderNotesPanel
+        value={settings?.downloaderNotes}
+        savingPlatform={savingNotePlatform}
+        onChange={handleDownloaderNotesChange}
+      />
 
       <AdminDownloaderStatusPanel
         value={settings?.unavailableDownloaders}

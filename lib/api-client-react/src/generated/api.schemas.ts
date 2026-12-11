@@ -195,6 +195,11 @@ export interface WebSponsorAd {
 
 export type WebAdMode = "both" | "sponsors" | "network";
 
+export interface DownloaderNote {
+  enabled: boolean;
+  text: string;
+}
+
 export interface AdminSettings {
   /** @nullable */
   logoUrl?: string | null;
@@ -216,6 +221,7 @@ export interface AdminSettings {
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
   unavailableDownloaders?: Record<string, string>;
+  downloaderNotes?: Record<string, DownloaderNote>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
   webAdsEnabled?: boolean;
@@ -248,6 +254,7 @@ export interface AdminSettingsUpdate {
   analyzeEnabled?: boolean;
   maxShowcasePins?: number;
   unavailableDownloaders?: Record<string, string>;
+  downloaderNotes?: Record<string, DownloaderNote>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
   webAdsEnabled?: boolean;
@@ -279,6 +286,7 @@ export interface PublicSettings {
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
   unavailableDownloaders?: Record<string, string>;
+  downloaderNotes?: Record<string, DownloaderNote>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
   webAdsEnabled?: boolean;

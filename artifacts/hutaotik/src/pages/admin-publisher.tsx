@@ -60,15 +60,19 @@ import {
 } from "@/components/admin-monitoring-panel";
 import { DatabaseSettingsPanel } from "@/components/database-settings-panel";
 import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
+import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
 } from "@/components/admin-web-edition-panel";
 import type { WebAdMode, WebSponsorAd } from "@workspace/api-client-react";
 import {
+  countActiveDownloaderNotes,
   countUnavailableDownloaders,
+  normalizeDownloaderNotes,
   normalizeUnavailableDownloaders,
   type DownloadPlatformId,
+  type DownloaderNotesMap,
   type UnavailableDownloadersMap,
 } from "@/lib/downloader-status";
 import type { CloudBroadcastAccent, CloudBroadcastKind } from "@/lib/cloud-broadcasts";
@@ -456,6 +460,9 @@ export default function AdminPublisher() {
   const [unavailableDownloaders, setUnavailableDownloaders] = useState<UnavailableDownloadersMap>({});
   const [savingDownloaderStatus, setSavingDownloaderStatus] = useState<DownloadPlatformId | null>(null);
   const [downloaderStatusError, setDownloaderStatusError] = useState<string | null>(null);
+  const [downloaderNotes, setDownloaderNotes] = useState<DownloaderNotesMap>({});
+  const [savingDownloaderNote, setSavingDownloaderNote] = useState<DownloadPlatformId | null>(null);
+  const [downloaderNotesError, setDownloaderNotesError] = useState<string | null>(null);
   const [webEditionSettings, setWebEditionSettings] = useState<WebEditionSettingsPayload>({
     webAppDownloadUrl: null,
     webAdsEnabled: true,
@@ -661,6 +668,15 @@ export default function AdminPublisher() {
         } else {
           setUnavailableDownloaders({});
         }
+        if (isRecord(settingsData.downloaderNotes)) {
+          setDownloaderNotes(
+            normalizeDownloaderNotes(
+              settingsData.downloaderNotes as Record<string, { enabled?: boolean; text?: string }>,
+            ),
+          );
+        } else {
+          setDownloaderNotes({});
+        }
         setWebEditionSettings({
           webAppDownloadUrl:
             typeof settingsData.webAppDownloadUrl === "string"
@@ -739,6 +755,50 @@ export default function AdminPublisher() {
       }
     },
     [unavailableDownloaders, getAdminHeaders, handleUnauthorized],
+  );
+
+  const updateDownloaderNotes = useCallback(
+    async (nextMap: DownloaderNotesMap, changedPlatform: DownloadPlatformId) => {
+      const previous = downloaderNotes;
+      setDownloaderNotes(nextMap);
+      setSavingDownloaderNote(changedPlatform);
+      setDownloaderNotesError(null);
+      try {
+        const res = await fetch(apiUrl("/api/admin/settings"), {
+          method: "PUT",
+          headers: getAdminHeaders(true),
+          body: JSON.stringify({ downloaderNotes: nextMap }),
+        });
+        if (res.status === 401) {
+          setDownloaderNotes(previous);
+          handleUnauthorized();
+          return;
+        }
+        const data = await readApiResponse(res);
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === "string"
+              ? data.error
+              : `Could not update downloader note (HTTP ${res.status}).`,
+          );
+        }
+        if (isRecord(data.downloaderNotes)) {
+          setDownloaderNotes(
+            normalizeDownloaderNotes(
+              data.downloaderNotes as Record<string, { enabled?: boolean; text?: string }>,
+            ),
+          );
+        }
+      } catch (cause) {
+        setDownloaderNotes(previous);
+        setDownloaderNotesError(
+          cause instanceof Error ? cause.message : "Could not save downloader note.",
+        );
+      } finally {
+        setSavingDownloaderNote(null);
+      }
+    },
+    [downloaderNotes, getAdminHeaders, handleUnauthorized],
   );
 
   const updateWebEditionSettings = useCallback(
@@ -2107,6 +2167,11 @@ export default function AdminPublisher() {
                         {countUnavailableDownloaders(unavailableDownloaders)}
                       </span>
                     )}
+                    {countActiveDownloaderNotes(downloaderNotes) > 0 && (
+                      <span className="rounded-full bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] text-sky-400 tabular-nums">
+                        {countActiveDownloaderNotes(downloaderNotes)}
+                      </span>
+                    )}
                   </TabsTrigger>
                   <TabsTrigger
                     value="web-edition"
@@ -2167,8 +2232,20 @@ export default function AdminPublisher() {
                 />
               </TabsContent>
 
-              {/* ── TAB: UNAVAILABLE DOWNLOAD OPTIONS STATUS ─────────── */}
-              <TabsContent value="downloader-status" className="mt-4 space-y-3">
+              {/* ── TAB: DOWNLOAD OPTIONS STATUS & NOTES ─────────────── */}
+              <TabsContent value="downloader-status" className="mt-4 space-y-4">
+                {downloaderNotesError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{downloaderNotesError}</span>
+                  </div>
+                )}
+                <AdminDownloaderNotesPanel
+                  value={downloaderNotes}
+                  savingPlatform={savingDownloaderNote}
+                  onChange={updateDownloaderNotes}
+                />
+
                 {downloaderStatusError && (
                   <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

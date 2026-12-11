@@ -26,6 +26,7 @@ export interface PublicSettings {
   facebookEnabled?: boolean;
   analyzeEnabled?: boolean;
   unavailableDownloaders?: Record<string, string>;
+  downloaderNotes?: Record<string, { enabled: boolean; text: string }>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
   webAdsEnabled?: boolean;

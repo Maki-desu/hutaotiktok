@@ -18,10 +18,12 @@ const SCHEMA_STATEMENTS: readonly string[] = [
     youtube_enabled boolean NOT NULL DEFAULT true,
     facebook_enabled boolean NOT NULL DEFAULT true,
     analyze_enabled boolean NOT NULL DEFAULT true,
-    unavailable_downloaders text NOT NULL DEFAULT '{}'
+    unavailable_downloaders text NOT NULL DEFAULT '{}',
+    downloader_notes text NOT NULL DEFAULT '{}'
   )`,
   `ALTER TABLE admin_settings
-    ADD COLUMN IF NOT EXISTS unavailable_downloaders text NOT NULL DEFAULT '{}'`,
+    ADD COLUMN IF NOT EXISTS unavailable_downloaders text NOT NULL DEFAULT '{}',
+    ADD COLUMN IF NOT EXISTS downloader_notes text NOT NULL DEFAULT '{}'`,
   `CREATE TABLE IF NOT EXISTS announcements (
     id serial PRIMARY KEY,
     content text NOT NULL,

@@ -200,6 +200,54 @@ export function parseUnavailableDownloaders(raw: unknown): Record<string, string
   return sanitizeUnavailableDownloaders(raw);
 }
 
+export interface SanitizedDownloaderNote {
+  enabled: boolean;
+  text: string;
+}
+
+export const DOWNLOADER_NOTE_MAX_LENGTH = 400;
+
+export function sanitizeDownloaderNotes(
+  input: unknown,
+): Record<string, SanitizedDownloaderNote> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return {};
+  }
+  const clean: Record<string, SanitizedDownloaderNote> = {};
+  for (const [key, rawValue] of Object.entries(input as Record<string, unknown>)) {
+    const normalizedKey = key.trim().toLowerCase();
+    if (!ALLOWED_DOWNLOADER_PLATFORM_IDS.has(normalizedKey)) continue;
+    if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) continue;
+    const rawObj = rawValue as Record<string, unknown>;
+    if (typeof rawObj.text !== "string") continue;
+    const normalizedText = rawObj.text
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, DOWNLOADER_NOTE_MAX_LENGTH);
+    if (!normalizedText) continue;
+    clean[normalizedKey] = {
+      enabled: rawObj.enabled === true,
+      text: normalizedText,
+    };
+  }
+  return clean;
+}
+
+export function parseDownloaderNotes(
+  raw: unknown,
+): Record<string, SanitizedDownloaderNote> {
+  if (typeof raw === "string") {
+    try {
+      return sanitizeDownloaderNotes(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  }
+  return sanitizeDownloaderNotes(raw);
+}
+
 let adminSettingsColumnsEnsured = false;
 let adminSettingsColumnsPromise: Promise<void> | null = null;
 
@@ -216,6 +264,7 @@ export async function ensureAdminSettingsWebColumns(): Promise<void> {
       await db.execute(sql`
         ALTER TABLE admin_settings
           ADD COLUMN IF NOT EXISTS unavailable_downloaders text NOT NULL DEFAULT '{}',
+          ADD COLUMN IF NOT EXISTS downloader_notes text NOT NULL DEFAULT '{}',
           ADD COLUMN IF NOT EXISTS web_app_download_url text,
           ADD COLUMN IF NOT EXISTS web_ads_enabled boolean NOT NULL DEFAULT true,
           ADD COLUMN IF NOT EXISTS web_ad_min_seconds integer NOT NULL DEFAULT 10,
@@ -252,6 +301,7 @@ async function getOrCreateSettings() {
     facebookEnabled: true,
     analyzeEnabled: true,
     unavailableDownloaders: "{}",
+    downloaderNotes: "{}",
     webAppDownloadUrl: null,
     webAdsEnabled: true,
     webAdMinSeconds: 10,
@@ -269,6 +319,7 @@ function serializeAdminSettingsResponse(settings: typeof adminSettingsTable.$inf
   return {
     ...settings,
     unavailableDownloaders: parseUnavailableDownloaders(settings.unavailableDownloaders),
+    downloaderNotes: parseDownloaderNotes(settings.downloaderNotes),
     webAppDownloadUrl: sanitizeSafeWebUrl(settings.webAppDownloadUrl) ?? null,
     webAdsEnabled: settings.webAdsEnabled !== false,
     webAdMinSeconds: minSeconds,
@@ -301,6 +352,7 @@ router.put("/admin/settings", requireAdmin, async (req, res): Promise<void> => {
   const settings = await getOrCreateSettings();
   const {
     unavailableDownloaders,
+    downloaderNotes,
     webAppDownloadUrl,
     webAdsEnabled,
     webAdMinSeconds,
@@ -354,6 +406,9 @@ router.put("/admin/settings", requireAdmin, async (req, res): Promise<void> => {
     ...(unavailableDownloaders !== undefined
       ? { unavailableDownloaders: JSON.stringify(sanitizeUnavailableDownloaders(unavailableDownloaders)) }
       : {}),
+    ...(downloaderNotes !== undefined
+      ? { downloaderNotes: JSON.stringify(sanitizeDownloaderNotes(downloaderNotes)) }
+      : {}),
     ...(nextAppDownloadUrl !== undefined ? { webAppDownloadUrl: nextAppDownloadUrl } : {}),
     ...(typeof webAdsEnabled === "boolean" ? { webAdsEnabled } : {}),
     ...(webAdMinSeconds !== undefined || webAdMaxSeconds !== undefined
@@ -402,6 +457,7 @@ router.get("/admin/settings/public", async (_req, res): Promise<void> => {
     facebookEnabled: serialized.facebookEnabled,
     analyzeEnabled: serialized.analyzeEnabled,
     unavailableDownloaders: serialized.unavailableDownloaders,
+    downloaderNotes: serialized.downloaderNotes,
     webAppDownloadUrl: serialized.webAppDownloadUrl,
     webAdsEnabled: serialized.webAdsEnabled,
     webAdMinSeconds: serialized.webAdMinSeconds,

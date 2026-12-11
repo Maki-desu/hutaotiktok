@@ -51,7 +51,11 @@ import {
   SiSpotify,
 } from "react-icons/si";
 import { CompanionMascot } from "@/components/companion-mascot";
-import { getUnavailableDownloaderNotice } from "@/lib/downloader-status";
+import {
+  DOWNLOAD_PLATFORMS,
+  getActiveDownloaderNote,
+  getUnavailableDownloaderNotice,
+} from "@/lib/downloader-status";
 
 const MediaPreviewModal = lazy(() =>
   import("@/components/custom-media-preview").then((m) => ({ default: m.MediaPreviewModal })),
@@ -252,6 +256,16 @@ export default function Home() {
     publicSettings?.unavailableDownloaders,
     platform,
   );
+  const selectedPlatformNote = getActiveDownloaderNote(
+    publicSettings?.downloaderNotes,
+    platform,
+  );
+  const selectedPlatformMeta = DOWNLOAD_PLATFORMS.find((item) => item.id === platform);
+  const [dismissedNotePlatform, setDismissedNotePlatform] = useState<DownloaderPlatform | null>(null);
+
+  useEffect(() => {
+    setDismissedNotePlatform(null);
+  }, [platform]);
 
   const { data: announcements } = useListAnnouncements({
     query: {
@@ -328,6 +342,7 @@ export default function Home() {
 
   const selectPlatform = (nextPlatform: DownloaderPlatform) => {
     setPlatform(nextPlatform);
+    setDismissedNotePlatform(null);
     setError(null);
   };
 
@@ -1239,6 +1254,9 @@ export default function Home() {
                 publicSettings?.unavailableDownloaders,
                 item.id,
               );
+              const itemHasNote = Boolean(
+                getActiveDownloaderNote(publicSettings?.downloaderNotes, item.id),
+              );
               return (
                 <DropdownMenuItem
                   key={item.id}
@@ -1279,6 +1297,15 @@ export default function Home() {
                             <span className="truncate">{itemNotice}</span>
                           </span>
                         )}
+                        {itemHasNote && (
+                          <span
+                            data-testid={`platform-item-note-badge-${item.id}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-sky-400"
+                          >
+                            <Info className="h-2.5 w-2.5 shrink-0" />
+                            <span>Note</span>
+                          </span>
+                        )}
                       </span>
                       <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
                         {item.subtitle}
@@ -1304,6 +1331,36 @@ export default function Home() {
               <span className="font-bold text-rose-300">{selectedPlatformNotice}</span>
               {" — "}Admin flagged this downloader as having issues right now. Downloads may fail until it is fixed.
             </p>
+          </div>
+        )}
+
+        {selectedPlatformNote && dismissedNotePlatform !== platform && (
+          <div
+            key={`platform-note-${platform}`}
+            data-testid={`platform-note-banner-${platform}`}
+            role="note"
+            aria-label={`${selectedPlatformMeta?.label ?? "Downloader"} download note`}
+            className="animate-bounce-pop flex items-start gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/[0.08] px-3 py-2.5 text-xs"
+          >
+            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+              <Info className="h-3.5 w-3.5" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-[11px] font-bold tracking-tight text-sky-300">
+                {selectedPlatformMeta?.label ?? "Downloader"} Note
+              </p>
+              <p className="whitespace-pre-line text-xs leading-relaxed text-foreground/90">
+                {selectedPlatformNote}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedNotePlatform(platform)}
+              aria-label={`Dismiss ${selectedPlatformMeta?.label ?? "downloader"} note`}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-background/60 hover:text-foreground transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 

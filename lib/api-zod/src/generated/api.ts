@@ -253,6 +253,11 @@ export const DeleteAnnouncementResponse = zod.object({
 })
 
 
+export const DownloaderNoteItem = zod.object({
+  "enabled": zod.boolean(),
+  "text": zod.string(),
+});
+
 export const WebSponsorAdItem = zod.object({
   "id": zod.string(),
   "title": zod.string(),
@@ -285,6 +290,7 @@ export const GetAdminSettingsResponse = zod.object({
   "analyzeEnabled": zod.boolean().optional(),
   "maxShowcasePins": zod.number().optional(),
   "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "downloaderNotes": zod.record(zod.string(), DownloaderNoteItem).optional(),
   "webAppDownloadUrl": zod.string().nullish(),
   "webAdsEnabled": zod.boolean().optional(),
   "webAdMinSeconds": zod.number().optional(),
@@ -315,6 +321,7 @@ export const UpdateAdminSettingsBody = zod.object({
   "analyzeEnabled": zod.boolean().optional(),
   "maxShowcasePins": zod.number().optional(),
   "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "downloaderNotes": zod.record(zod.string(), DownloaderNoteItem).optional(),
   "webAppDownloadUrl": zod.string().nullish(),
   "webAdsEnabled": zod.boolean().optional(),
   "webAdMinSeconds": zod.number().optional(),
@@ -341,6 +348,7 @@ export const UpdateAdminSettingsResponse = zod.object({
   "analyzeEnabled": zod.boolean().optional(),
   "maxShowcasePins": zod.number().optional(),
   "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "downloaderNotes": zod.record(zod.string(), DownloaderNoteItem).optional(),
   "webAppDownloadUrl": zod.string().nullish(),
   "webAdsEnabled": zod.boolean().optional(),
   "webAdMinSeconds": zod.number().optional(),
@@ -370,6 +378,7 @@ export const GetPublicSettingsResponse = zod.object({
   "facebookEnabled": zod.boolean().optional(),
   "analyzeEnabled": zod.boolean().optional(),
   "unavailableDownloaders": zod.record(zod.string(), zod.string()).optional(),
+  "downloaderNotes": zod.record(zod.string(), DownloaderNoteItem).optional(),
   "webAppDownloadUrl": zod.string().nullish(),
   "webAdsEnabled": zod.boolean().optional(),
   "webAdMinSeconds": zod.number().optional(),

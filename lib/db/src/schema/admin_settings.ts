@@ -20,6 +20,7 @@ export const adminSettingsTable = pgTable("admin_settings", {
   facebookEnabled: boolean("facebook_enabled").notNull().default(true),
   analyzeEnabled: boolean("analyze_enabled").notNull().default(true),
   unavailableDownloaders: text("unavailable_downloaders").notNull().default("{}"),
+  downloaderNotes: text("downloader_notes").notNull().default("{}"),
   webAppDownloadUrl: text("web_app_download_url"),
   webAdsEnabled: boolean("web_ads_enabled").notNull().default(true),
   webAdMinSeconds: integer("web_ad_min_seconds").notNull().default(10),
