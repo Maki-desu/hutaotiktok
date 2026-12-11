@@ -166,3 +166,123 @@ export function raceFastest<T>(
     });
   });
 }
+
+/**
+ * Starts `primary` immediately and only launches `fallback` after `staggerMs`
+ * (or immediately if `primary` rejects early). Resolves with whichever finishes
+ * first and aborts the slower sibling.
+ */
+export function raceWithStagger<T>(
+  primary: (signal: AbortSignal) => Promise<T>,
+  fallback: (signal: AbortSignal) => Promise<T>,
+  staggerMs = 450,
+  outerSignal?: AbortSignal,
+): Promise<T> {
+  if (outerSignal?.aborted) {
+    return Promise.reject(
+      outerSignal.reason instanceof Error
+        ? outerSignal.reason
+        : new DOMException("Aborted", "AbortError"),
+    );
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const primaryCtrl = new AbortController();
+    const fallbackCtrl = new AbortController();
+    let settled = false;
+    let fallbackStarted = false;
+    let primaryFailed = false;
+    let fallbackFailed = false;
+    let primaryErr: unknown;
+    let fallbackErr: unknown;
+    let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (staggerTimer !== null) {
+        clearTimeout(staggerTimer);
+        staggerTimer = null;
+      }
+      if (outerSignal) {
+        outerSignal.removeEventListener("abort", onOuterAbort);
+      }
+    };
+
+    const onOuterAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (!primaryCtrl.signal.aborted) primaryCtrl.abort();
+      if (!fallbackCtrl.signal.aborted) fallbackCtrl.abort();
+      reject(
+        outerSignal?.reason instanceof Error
+          ? outerSignal.reason
+          : new DOMException("Aborted", "AbortError"),
+      );
+    };
+
+    const checkAllFailed = () => {
+      if (settled || !primaryFailed || !fallbackFailed) return;
+      settled = true;
+      cleanup();
+      const preferred =
+        (fallbackErr instanceof Error && fallbackErr.name !== "AbortError" ? fallbackErr : null) ??
+        (primaryErr instanceof Error && primaryErr.name !== "AbortError" ? primaryErr : null) ??
+        (primaryErr instanceof Error ? primaryErr : null) ??
+        (fallbackErr instanceof Error ? fallbackErr : null) ??
+        new Error("All fetch providers failed.");
+      reject(preferred);
+    };
+
+    const startFallback = () => {
+      if (settled || fallbackStarted) return;
+      fallbackStarted = true;
+      if (staggerTimer !== null) {
+        clearTimeout(staggerTimer);
+        staggerTimer = null;
+      }
+      Promise.resolve()
+        .then(() => fallback(fallbackCtrl.signal))
+        .then(
+          (value) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (!primaryCtrl.signal.aborted) primaryCtrl.abort();
+            resolve(value);
+          },
+          (err) => {
+            fallbackFailed = true;
+            fallbackErr = err;
+            checkAllFailed();
+          },
+        );
+    };
+
+    if (outerSignal) {
+      outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+
+    staggerTimer = setTimeout(startFallback, Math.max(0, staggerMs));
+
+    Promise.resolve()
+      .then(() => primary(primaryCtrl.signal))
+      .then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (!fallbackCtrl.signal.aborted) fallbackCtrl.abort();
+          resolve(value);
+        },
+        (err) => {
+          primaryFailed = true;
+          primaryErr = err;
+          if (!fallbackStarted) {
+            startFallback();
+          } else {
+            checkAllFailed();
+          }
+        },
+      );
+  });
+}

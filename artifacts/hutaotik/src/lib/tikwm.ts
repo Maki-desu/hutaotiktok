@@ -32,7 +32,7 @@ interface TikwmResponse {
 }
 
 const TIKWM_APIS = ["https://www.tikwm.com/api/", "https://tikwm.com/api/"];
-const TIKWM_CLIENT_TIMEOUT_MS = 25_000;
+const TIKWM_CLIENT_TIMEOUT_MS = 9_000;
 
 function isTikwmResponse(value: unknown): value is TikwmResponse {
   if (typeof value !== "object" || value === null || !("code" in value)) return false;

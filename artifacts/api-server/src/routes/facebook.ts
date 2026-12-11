@@ -83,6 +83,7 @@ router.get("/facebook/download", async (req, res): Promise<void> => {
       );
       res.setHeader("Content-Type", file.contentType);
       res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
       res.setHeader(
         "Content-Disposition",
         `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
@@ -146,12 +147,14 @@ router.get("/facebook/download", async (req, res): Promise<void> => {
     const { filename } = sanitizeDownloadFilename(info.title || "facebook_video", "facebook_video", "mp4");
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
     );
     const contentLength = upstream.headers.get("content-length");
     if (contentLength) res.setHeader("Content-Length", contentLength);
+    res.flushHeaders?.();
 
     nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
     nodeStream.on("error", (err: Error) => {

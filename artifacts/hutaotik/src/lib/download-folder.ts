@@ -85,7 +85,7 @@ async function saveBlobViaAndroidBridge(
   const saveId = bridge.beginTempSave(ext);
   if (!saveId) return false;
 
-  const chunkSize = 256 * 1024;
+  const chunkSize = 1024 * 1024;
   try {
     const totalSize = Math.max(1, blob.size);
     for (let offset = 0; offset < blob.size; offset += chunkSize) {
@@ -285,10 +285,11 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): void {
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
 
 export async function saveBlobToDevice(
@@ -298,7 +299,9 @@ export async function saveBlobToDevice(
   onProgress?: (progress: DownloadProgressState) => void,
   progressRange?: { startPercent?: number; endPercent?: number },
 ): Promise<void> {
-  await ensureStoragePermissions();
+  if (!isWebEdition()) {
+    await ensureStoragePermissions();
+  }
   const cleanFolder = folderName.trim() || "HutaoTik Downloads";
   const startPercent = progressRange?.startPercent ?? 88;
   const endPercent = progressRange?.endPercent ?? 100;
@@ -610,7 +613,9 @@ export async function saveUrlToDevice(
   folderName: string,
   onProgress?: (progress: DownloadProgressState) => void,
 ): Promise<void> {
-  await ensureStoragePermissions();
+  if (!isWebEdition()) {
+    await ensureStoragePermissions();
+  }
   const cleanFolder = folderName.trim() || "HutaoTik Downloads";
 
   const bridge = getNativeStorageBridge();

@@ -311,6 +311,49 @@ export async function fetchTwitterInfo(url: string): Promise<TwitterInfo | null>
   }
 }
 
+export async function openDirectTwitterVideoStream(
+  url: string,
+  height: number | null,
+  abortController?: AbortController,
+): Promise<Response | null> {
+  if (!isTwitterUrl(url)) return null;
+
+  const fxTwitterResult = await fetchFxTwitterVideo(url);
+  if (!fxTwitterResult) return null;
+
+  const candidates = fxTwitterResult.videos.flatMap(({ downloads }) => downloads);
+  const eligibleFormats = height === null
+    ? candidates
+    : candidates.filter((format) => format.height <= height);
+  const selected = (eligibleFormats.length > 0 ? eligibleFormats : candidates)
+    .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate)[0];
+  if (!selected || !isTwitterMediaUrl(selected.url)) return null;
+
+  const controller = abortController ?? new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const response = await fetch(selected.url, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; HutaoTik/1.0)" },
+      signal: controller.signal,
+    });
+    clearTimeout(connectTimer);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("video/mp4") && !contentType.includes("application/octet-stream")) {
+      await response.body.cancel();
+      return null;
+    }
+    return response;
+  } catch (err) {
+    clearTimeout(connectTimer);
+    logger.warn({ err, url, height }, "twitter: direct FXTwitter stream failed; will fall back");
+    return null;
+  }
+}
+
 export async function downloadTwitterVideo(url: string, height: number | null): Promise<string> {
   if (!isTwitterUrl(url)) {
     throw new Error("Only X/Twitter video URLs are supported.");
@@ -370,6 +413,7 @@ export async function downloadTwitterVideo(url: string, height: number | null): 
         "-f", formatSelector,
         ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4", "--remux-video", "mp4"] : []),
         "--no-playlist",
+        "--concurrent-fragments", "4",
         "--no-warnings",
         "-o", tmpPath,
         "--",

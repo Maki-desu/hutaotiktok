@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTimedCache, raceFastest } from "./fetch-cache";
+import { createTimedCache, raceFastest, raceWithStagger } from "./fetch-cache";
 
 describe("fetch-cache", () => {
   it("stores, normalizes keys, and expires cached entries", () => {
@@ -63,5 +63,61 @@ describe("fetch-cache", () => {
         },
       ]),
     ).rejects.toThrow("Network failure");
+  });
+
+  it("raceWithStagger skips fallback when primary succeeds within stagger window", async () => {
+    let fallbackCalled = false;
+    const result = await raceWithStagger<string>(
+      async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        return "direct-ok";
+      },
+      async () => {
+        fallbackCalled = true;
+        return "backend-ok";
+      },
+      120,
+    );
+
+    expect(result).toBe("direct-ok");
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fallbackCalled).toBe(false);
+  });
+
+  it("raceWithStagger launches fallback immediately when primary rejects early", async () => {
+    const started = Date.now();
+    const result = await raceWithStagger<string>(
+      async () => {
+        throw new Error("CORS blocked");
+      },
+      async () => "backend-ok",
+      500,
+    );
+
+    expect(result).toBe("backend-ok");
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it("raceWithStagger starts fallback after stagger window and aborts slow primary", async () => {
+    let primaryAborted = false;
+    const result = await raceWithStagger<string>(
+      (signal) =>
+        new Promise<string>((resolve, reject) => {
+          const timer = setTimeout(() => resolve("slow-primary"), 500);
+          signal.addEventListener("abort", () => {
+            primaryAborted = true;
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+      async () => {
+        await new Promise((r) => setTimeout(r, 10));
+        return "staggered-fallback";
+      },
+      30,
+    );
+
+    expect(result).toBe("staggered-fallback");
+    expect(primaryAborted).toBe(true);
   });
 });

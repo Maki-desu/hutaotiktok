@@ -114,18 +114,29 @@ export function PlaylistDownloaderCard({
     failed: number;
     destination: string;
     mode: PlaylistSaveMode;
+    blobUrl?: string;
+    zipFilename?: string;
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const stopRequestedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const activeZipBlobUrlRef = useRef<string | null>(null);
   const directFolderAvailable = useMemo(() => supportsDirectFolderCreation(), []);
+
+  const replaceActiveZipBlobUrl = (nextUrl: string | null) => {
+    if (activeZipBlobUrlRef.current && activeZipBlobUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(activeZipBlobUrlRef.current);
+    }
+    activeZipBlobUrlRef.current = nextUrl;
+  };
 
   useEffect(() => {
     setSelectedIds(new Set(tracks.map((t) => t.id)));
     setOutputName(sanitizeFolderSegment(title, "Playlist"));
     setSearchQuery("");
     setTrackStates({});
+    replaceActiveZipBlobUrl(null);
     setSummaryBanner(null);
     setErrorMessage(null);
     setOverallProgress(null);
@@ -135,6 +146,10 @@ export function PlaylistDownloaderCard({
     return () => {
       stopRequestedRef.current = true;
       abortRef.current?.abort();
+      if (activeZipBlobUrlRef.current) {
+        URL.revokeObjectURL(activeZipBlobUrlRef.current);
+        activeZipBlobUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -230,6 +245,7 @@ export function PlaylistDownloaderCard({
     const cleanOutputName = sanitizeFolderSegment(outputName, sanitizeFolderSegment(title, "Playlist"));
     setOutputName(cleanOutputName);
     setErrorMessage(null);
+    replaceActiveZipBlobUrl(null);
     setSummaryBanner(null);
     setDownloading(true);
     stopRequestedRef.current = false;
@@ -324,10 +340,15 @@ export function PlaylistDownloaderCard({
             throw new Error("Empty media file returned.");
           }
 
-          if (saveMode === "zip" && zipFolder) {
-            zipFolder.file(filename, blob);
+          const effectiveFilename =
+            activeFormat.isAudio && (blob.type.includes("audio/mp4") || blob.type.includes("m4a"))
+              ? filename.replace(/\.mp3$/i, ".m4a")
+              : filename;
+
+          if (effectiveSaveMode === "zip" && zipFolder) {
+            zipFolder.file(effectiveFilename, blob);
           } else if (preparedSubfolder) {
-            await saveBlobToSubfolder(blob, filename, preparedSubfolder, undefined, {
+            await saveBlobToSubfolder(blob, effectiveFilename, preparedSubfolder, undefined, {
               startPercent: 90,
               endPercent: 100,
             });
@@ -408,11 +429,17 @@ export function PlaylistDownloaderCard({
         });
 
         finishLiveDownloadNotif(taskId, true, zipFilename, targetFolder);
+        const readyZipUrl = webMode ? URL.createObjectURL(zipBlob) : undefined;
+        if (readyZipUrl) {
+          replaceActiveZipBlobUrl(readyZipUrl);
+        }
         setSummaryBanner({
           saved: savedCount,
           failed: failedCount,
           destination,
           mode: "zip",
+          blobUrl: readyZipUrl,
+          zipFilename,
         });
         toast({
           title: "Playlist ZIP Saved",
@@ -831,7 +858,7 @@ export function PlaylistDownloaderCard({
         {downloading && overallProgress && (
           <DownloadProgressCard
             title={
-              saveMode === "zip"
+              webMode || saveMode === "zip"
                 ? `Building ${cleanPreviewName}.zip`
                 : `Saving into ${cleanPreviewName}`
             }
@@ -852,18 +879,30 @@ export function PlaylistDownloaderCard({
         {summaryBanner && !downloading && (
           <div
             data-testid="playlist-success-banner"
-            className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5"
+            className="flex flex-col gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-            <div className="min-w-0 text-xs">
-              <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                Saved {summaryBanner.saved} {summaryBanner.saved === 1 ? "track" : "tracks"}
-                {summaryBanner.failed > 0 ? ` · ${summaryBanner.failed} skipped` : ""}
-              </p>
-              <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                {summaryBanner.destination}
-              </p>
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="min-w-0 text-xs">
+                <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  Saved {summaryBanner.saved} {summaryBanner.saved === 1 ? "track" : "tracks"}
+                  {summaryBanner.failed > 0 ? ` · ${summaryBanner.failed} skipped` : ""}
+                </p>
+                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                  {summaryBanner.destination}
+                </p>
+              </div>
             </div>
+            {webMode && summaryBanner.blobUrl && summaryBanner.zipFilename && (
+              <a
+                href={summaryBanner.blobUrl}
+                download={summaryBanner.zipFilename}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 px-3 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Save ZIP Again (if download didn&apos;t start)</span>
+              </a>
+            )}
           </div>
         )}
 

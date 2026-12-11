@@ -1,7 +1,13 @@
 import { Router, type IRouter } from "express";
-import { downloadInstagramVideo, fetchInstagramInfo, isInstagramUrl } from "../lib/pinterest";
+import {
+  downloadInstagramVideo,
+  fetchInstagramInfo,
+  isInstagramUrl,
+  openDirectSocialMediaStream,
+} from "../lib/pinterest";
 import { logger } from "../lib/logger";
 import { streamTempFile } from "../lib/youtube";
+import { streamUpstreamToResponse } from "../lib/stream-helpers";
 
 const router: IRouter = Router();
 
@@ -37,9 +43,25 @@ router.get("/instagram/download", async (req, res): Promise<void> => {
     .substring(0, 80) || "Instagram Video";
 
   try {
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+    const directStream = await openDirectSocialMediaStream(url, "instagram", abortController);
+    if (directStream) {
+      await streamUpstreamToResponse(directStream.response, res, {
+        contentType: directStream.contentType,
+        filename: `${safeTitle}.${directStream.extension}`,
+        abortController,
+        logTag: "instagram",
+      });
+      return;
+    }
+
     const file = await downloadInstagramVideo(url);
     res.setHeader("Content-Type", file.contentType);
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${file.extension}`)}`,

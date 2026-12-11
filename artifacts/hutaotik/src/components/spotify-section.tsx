@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -10,6 +10,7 @@ import {
   Loader2,
   LockKeyhole,
   Music,
+  RotateCcw,
 } from "lucide-react";
 import { SiSpotify } from "react-icons/si";
 import { apiUrl } from "@/lib/api-url";
@@ -97,15 +98,37 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
   const [error, setError] = useState<string | null>(null);
   const [downloadingSingle, setDownloadingSingle] = useState(false);
   const [singleProgress, setSingleProgress] = useState<DownloadProgressState | null>(null);
+  const [singleDownloadError, setSingleDownloadError] = useState<string | null>(null);
   const [singleSavedInfo, setSingleSavedInfo] = useState<{
     filename: string;
     folder: string;
+    blobUrl?: string;
   } | null>(null);
+  const activeBlobUrlRef = useRef<string | null>(null);
+
+  const replaceActiveBlobUrl = (nextUrl: string | null) => {
+    if (activeBlobUrlRef.current && activeBlobUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(activeBlobUrlRef.current);
+    }
+    activeBlobUrlRef.current = nextUrl;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!url || !isSpotifyUrl(url)) {
       setInfo(null);
       setError(null);
+      setSingleDownloadError(null);
+      replaceActiveBlobUrl(null);
+      setSingleSavedInfo(null);
       return;
     }
 
@@ -114,7 +137,9 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     if (cached) {
       setInfo(cached);
       setError(null);
+      setSingleDownloadError(null);
       setLoading(false);
+      replaceActiveBlobUrl(null);
       setSingleSavedInfo(null);
       return;
     }
@@ -122,7 +147,9 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setSingleDownloadError(null);
     setInfo(null);
+    replaceActiveBlobUrl(null);
     setSingleSavedInfo(null);
 
     fetch(apiUrl(`/api/spotify/info?url=${encodeURIComponent(url)}`), {
@@ -195,6 +222,8 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
 
     const track = info.tracks[0];
     setDownloadingSingle(true);
+    setSingleDownloadError(null);
+    replaceActiveBlobUrl(null);
     setSingleSavedInfo(null);
     setSingleProgress({ percent: 3, status: "Matching Spotify track audio…" });
 
@@ -203,7 +232,7 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
       : sanitizeTrackFileStem(track.title, "Spotify Track");
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 120_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 150_000);
     try {
       const blob = await fetchSpotifyTrackBlob(
         {
@@ -220,7 +249,7 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
         setSingleProgress,
       );
 
-      const ext = blob.type.includes("audio/mp4") ? "m4a" : "mp3";
+      const ext = blob.type.includes("audio/mp4") || blob.type.includes("m4a") ? "m4a" : "mp3";
       const filename = `${baseName.slice(0, 88)}.${ext}`;
 
       await saveBlobToDevice(blob, filename, targetFolder, setSingleProgress, {
@@ -243,13 +272,18 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
         author: track.artist,
         authorUsername: track.artist,
         thumbnail: track.thumbnail ?? info.thumbnail,
-        quality: "MP3 Audio",
+        quality: ext === "m4a" ? "M4A Audio" : "MP3 Audio",
         sourceUrl: info.sourceUrl,
         downloadUrl,
         platform: "spotify",
       });
 
-      setSingleSavedInfo({ filename, folder: targetFolder });
+      const readyBlobUrl = webMode ? URL.createObjectURL(blob) : undefined;
+      if (readyBlobUrl) {
+        replaceActiveBlobUrl(readyBlobUrl);
+      }
+
+      setSingleSavedInfo({ filename, folder: targetFolder, blobUrl: readyBlobUrl });
       toast({
         title: "Spotify Track Saved",
         description: webMode
@@ -259,13 +293,15 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
     } catch (err: unknown) {
       if (err instanceof WebAdGateCancelledError) return;
       const isTimeout = err instanceof DOMException && err.name === "AbortError";
+      const errMsg = isTimeout
+        ? "Spotify download timed out. Please try again."
+        : err instanceof Error
+          ? err.message
+          : "Could not download this track.";
+      setSingleDownloadError(errMsg);
       toast({
         title: "Spotify Download Failed",
-        description: isTimeout
-          ? "Spotify download timed out. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Could not download this track.",
+        description: errMsg,
         variant: "destructive",
       });
     } finally {
@@ -399,19 +435,48 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
           />
         )}
 
-        {singleSavedInfo && !downloadingSingle && (
-          <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                MP3 Download Complete
-              </p>
-              <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                {webMode
-                  ? `${singleSavedInfo.filename} · Browser downloads`
-                  : `${singleSavedInfo.folder}/${singleSavedInfo.filename}`}
-              </p>
+        {singleDownloadError && !downloadingSingle && (
+          <div className="rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2.5 space-y-2 text-xs">
+            <div className="flex items-start gap-2 text-destructive">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-snug">{singleDownloadError}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => void handleDownloadSingleTrack()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-background/80 px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Try Again</span>
+            </button>
+          </div>
+        )}
+
+        {singleSavedInfo && !downloadingSingle && (
+          <div className="flex flex-col gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  Audio Download Complete
+                </p>
+                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                  {webMode
+                    ? `${singleSavedInfo.filename} · Browser downloads`
+                    : `${singleSavedInfo.folder}/${singleSavedInfo.filename}`}
+                </p>
+              </div>
+            </div>
+            {webMode && singleSavedInfo.blobUrl && (
+              <a
+                href={singleSavedInfo.blobUrl}
+                download={singleSavedInfo.filename}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 px-3 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Save File Again (if download didn&apos;t start)</span>
+              </a>
+            )}
           </div>
         )}
 

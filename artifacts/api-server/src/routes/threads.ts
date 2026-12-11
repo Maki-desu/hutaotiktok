@@ -1,7 +1,13 @@
 import { Router, type IRouter } from "express";
-import { downloadThreadsMedia, fetchThreadsInfo, isThreadsUrl } from "../lib/threads";
+import {
+  downloadThreadsMedia,
+  fetchThreadsInfo,
+  isThreadsUrl,
+  openDirectThreadsMediaStream,
+} from "../lib/threads";
 import { logger } from "../lib/logger";
 import { streamTempFile } from "../lib/youtube";
+import { streamUpstreamToResponse } from "../lib/stream-helpers";
 import { sanitizeDownloadFilename } from "../lib/url-safety";
 
 const router: IRouter = Router();
@@ -39,6 +45,26 @@ router.get("/threads/download", async (req, res): Promise<void> => {
   const requestedTitle = typeof req.query.title === "string" ? req.query.title : "Threads Media";
 
   try {
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+    const directStream = await openDirectThreadsMediaStream(url, abortController);
+    if (directStream) {
+      const { filename } = sanitizeDownloadFilename(
+        requestedTitle,
+        "Threads Media",
+        directStream.extension,
+      );
+      await streamUpstreamToResponse(directStream.response, res, {
+        contentType: directStream.contentType,
+        filename,
+        abortController,
+        logTag: "threads",
+      });
+      return;
+    }
+
     const file = await downloadThreadsMedia(url);
     const { filename } = sanitizeDownloadFilename(
       requestedTitle,
@@ -47,6 +73,7 @@ router.get("/threads/download", async (req, res): Promise<void> => {
     );
     res.setHeader("Content-Type", file.contentType);
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,

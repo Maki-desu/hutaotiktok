@@ -53,5 +53,4 @@ Admin-signing-credentials.txt
 .env.*
 !.env.example
 .admin-app-key.local
-bun.lock
 bun.lockb

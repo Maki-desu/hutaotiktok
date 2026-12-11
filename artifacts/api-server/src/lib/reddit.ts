@@ -6,6 +6,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
 import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
+import { raceFirstTruthy, type DirectStreamResult } from "./stream-helpers";
 import {
   extractFirstHttpUrl,
   inferMimeTypeFromExtension,
@@ -338,7 +339,10 @@ function extractMediaFromPostData(
   return null;
 }
 
-async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEntry | null> {
+async function resolveRedditEntryDirect(
+  rawUrl: string,
+  signal?: AbortSignal,
+): Promise<CachedRedditEntry | null> {
   const initial = parseSafeHttpUrl(rawUrl, REDDIT_HOSTS);
   if (!initial) return null;
 
@@ -375,7 +379,8 @@ async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEnt
       const { response, finalUrl } = await safeFetchWithRedirectAllowlist(canonicalUrl, {
         allowedExactHosts: REDDIT_HOSTS,
         headers: { "User-Agent": BROWSER_USER_AGENT },
-        timeoutMs: 12_000,
+        timeoutMs: 6_000,
+        signal,
       });
       await response.body?.cancel().catch(() => {});
       canonicalUrl = finalUrl;
@@ -393,6 +398,7 @@ async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEnt
   const jsonUrl = `https://www.reddit.com${cleanPath.endsWith(".json") ? cleanPath : `${cleanPath}.json`}?raw_json=1`;
 
   for (const ua of [REDDIT_API_USER_AGENT, BROWSER_USER_AGENT]) {
+    if (signal?.aborted) return null;
     try {
       const { response } = await safeFetchWithRedirectAllowlist(jsonUrl, {
         allowedExactHosts: REDDIT_HOSTS,
@@ -400,9 +406,13 @@ async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEnt
           "User-Agent": ua,
           Accept: "application/json",
         },
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
+        signal,
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        continue;
+      }
       const json = (await response.json()) as unknown;
       const listing = Array.isArray(json) ? json[0] : json;
       const postData = (listing as { data?: { children?: Array<{ data?: RedditPostData }> } })
@@ -419,7 +429,10 @@ async function resolveRedditEntryDirect(rawUrl: string): Promise<CachedRedditEnt
   return null;
 }
 
-async function resolveRedditViaVxReddit(rawUrl: string): Promise<CachedRedditEntry | null> {
+async function resolveRedditViaVxReddit(
+  rawUrl: string,
+  signal?: AbortSignal,
+): Promise<CachedRedditEntry | null> {
   const safe = parseSafeHttpUrl(rawUrl, REDDIT_HOSTS);
   if (!safe) return null;
 
@@ -439,7 +452,8 @@ async function resolveRedditViaVxReddit(rawUrl: string): Promise<CachedRedditEnt
         "User-Agent": VXREDDIT_USER_AGENT,
         Accept: "text/html,application/xhtml+xml",
       },
-      timeoutMs: 12_000,
+      timeoutMs: 6_500,
+      signal,
     });
     if (!response.ok) return null;
     const html = await response.text();
@@ -511,14 +525,14 @@ async function resolveRedditViaYtDlp(rawUrl: string): Promise<CachedRedditEntry 
         "--no-playlist",
         "--no-warnings",
         "--socket-timeout",
-        "12",
+        "8",
         "--user-agent",
         BROWSER_USER_AGENT,
         ...getRedditCookieArgs(),
         "--",
         safe.toString(),
       ],
-      { timeout: 22_000, maxBuffer: 6 * 1024 * 1024 },
+      { timeout: 15_000, maxBuffer: 6 * 1024 * 1024 },
     );
 
     const data = JSON.parse(stdout) as {
@@ -573,16 +587,17 @@ async function resolveRedditEntry(rawUrl: string): Promise<CachedRedditEntry | n
   if (existing) return existing;
 
   const task = (async (): Promise<CachedRedditEntry | null> => {
-    const direct = await resolveRedditEntryDirect(cleaned);
-    if (direct) {
-      setRedditCacheEntry(cleaned, direct);
-      return direct;
-    }
-
-    const vx = await resolveRedditViaVxReddit(cleaned);
-    if (vx) {
-      setRedditCacheEntry(cleaned, vx);
-      return vx;
+    // Race direct Reddit JSON and vxreddit concurrently so datacenter IP blocks resolve in <1s
+    const fast = await raceFirstTruthy<CachedRedditEntry>(
+      [
+        (signal) => resolveRedditEntryDirect(cleaned, signal),
+        (signal) => resolveRedditViaVxReddit(cleaned, signal),
+      ],
+      7_500,
+    );
+    if (fast) {
+      setRedditCacheEntry(cleaned, fast);
+      return fast;
     }
 
     const yt = await resolveRedditViaYtDlp(cleaned);
@@ -674,6 +689,8 @@ async function downloadViaYtDlpToTemp(
           : "best[ext=mp4]/best",
         ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4"] : []),
         "--no-playlist",
+        "--concurrent-fragments",
+        "4",
         "--no-warnings",
         "--user-agent",
         BROWSER_USER_AGENT,
@@ -694,6 +711,50 @@ async function downloadViaYtDlpToTemp(
   } catch (err) {
     await unlinkAsync(tmpPath).catch(() => {});
     throw err;
+  }
+}
+
+export async function openDirectRedditMediaStream(
+  url: string,
+  abortController?: AbortController,
+): Promise<DirectStreamResult | null> {
+  const cleaned = extractFirstHttpUrl(url);
+  if (!isRedditUrl(cleaned)) return null;
+
+  const entry = await resolveRedditEntry(cleaned);
+  if (!entry?.directMediaUrl) return null;
+
+  const isDirectImage = entry.info.mediaType === "image";
+  const isMuxedVideo = entry.info.mediaType === "video" && !entry.hasSeparateAudio;
+  if (!isDirectImage && !isMuxedVideo) return null;
+
+  try {
+    const { response } = await safeFetchWithRedirectAllowlist(entry.directMediaUrl, {
+      allowedSuffixes: REDDIT_MEDIA_SUFFIXES,
+      headers: {
+        "User-Agent": BROWSER_USER_AGENT,
+        Referer: "https://www.reddit.com/",
+      },
+      timeoutMs: 25_000,
+      signal: abortController?.signal,
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      return null;
+    }
+    const ct = (response.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("text/html") || ct.includes("application/json")) {
+      await response.body.cancel().catch(() => {});
+      return null;
+    }
+    const extension = isDirectImage
+      ? inferImageExtension(entry.directMediaUrl, ct)
+      : "mp4";
+    const contentType = inferMimeTypeFromExtension(extension);
+    return { response, contentType, extension };
+  } catch (err) {
+    logger.debug({ err, url: cleaned }, "reddit: direct stream open failed, will fall back");
+    return null;
   }
 }
 

@@ -4,6 +4,10 @@ import { extname, join } from "path";
 import { logger } from "./logger";
 import { cobaltFetch, hasConfiguredCobaltApi } from "./cobalt";
 import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
+import { raceFirstTruthy } from "./stream-helpers";
+
+const FACEBOOK_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
 const FACEBOOK_INFO_CACHE_TTL_MS = 300_000;
 const facebookInfoCache = new Map<string, { expiresAt: number; info: FacebookVideoInfo }>();
@@ -100,6 +104,115 @@ export function isAllowedFacebookMediaUrl(rawUrl: string): boolean {
   }
 }
 
+function unescapeFacebookUrl(raw: string): string {
+  return raw
+    .replace(/\\u0026/gi, "&")
+    .replace(/\\u002f/gi, "/")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+function decodeHtmlText(raw: string): string {
+  return raw
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .trim();
+}
+
+function extractFacebookMeta(html: string, propertyOrName: string): string | null {
+  const escaped = propertyOrName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`, "i"),
+    new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`, "i"),
+  ];
+  for (const regex of patterns) {
+    const match = html.match(regex);
+    if (match?.[1]) return decodeHtmlText(match[1]);
+  }
+  return null;
+}
+
+function extractJsonStringField(html: string, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const regex = new RegExp(`"${key}"\\s*:\\s*"((?:\\\\.|[^"\\\\])+)"`, "i");
+    const match = html.match(regex);
+    if (!match?.[1]) continue;
+    const candidate = unescapeFacebookUrl(match[1]);
+    if (isAllowedFacebookMediaUrl(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function extractFacebookVideoFromHtml(html: string): FacebookVideoInfo | null {
+  if (!html || html.length < 100) return null;
+
+  const rawHd = extractJsonStringField(html, [
+    "browser_native_hd_url",
+    "playable_url_quality_hd",
+    "hd_src_no_ratelimit",
+    "hd_src",
+  ]);
+  const rawSd = extractJsonStringField(html, [
+    "browser_native_sd_url",
+    "playable_url",
+    "sd_src_no_ratelimit",
+    "sd_src",
+  ]);
+
+  const hdUrl = rawHd ?? rawSd;
+  const sdUrl = rawSd && rawSd !== hdUrl ? rawSd : null;
+  if (!hdUrl) return null;
+
+  const rawTitle =
+    extractFacebookMeta(html, "og:title") ??
+    extractFacebookMeta(html, "twitter:title") ??
+    "Facebook Video";
+  const title = rawTitle.replace(/\s*\|\s*Facebook.*$/i, "").trim() || "Facebook Video";
+
+  const rawThumb =
+    extractFacebookMeta(html, "og:image") ??
+    extractFacebookMeta(html, "twitter:image");
+  const thumbnail = rawThumb && isAllowedFacebookMediaUrl(rawThumb) ? rawThumb : null;
+
+  return {
+    title,
+    thumbnail,
+    hdUrl,
+    sdUrl,
+  };
+}
+
+async function fetchViaDirectHtml(url: string, signal: AbortSignal): Promise<FacebookVideoInfo | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": FACEBOOK_USER_AGENT,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Sec-Fetch-Mode": "navigate",
+      },
+      redirect: "follow",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(6_500)]),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
+    }
+    const html = await res.text();
+    return extractFacebookVideoFromHtml(html);
+  } catch (err) {
+    logger.debug({ err, url }, "facebook: direct HTML attempt failed");
+    return null;
+  }
+}
+
 async function fetchViaYtdlp(url: string): Promise<FacebookVideoInfo | null> {
   try {
     const { stdout } = await execYtDlp(
@@ -181,8 +294,14 @@ export async function fetchFacebookVideoInfo(url: string): Promise<FacebookVideo
   if (existing) return existing;
 
   const task = (async (): Promise<FacebookVideoInfo | null> => {
-    const ytdlpResult = await fetchViaYtdlp(cacheKey);
-    const resolved = ytdlpResult ?? (await fetchViaCobalt(cacheKey));
+    const fastResult = await raceFirstTruthy<FacebookVideoInfo>(
+      [
+        (signal) => fetchViaDirectHtml(cacheKey, signal),
+        () => fetchViaYtdlp(cacheKey),
+      ],
+      25_000,
+    );
+    const resolved = fastResult ?? (await fetchViaCobalt(cacheKey));
     if (resolved) {
       if (facebookInfoCache.size >= 200) {
         const oldest = facebookInfoCache.keys().next().value;
@@ -226,6 +345,7 @@ export async function downloadFacebookAudio(url: string): Promise<FacebookAudioD
   const args = [
     "-f", "bestaudio/best",
     "--no-playlist",
+    "--concurrent-fragments", "4",
     "--no-warnings",
     "--no-check-certificates",
     "--socket-timeout", "20",

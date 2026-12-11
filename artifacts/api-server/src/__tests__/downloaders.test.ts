@@ -1,11 +1,31 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import { isAllowedFacebookMediaUrl, isFacebookUrl } from "../lib/facebook";
+import { promisify } from "node:util";
+import express from "express";
+import {
+  extractFacebookVideoFromHtml,
+  isAllowedFacebookMediaUrl,
+  isFacebookUrl,
+} from "../lib/facebook";
+import { raceFirstTruthy, streamUpstreamToResponse } from "../lib/stream-helpers";
 import { resetMediaToolCaches, resolveFfmpegPath, resolveYtDlpCommand } from "../lib/media-tools";
-import { isInstagramUrl, isPinterestUrl } from "../lib/pinterest";
+import {
+  buildGifFfmpegArgs,
+  clampGifMaxSeconds,
+  convertVideoFileToGif,
+  isInstagramUrl,
+  isPinterestUrl,
+} from "../lib/pinterest";
 import { isRedditUrl } from "../lib/reddit";
-import { rankSoundCloudCandidates } from "../lib/spotify";
+import {
+  extractHlsSegmentUrls,
+  rankSoundCloudCandidates,
+  selectPreferredSoundCloudTranscoding,
+} from "../lib/spotify";
 import {
   extractRawItemsFromExternalPayload,
   extractTeraboxPageTokens,
@@ -170,6 +190,70 @@ describe("Spotify SoundCloud candidate ranking", () => {
     );
 
     assert.equal(ranked[0].webpage_url, "https://soundcloud.com/b/remix");
+  });
+
+  it("prefers full progressive MP3 or high-bitrate AAC HLS transcodings and skips snipped/abr_sq streams", () => {
+    const pickedAac = selectPreferredSoundCloudTranscoding([
+      {
+        url: "https://api-v2.soundcloud.com/media/1/stream/hls",
+        preset: "abr_sq",
+        snipped: false,
+        format: { protocol: "hls", mime_type: "audio/mpegurl" },
+      },
+      {
+        url: "https://api-v2.soundcloud.com/media/2/stream/progressive",
+        preset: "mp3_0_1",
+        snipped: true,
+        format: { protocol: "progressive", mime_type: "audio/mpeg" },
+      },
+      {
+        url: "https://api-v2.soundcloud.com/media/3/stream/hls",
+        preset: "aac_160k",
+        snipped: false,
+        format: { protocol: "hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+      },
+    ]);
+    assert.equal(pickedAac?.kind, "hls-m4a");
+    assert.equal(pickedAac?.transcoding.preset, "aac_160k");
+
+    const pickedProg = selectPreferredSoundCloudTranscoding([
+      {
+        url: "https://api-v2.soundcloud.com/media/3/stream/hls",
+        preset: "aac_160k",
+        snipped: false,
+        format: { protocol: "hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+      },
+      {
+        url: "https://api-v2.soundcloud.com/media/4/stream/progressive",
+        preset: "mp3_1_0",
+        snipped: false,
+        format: { protocol: "progressive", mime_type: "audio/mpeg" },
+      },
+    ]);
+    assert.equal(pickedProg?.kind, "progressive-mp3");
+  });
+
+  it("extracts init map and segment URLs from SoundCloud HLS manifests while rejecting untrusted hosts", () => {
+    const playlist = [
+      "#EXTM3U",
+      '#EXT-X-MAP:URI="https://playback.media-streaming.soundcloud.cloud/abc/init.mp4"',
+      "#EXTINF:10.0,",
+      "https://playback.media-streaming.soundcloud.cloud/abc/data000.m4s",
+      "#EXTINF:10.0,",
+      "https://evil.example.com/malicious.m4s",
+      "#EXTINF:10.0,",
+      "data001.m4s",
+    ].join("\n");
+
+    const urls = extractHlsSegmentUrls(
+      playlist,
+      "https://playback.media-streaming.soundcloud.cloud/abc/playlist.m3u8",
+    );
+    assert.deepEqual(urls, [
+      "https://playback.media-streaming.soundcloud.cloud/abc/init.mp4",
+      "https://playback.media-streaming.soundcloud.cloud/abc/data000.m4s",
+      "https://playback.media-streaming.soundcloud.cloud/abc/data001.m4s",
+    ]);
   });
 });
 
@@ -403,4 +487,173 @@ describe("Social platform URL and media host validation", () => {
     assert.equal(isThreadsUrl("https://evil.example.com/@zuck/post/CuU-bP_rR5_"), false);
   });
 });
+
+const execFileAsync = promisify(execFile);
+
+describe("Pinterest MP4 to GIF conversion", () => {
+  it("clamps maxSeconds between 1 and 30 with 15s default", () => {
+    assert.equal(clampGifMaxSeconds(), 15);
+    assert.equal(clampGifMaxSeconds(Number.NaN), 15);
+    assert.equal(clampGifMaxSeconds(0), 1);
+    assert.equal(clampGifMaxSeconds(-5), 1);
+    assert.equal(clampGifMaxSeconds(12.6), 13);
+    assert.equal(clampGifMaxSeconds(99), 30);
+  });
+
+  it("builds palettegen/paletteuse FFmpeg args with looping enabled", () => {
+    const args = buildGifFfmpegArgs("/tmp/in.mp4", "/tmp/out.gif", 20);
+    assert.ok(args.includes("-i"));
+    assert.equal(args[args.indexOf("-i") + 1], "/tmp/in.mp4");
+    assert.equal(args[args.indexOf("-t") + 1], "20");
+    assert.equal(args[args.indexOf("-loop") + 1], "0");
+    const vf = args[args.indexOf("-vf") + 1];
+    assert.ok(vf.includes("palettegen"));
+    assert.ok(vf.includes("paletteuse"));
+    assert.equal(args[args.length - 1], "/tmp/out.gif");
+  });
+
+  it("converts a real MP4 file into a valid GIF89a animation using FFmpeg", async () => {
+    const ffmpegPath = await resolveFfmpegPath();
+    assert.ok(ffmpegPath, "Expected FFmpeg to be available for GIF conversion test");
+
+    const sampleMp4 = join(tmpdir(), `pinterest_test_in_${Date.now()}.mp4`);
+    let gifPath: string | null = null;
+    try {
+      await execFileAsync(
+        ffmpegPath,
+        [
+          "-y",
+          "-f", "lavfi",
+          "-i", "color=c=red:s=160x120:d=1",
+          "-c:v", "libx264",
+          "-pix_fmt", "yuv420p",
+          sampleMp4,
+        ],
+        { timeout: 30_000 },
+      );
+
+      gifPath = await convertVideoFileToGif(sampleMp4, 5, "pinterest_unit_test");
+      assert.ok(existsSync(gifPath), "Expected output GIF file to exist");
+      const bytes = readFileSync(gifPath);
+      assert.ok(bytes.length > 64, "Expected non-empty GIF file");
+      const header = bytes.subarray(0, 6).toString("ascii");
+      assert.equal(header, "GIF89a");
+    } finally {
+      if (existsSync(sampleMp4)) unlinkSync(sampleMp4);
+      if (gifPath && existsSync(gifPath)) unlinkSync(gifPath);
+    }
+  });
+});
+
+describe("Fast parallel fetch and direct streaming helpers", () => {
+  it("raceFirstTruthy resolves on the fastest non-null probe and aborts slower siblings", async () => {
+    let slowAborted = false;
+    const started = Date.now();
+    const winner = await raceFirstTruthy<string>(
+      [
+        (signal) =>
+          new Promise<string | null>((resolve) => {
+            const timer = setTimeout(() => resolve("slow"), 2_000);
+            signal.addEventListener("abort", () => {
+              slowAborted = true;
+              clearTimeout(timer);
+              resolve(null);
+            });
+          }),
+        async () => {
+          await new Promise((r) => setTimeout(r, 15));
+          return "fast";
+        },
+        async () => null,
+      ],
+      3_000,
+    );
+    const elapsedMs = Date.now() - started;
+    assert.equal(winner, "fast");
+    assert.equal(slowAborted, true);
+    assert.ok(elapsedMs < 500, `Expected fast resolution, took ${elapsedMs}ms`);
+
+    const allMiss = await raceFirstTruthy<string>([
+      async () => null,
+      async () => {
+        throw new Error("boom");
+      },
+    ]);
+    assert.equal(allMiss, null);
+  });
+
+  it("streamUpstreamToResponse pipes bytes progressively with Content-Length and CORS headers", async () => {
+    const app = express();
+    const chunkA = Buffer.alloc(16 * 1024, 0x61);
+    const chunkB = Buffer.alloc(16 * 1024, 0x62);
+    const totalLength = chunkA.length + chunkB.length;
+
+    app.get("/test-stream", async (_req, res) => {
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(new Uint8Array(chunkA));
+          await new Promise((r) => setTimeout(r, 20));
+          controller.enqueue(new Uint8Array(chunkB));
+          controller.close();
+        },
+      });
+      const upstream = new Response(body, {
+        status: 200,
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": String(totalLength),
+        },
+      });
+      await streamUpstreamToResponse(upstream, res, {
+        contentType: "video/mp4",
+        filename: "sample video.mp4",
+        logTag: "unit-test",
+      });
+    });
+
+    const server = await new Promise<import("node:http").Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const res = await fetch(`http://127.0.0.1:${address.port}/test-stream`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "video/mp4");
+      assert.equal(res.headers.get("content-length"), String(totalLength));
+      assert.ok(res.headers.get("access-control-expose-headers")?.includes("Content-Length"));
+      assert.ok(res.headers.get("content-disposition")?.includes("sample%20video.mp4"));
+      const buf = Buffer.from(await res.arrayBuffer());
+      assert.equal(buf.length, totalLength);
+      assert.equal(buf[0], 0x61);
+      assert.equal(buf[buf.length - 1], 0x62);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("extractFacebookVideoFromHtml extracts allowed fbcdn HD/SD streams and rejects untrusted hosts", () => {
+    const html = `<!doctype html><html><head>
+      <meta property="og:title" content="Sunset Timelapse | Facebook" />
+      <meta property="og:image" content="https://scontent.xx.fbcdn.net/v/t1/thumb.jpg" />
+    </head><body><script>
+      {"browser_native_hd_url":"https:\\/\\/video-tpe5-1.xx.fbcdn.net\\/v\\/t42\\/hd.mp4?oe=1\\u0026oh=2",
+       "browser_native_sd_url":"https:\\/\\/video-tpe5-1.xx.fbcdn.net\\/v\\/t42\\/sd.mp4?oe=1\\u0026oh=2"}
+    </script></body></html>`;
+
+    const info = extractFacebookVideoFromHtml(html);
+    assert.ok(info);
+    assert.equal(info.title, "Sunset Timelapse");
+    assert.equal(info.thumbnail, "https://scontent.xx.fbcdn.net/v/t1/thumb.jpg");
+    assert.equal(info.hdUrl, "https://video-tpe5-1.xx.fbcdn.net/v/t42/hd.mp4?oe=1&oh=2");
+    assert.equal(info.sdUrl, "https://video-tpe5-1.xx.fbcdn.net/v/t42/sd.mp4?oe=1&oh=2");
+
+    const untrustedHtml = `<html><body><script>
+      {"browser_native_hd_url":"https:\\/\\/evil.example.com\\/fake.mp4","playable_url":"http:\\/\\/127.0.0.1\\/secret.mp4"}
+    </script></body></html>`;
+    assert.equal(extractFacebookVideoFromHtml(untrustedHtml), null);
+  });
+});
+
+
 

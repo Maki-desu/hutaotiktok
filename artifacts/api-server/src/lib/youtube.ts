@@ -243,27 +243,24 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
   if (!videoId) return null;
 
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
-  let title = "";
-  let channelName = "";
-  let thumbnail: string | null = null;
-  let duration = 0;
 
-  // 1. Try YouTube Innertube /next (works reliably from datacenter IPs)
-  try {
-    const resp = await fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": YOUTUBE_USER_AGENT,
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-      body: JSON.stringify({
-        videoId,
-        context: { client: YOUTUBE_INNERTUBE_CLIENT },
-      }),
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (resp.ok) {
+  // Run Innertube /next, oEmbed, and watch-page duration scrape in parallel (cuts fallback latency 3x)
+  const [innertubeRes, oembedRes, durationRes] = await Promise.allSettled([
+    (async (): Promise<{ title: string; channelName: string }> => {
+      const resp = await fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": YOUTUBE_USER_AGENT,
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        body: JSON.stringify({
+          videoId,
+          context: { client: YOUTUBE_INNERTUBE_CLIENT },
+        }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!resp.ok) return { title: "", channelName: "" };
       const data = (await resp.json()) as {
         contents?: {
           twoColumnWatchNextResults?: {
@@ -280,72 +277,74 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
           };
         };
       };
+      let nextTitle = "";
+      let nextChannel = "";
       const items = data?.contents?.twoColumnWatchNextResults?.results?.results?.contents ?? [];
       for (const item of items) {
-        if (!title && item.videoPrimaryInfoRenderer?.title) {
-          title = readRunsText(item.videoPrimaryInfoRenderer.title);
+        if (!nextTitle && item.videoPrimaryInfoRenderer?.title) {
+          nextTitle = readRunsText(item.videoPrimaryInfoRenderer.title);
         }
-        if (!channelName && item.videoSecondaryInfoRenderer?.owner?.videoOwnerRenderer?.title) {
-          channelName = readRunsText(item.videoSecondaryInfoRenderer.owner.videoOwnerRenderer.title);
+        if (!nextChannel && item.videoSecondaryInfoRenderer?.owner?.videoOwnerRenderer?.title) {
+          nextChannel = readRunsText(item.videoSecondaryInfoRenderer.owner.videoOwnerRenderer.title);
         }
       }
-    }
-  } catch (err) {
-    logger.debug({ err, videoId }, "youtube: innertube next single-video fallback failed");
-  }
-
-  // 2. Try YouTube oEmbed (fast official metadata fallback, works for public videos & Shorts)
-  if (!title || !channelName) {
-    try {
+      return { title: nextTitle, channelName: nextChannel };
+    })(),
+    (async (): Promise<{ title: string; channelName: string; thumbnail: string | null }> => {
       const resp = await fetch(
         `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`,
         {
           headers: { "User-Agent": YOUTUBE_USER_AGENT },
-          signal: AbortSignal.timeout(7_000),
+          signal: AbortSignal.timeout(5_000),
         },
       );
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          title?: string;
-          author_name?: string;
-          thumbnail_url?: string;
-        };
-        if (!title && typeof data.title === "string") title = data.title.trim();
-        if (!channelName && typeof data.author_name === "string") channelName = data.author_name.trim();
-        if (typeof data.thumbnail_url === "string") {
-          thumbnail = pickBestThumbnail(data.thumbnail_url, undefined, videoId);
-        }
-      }
-    } catch (err) {
-      logger.debug({ err, videoId }, "youtube: oembed single-video fallback failed");
-    }
-  }
-
-  // 3. Lightweight watch-page duration scrape so fallback metadata still reports real video length
-  if (duration === 0 && title) {
-    try {
+      if (!resp.ok) return { title: "", channelName: "", thumbnail: null };
+      const data = (await resp.json()) as {
+        title?: string;
+        author_name?: string;
+        thumbnail_url?: string;
+      };
+      return {
+        title: typeof data.title === "string" ? data.title.trim() : "",
+        channelName: typeof data.author_name === "string" ? data.author_name.trim() : "",
+        thumbnail:
+          typeof data.thumbnail_url === "string"
+            ? pickBestThumbnail(data.thumbnail_url, undefined, videoId)
+            : null,
+      };
+    })(),
+    (async (): Promise<number> => {
       const htmlResp = await fetch(canonicalUrl, {
         headers: {
           "User-Agent": YOUTUBE_USER_AGENT,
           "Accept-Language": "en-US,en;q=0.9",
           Cookie: "CONSENT=YES+cb.20210328-17-p0.en+FX+667; SOCS=CAI",
         },
-        signal: AbortSignal.timeout(6_000),
+        signal: AbortSignal.timeout(4_500),
       });
-      if (htmlResp.ok) {
-        const html = await htmlResp.text();
-        const lenMatch = html.match(/"lengthSeconds":"(\d{1,6})"/);
-        if (lenMatch?.[1]) {
-          const parsedSec = Number.parseInt(lenMatch[1], 10);
-          if (Number.isFinite(parsedSec) && parsedSec > 0 && parsedSec <= 86_400) {
-            duration = parsedSec;
-          }
+      if (!htmlResp.ok) return 0;
+      const html = await htmlResp.text();
+      const lenMatch = html.match(/"lengthSeconds":"(\d{1,6})"/);
+      if (lenMatch?.[1]) {
+        const parsedSec = Number.parseInt(lenMatch[1], 10);
+        if (Number.isFinite(parsedSec) && parsedSec > 0 && parsedSec <= 86_400) {
+          return parsedSec;
         }
       }
-    } catch {
-      /* optional duration enrichment */
-    }
-  }
+      return 0;
+    })(),
+  ]);
+
+  const innertube = innertubeRes.status === "fulfilled" ? innertubeRes.value : { title: "", channelName: "" };
+  const oembed =
+    oembedRes.status === "fulfilled"
+      ? oembedRes.value
+      : { title: "", channelName: "", thumbnail: null };
+  const duration = durationRes.status === "fulfilled" ? durationRes.value : 0;
+
+  const title = innertube.title || oembed.title;
+  const channelName = innertube.channelName || oembed.channelName;
+  const thumbnail = oembed.thumbnail;
 
   if (!title) return null;
 
@@ -374,6 +373,9 @@ export async function fetchYouTubeInfo(url: string): Promise<YouTubeInfo | null>
     let botChecked = false;
     let botCheckHits = 0;
 
+    // Start fast parallel metadata fallback concurrently so if yt-dlp hits a bot check we return instantly
+    const fallbackPromise = fetchYouTubeInfoFallback(url, false).catch(() => null);
+
     for (let profileIndex = 0; profileIndex < 2; profileIndex++) {
       try {
         const { stdout } = await execYtDlp(
@@ -383,11 +385,11 @@ export async function fetchYouTubeInfo(url: string): Promise<YouTubeInfo | null>
             "--no-warnings",
             "--no-check-certificates",
             ...getYtDlpYouTubeProfileArgs(profileIndex),
-            "--socket-timeout", "10",
+            "--socket-timeout", "8",
             "--",
             url,
           ],
-          { timeout: profileIndex === 0 ? 18_000 : 15_000, maxBuffer: 8 * 1024 * 1024 },
+          { timeout: profileIndex === 0 ? 12_000 : 10_000, maxBuffer: 8 * 1024 * 1024 },
         );
 
         const data = JSON.parse(stdout) as YtDlpOutput;
@@ -459,11 +461,16 @@ export async function fetchYouTubeInfo(url: string): Promise<YouTubeInfo | null>
           botCheckHits++;
         }
         logger.warn({ err, url, profileIndex, botChecked: hitBot }, "youtube: yt-dlp fetchInfo attempt failed");
+        // Without configured cookies/proxy, retrying a second yt-dlp profile after a bot-check just wastes 10-15s
+        if (hitBot && !hasYouTubeServerAuth()) break;
         if (botCheckHits >= 2) break;
       }
     }
 
-    const fallback = await fetchYouTubeInfoFallback(url, botChecked);
+    const preloadedFallback = await fallbackPromise;
+    const fallback = preloadedFallback
+      ? { ...preloadedFallback, videoLimited: botChecked && !hasYouTubeServerAuth() }
+      : null;
     if (fallback) {
       if (youtubeInfoCache.size >= 200) {
         const oldest = youtubeInfoCache.keys().next().value;
@@ -1504,7 +1511,8 @@ export async function downloadYouTubeMuxed(url: string, formatStr: string): Prom
       "--no-playlist",
       "--no-warnings",
       "--no-check-certificates",
-      "--socket-timeout", "15",
+      "--concurrent-fragments", "4",
+      "--socket-timeout", "12",
       ...getYtDlpYouTubeProfileArgs(profileIndex),
       ...getYtDlpFfmpegArgs(ffmpegPath),
       "-o", outputTemplate,
@@ -1536,7 +1544,7 @@ export async function downloadYouTubeMuxed(url: string, formatStr: string): Prom
         if (isYouTubeBotCheckError(err)) {
           botCheckHitCount++;
           // Try at most one alternate client profile after a bot-check (tv/safari can sometimes bypass web bot-check)
-          if (botCheckHitCount >= 2) {
+          if (botCheckHitCount >= 2 || (!hasYouTubeServerAuth() && botCheckHitCount >= 1)) {
             throw err;
           }
         }
@@ -1565,11 +1573,31 @@ export async function streamTempFile(tmpPath: string, res: import("express").Res
     const { size } = await statAsync(tmpPath);
     if (size <= 0) throw new Error("The downloaded media file is empty.");
     res.setHeader("Content-Length", size);
+    if (!res.getHeader("Access-Control-Expose-Headers")) {
+      res.setHeader(
+        "Access-Control-Expose-Headers",
+        "Content-Disposition, Content-Length, Content-Type",
+      );
+    }
+    res.flushHeaders?.();
     await new Promise<void>((resolve, reject) => {
-      const rs = createReadStream(tmpPath);
+      const rs = createReadStream(tmpPath, { highWaterMark: 256 * 1024 });
+      const onClose = () => {
+        if (!res.writableEnded) {
+          rs.destroy();
+          resolve();
+        }
+      };
+      res.once("close", onClose);
       rs.pipe(res);
-      rs.on("end", resolve);
-      rs.on("error", reject);
+      rs.on("end", () => {
+        res.off("close", onClose);
+        resolve();
+      });
+      rs.on("error", (err) => {
+        res.off("close", onClose);
+        reject(err);
+      });
     });
   } finally {
     await unlinkAsync(tmpPath).catch(() => {});
@@ -1613,8 +1641,10 @@ export async function downloadYouTubeAudio(
       "--no-playlist",
       "--no-warnings",
       "--no-check-certificates",
+      "--concurrent-fragments",
+      "4",
       "--socket-timeout",
-      "15",
+      "12",
       ...getYtDlpYouTubeProfileArgs(i),
       ...getYtDlpFfmpegArgs(ffmpegPath),
       "-o",
@@ -1640,7 +1670,8 @@ export async function downloadYouTubeAudio(
       lastErr = err;
       if (isYouTubeBotCheckError(err)) {
         audioBotCheckCount++;
-        if (audioBotCheckCount >= 2) break;
+        // Jump straight to fast SoundCloud fallback when server has no cookies/proxy and hits bot-check
+        if (!hasYouTubeServerAuth() || audioBotCheckCount >= 2) break;
       }
       logger.warn({ err, url, profileIndex: i }, "youtube: direct yt-dlp audio attempt failed");
     }
@@ -1648,9 +1679,11 @@ export async function downloadYouTubeAudio(
   logger.warn({ err: lastErr, url }, "youtube: direct yt-dlp audio failed, trying SoundCloud fallback");
 
   // Tier 3: SoundCloud audio match fallback when YouTube blocks server IP.
-  // Always prefer real YouTube oEmbed metadata over generic or short query placeholders.
-  let fallbackTitle = metadata?.title?.trim() || "";
-  let fallbackArtist = metadata?.artist?.trim() || "";
+  // Reuse cached YouTube info first to avoid an unnecessary oEmbed round-trip.
+  const cachedInfo = youtubeInfoCache.get(url.trim())?.info;
+  let fallbackTitle = metadata?.title?.trim() || cachedInfo?.title?.trim() || "";
+  let fallbackArtist = metadata?.artist?.trim() || cachedInfo?.channelName?.trim() || "";
+  const resolvedDurationSec = metadata?.durationSec || (cachedInfo?.duration && cachedInfo.duration > 0 ? cachedInfo.duration : undefined);
   const isGenericTitle =
     !fallbackTitle ||
     fallbackTitle.length < 5 ||
@@ -1670,7 +1703,7 @@ export async function downloadYouTubeAudio(
     const fromSoundCloud = await downloadSoundCloudBestAudio({
       title: fallbackTitle,
       artist: fallbackArtist,
-      durationSec: metadata?.durationSec,
+      durationSec: resolvedDurationSec,
       prefix: `${prefix}_sc`,
       ffmpegPath,
     });

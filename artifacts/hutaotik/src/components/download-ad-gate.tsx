@@ -194,7 +194,7 @@ export function DownloadAdGateProvider({ children }: { children: ReactNode }) {
       if (!cancelled) {
         autoCloseTimerRef.current = setTimeout(() => {
           finishSession(activeSession.request.onExecuteSave ? "executed" : "approved");
-        }, 2200);
+        }, 6000);
       }
     };
     void runSave();

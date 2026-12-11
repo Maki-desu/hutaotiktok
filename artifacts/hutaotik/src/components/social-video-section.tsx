@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  Film,
   FolderCheck,
   Image as ImageIcon,
   Loader2,
@@ -15,7 +16,7 @@ import { SiInstagram, SiPinterest, SiReddit, SiThreads } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiUrl } from "@/lib/api-url";
-import { saveBlobToDevice } from "@/lib/download-folder";
+import { saveBlobToDevice, WebAdGateCancelledError } from "@/lib/download-folder";
 import {
   fetchBlobWithProgress,
   type DownloadProgressState,
@@ -23,6 +24,7 @@ import {
 import { DownloadProgressCard } from "@/components/download-progress-card";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { createTimedCache } from "@/lib/fetch-cache";
+import { convertVideoBlobToGifNative, hasNativeGifConverter } from "@/lib/native-media";
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import {
   downloadSocialVideoOnDevice,
@@ -34,6 +36,13 @@ import { useToast } from "@/hooks/use-toast";
 import { isWebEdition } from "@/lib/web-edition";
 
 export type SocialSectionPlatform = SocialVideoPlatform | "reddit" | "threads";
+
+export function canDownloadAsGif(
+  platform: SocialSectionPlatform,
+  mediaType?: "video" | "image",
+): boolean {
+  return platform === "pinterest" && mediaType !== "image";
+}
 
 function isNativeBridgePlatform(platform: SocialSectionPlatform): platform is SocialVideoPlatform {
   return platform === "instagram" || platform === "pinterest";
@@ -155,10 +164,13 @@ export function seedSocialInfoCache(
 
 export function SocialVideoSection({ platform, url, folderName, onOpenFolderPicker }: Props) {
   const { name: providerName, Icon: ProviderIcon, iconClass, mutedIconClass } = getProviderMeta(platform);
-  const [info, setInfo] = useState<SocialVideoInfo | null>(null);
+  const [info, setInfo] = useState<SocialVideoInfo | null>(
+    () => socialInfoCache.get(`${platform}:${url}`) ?? null,
+  );
   const [loading, setLoading] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string>("Finding the highest available quality…");
-  const [downloading, setDownloading] = useState(false);
+  const [downloadingMode, setDownloadingMode] = useState<"media" | "gif" | null>(null);
+  const downloading = downloadingMode !== null;
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState>({ percent: 0 });
   const [error, setError] = useState<string | null>(null);
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -170,8 +182,17 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
   const [downloadSuccessInfo, setDownloadSuccessInfo] = useState<{
     filename: string;
     folder: string;
+    kind: "media" | "gif";
+    blobUrl?: string | null;
   } | null>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    const objectUrl = downloadSuccessInfo?.blobUrl;
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [downloadSuccessInfo?.blobUrl]);
 
   const currentCacheKey = `${platform}:${url}`;
   const retryCount = retryState.key === currentCacheKey ? retryState.count : 0;
@@ -253,6 +274,64 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
     return () => controller.abort();
   }, [platform, providerName, url, retryCount]);
 
+  const fetchSourceMp4BlobForGif = async (safeTitle: string, endPercent: number): Promise<Blob> => {
+    if (info?.directUrl && /\.mp4(?:$|\?)/i.test(info.directUrl)) {
+      try {
+        const directRes = await fetch(info.directUrl, { signal: AbortSignal.timeout(120_000) });
+        if (directRes.ok) {
+          const directBlob = await fetchBlobWithProgress(directRes, setDownloadProgress, {
+            startPercent: 2,
+            endPercent,
+            status: "Downloading Pinterest MP4 for GIF conversion…",
+          });
+          if (
+            directBlob.size > 0 &&
+            !directBlob.type.includes("text/html") &&
+            !directBlob.type.includes("application/json")
+          ) {
+            return directBlob;
+          }
+        }
+      } catch {
+        // Fall back to backend MP4 route when direct CDN URL is blocked by CORS or unavailable
+      }
+    }
+
+    const response = await fetch(
+      apiUrl(`/api/pinterest/download?${new URLSearchParams({ url, title: safeTitle }).toString()}`),
+      { signal: AbortSignal.timeout(600_000) },
+    );
+    if (!response.ok) {
+      const body = await response.text();
+      let message = `Pinterest MP4 download failed (HTTP ${response.status}).`;
+      try {
+        const data: unknown = JSON.parse(body);
+        if (
+          typeof data === "object" &&
+          data !== null &&
+          "error" in data &&
+          typeof data.error === "string"
+        ) {
+          message = data.error;
+        }
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+
+    const blob = await fetchBlobWithProgress(response, setDownloadProgress, {
+      startPercent: 2,
+      endPercent,
+      status: "Downloading Pinterest MP4 for GIF conversion…",
+    });
+    if (blob.size === 0) throw new Error("The Pinterest service returned an empty MP4 file.");
+    if (blob.type.includes("text/html") || blob.type.includes("application/json")) {
+      throw new Error("The Pinterest service returned an error instead of an MP4 video.");
+    }
+    return blob;
+  };
+
   const downloadViaApi = async (safeTitle: string, isImage: boolean, targetFolder: string) => {
     const response = await fetch(
       apiUrl(`/api/${platform}/download?${new URLSearchParams({ url, title: safeTitle }).toString()}`),
@@ -300,17 +379,22 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
       startPercent: 88,
       endPercent: 100,
     });
-    return filename;
+    return {
+      filename,
+      blobUrl: isWebEdition() ? URL.createObjectURL(blob) : null,
+    };
   };
 
   const download = async () => {
     if (!info) return;
-    if (!folderName) {
+    const webMode = isWebEdition();
+    if (!webMode && !folderName) {
       onOpenFolderPicker?.();
       return;
     }
+    const targetFolder = folderName || "HutaoTik Downloads";
 
-    setDownloading(true);
+    setDownloadingMode("media");
     setDownloadProgress({ percent: 0, status: `Starting ${providerName} download…` });
     setDownloadSuccessInfo(null);
     const isImage = info.mediaType === "image";
@@ -323,6 +407,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
 
     try {
       let savedFilename = initialFilename;
+      let blobUrl: string | null = null;
       if (isNativeBridgePlatform(platform) && isNativeSocialVideoAvailable()) {
         try {
           const nativeResult = await downloadSocialVideoOnDevice(
@@ -331,19 +416,24 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
             info.directUrl ?? null,
             isImage ? "image" : "video",
             initialFilename,
-            folderName,
+            targetFolder,
             setDownloadProgress,
           );
           savedFilename = nativeResult.filename || initialFilename;
         } catch (nativeErr) {
           try {
-            savedFilename = await downloadViaApi(safeTitle, isImage, folderName);
-          } catch {
+            const apiResult = await downloadViaApi(safeTitle, isImage, targetFolder);
+            savedFilename = apiResult.filename;
+            blobUrl = apiResult.blobUrl;
+          } catch (apiErr) {
+            if (apiErr instanceof WebAdGateCancelledError) throw apiErr;
             throw nativeErr;
           }
         }
       } else {
-        savedFilename = await downloadViaApi(safeTitle, isImage, folderName);
+        const apiResult = await downloadViaApi(safeTitle, isImage, targetFolder);
+        savedFilename = apiResult.filename;
+        blobUrl = apiResult.blobUrl;
       }
 
       saveLocalHistoryRecord({
@@ -360,12 +450,15 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         downloadUrl: null,
         platform,
       });
-      setDownloadSuccessInfo({ filename: savedFilename, folder: folderName });
+      setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder, kind: "media", blobUrl });
       toast({
         title: `${providerName} Download Complete!`,
-        description: `Saved ${savedFilename} inside ${folderName}`,
+        description: webMode
+          ? `Downloaded ${savedFilename}`
+          : `Saved ${savedFilename} inside ${targetFolder}`,
       });
     } catch (cause) {
+      if (cause instanceof WebAdGateCancelledError) return;
       toast({
         title: "Download failed",
         description:
@@ -375,7 +468,113 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         variant: "destructive",
       });
     } finally {
-      setDownloading(false);
+      setDownloadingMode(null);
+      setDownloadProgress({ percent: 0 });
+    }
+  };
+
+  const downloadAsGif = async () => {
+    if (!info || !canDownloadAsGif(platform, info.mediaType)) return;
+    const webMode = isWebEdition();
+    if (!webMode && !folderName) {
+      onOpenFolderPicker?.();
+      return;
+    }
+    const targetFolder = folderName || "HutaoTik Downloads";
+
+    setDownloadingMode("gif");
+    setDownloadProgress({ percent: 0, status: "Preparing animated GIF…" });
+    setDownloadSuccessInfo(null);
+
+    const safeTitle =
+      info.title
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+        .trim()
+        .slice(0, 60) || "Pinterest GIF";
+    const filename = `${safeTitle}.gif`;
+
+    try {
+      let savedFilename = filename;
+      let blobUrl: string | null = null;
+
+      if (hasNativeGifConverter()) {
+        const mp4Blob = await fetchSourceMp4BlobForGif(safeTitle, 52);
+        const result = await convertVideoBlobToGifNative(
+          mp4Blob,
+          filename,
+          targetFolder,
+          15,
+          setDownloadProgress,
+          55,
+        );
+        savedFilename = result.filename;
+      } else {
+        const gifUrl = apiUrl(
+          `/api/pinterest/gif?${new URLSearchParams({ url, title: safeTitle }).toString()}`,
+        );
+        setDownloadProgress({ percent: 15, status: "Converting Pinterest MP4 to GIF on server…" });
+        const response = await fetch(gifUrl, { signal: AbortSignal.timeout(180_000) });
+        if (!response.ok) {
+          let errMsg = `GIF conversion failed (HTTP ${response.status}).`;
+          try {
+            const errJson = (await response.json()) as { error?: string };
+            if (errJson.error) errMsg = errJson.error;
+          } catch {
+            /* ignore */
+          }
+          throw new Error(errMsg);
+        }
+
+        const gifBlob = await fetchBlobWithProgress(response, setDownloadProgress, {
+          startPercent: 20,
+          endPercent: 88,
+          status: "Downloading animated GIF…",
+        });
+        if (gifBlob.size === 0) {
+          throw new Error("The server returned an empty GIF file.");
+        }
+        if (gifBlob.type.includes("text/html") || gifBlob.type.includes("application/json")) {
+          throw new Error("The server returned an error instead of a GIF file.");
+        }
+
+        await saveBlobToDevice(gifBlob, filename, targetFolder, setDownloadProgress, {
+          startPercent: 88,
+          endPercent: 100,
+        });
+        if (webMode) {
+          blobUrl = URL.createObjectURL(gifBlob);
+        }
+      }
+
+      saveLocalHistoryRecord({
+        title: info.title || "Pinterest GIF",
+        author: info.channelName,
+        authorUsername: info.channelName,
+        thumbnail: info.thumbnail,
+        quality: "GIF",
+        sourceUrl: info.canonicalUrl || url,
+        downloadUrl: null,
+        platform: "pinterest",
+      });
+      setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder, kind: "gif", blobUrl });
+      toast({
+        title: "Pinterest GIF Saved!",
+        description: webMode
+          ? `Downloaded ${savedFilename}`
+          : `Saved ${savedFilename} inside ${targetFolder}`,
+      });
+    } catch (cause) {
+      if (cause instanceof WebAdGateCancelledError) return;
+      toast({
+        title: "GIF Download Failed",
+        description:
+          cause instanceof Error
+            ? cause.message
+            : "Could not convert this Pinterest MP4 video to GIF.",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingMode(null);
       setDownloadProgress({ percent: 0 });
     }
   };
@@ -488,9 +687,13 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
       {downloading && (
         <DownloadProgressCard
           title={
-            isWebEdition()
-              ? `Downloading ${providerName} ${isImage ? "image" : "video"}…`
-              : `Downloading ${providerName} ${isImage ? "image" : "video"} to ${folderName}…`
+            downloadingMode === "gif"
+              ? isWebEdition()
+                ? "Creating Pinterest animated GIF…"
+                : `Creating Pinterest animated GIF in ${folderName}…`
+              : isWebEdition()
+                ? `Downloading ${providerName} ${isImage ? "image" : "video"}…`
+                : `Downloading ${providerName} ${isImage ? "image" : "video"} to ${folderName}…`
           }
           progress={downloadProgress}
           className="px-4 pb-3"
@@ -505,7 +708,9 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-extrabold text-emerald-400 leading-tight">
-                {providerName} Download Complete!
+                {downloadSuccessInfo.kind === "gif"
+                  ? "Pinterest GIF Complete!"
+                  : `${providerName} Download Complete!`}
               </p>
               <p className="text-[11px] text-foreground font-medium truncate mt-0.5">
                 {downloadSuccessInfo.filename}
@@ -518,6 +723,16 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
                   <>Saved in device folder: <strong>{downloadSuccessInfo.folder}</strong></>
                 )}
               </p>
+              {isWebEdition() && downloadSuccessInfo.blobUrl && (
+                <a
+                  href={downloadSuccessInfo.blobUrl}
+                  download={downloadSuccessInfo.filename}
+                  className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition-colors"
+                >
+                  <Download className="w-3 h-3 shrink-0" />
+                  <span>Save File Again</span>
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -542,28 +757,57 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
             <span className="min-w-0">Select a download location to continue</span>
           </Button>
         ) : (
-          <Button
-            type="button"
-            onClick={download}
-            disabled={downloading}
-            className="w-full max-w-full overflow-hidden h-11 px-4 font-bold text-sm rounded-xl flex items-center justify-center gap-2"
-          >
-            {downloading ? (
-              <>
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                <span className="min-w-0 truncate">Downloading… {downloadProgress.percent}%</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-4 h-4 shrink-0" />
-                <span className="min-w-0 truncate">
-                  {isWebEdition()
-                    ? `Download ${isImage ? "Original Image" : "Highest Quality MP4"}`
-                    : `Save ${isImage ? "Original Image" : "Highest Quality MP4"} to ${folderName}`}
-                </span>
-              </>
+          <div className="space-y-2">
+            <Button
+              type="button"
+              onClick={download}
+              disabled={downloading}
+              className="w-full max-w-full overflow-hidden h-11 px-4 font-bold text-sm rounded-xl flex items-center justify-center gap-2"
+            >
+              {downloadingMode === "media" ? (
+                <>
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                  <span className="min-w-0 truncate">Downloading… {downloadProgress.percent}%</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span className="min-w-0 truncate">
+                    {isWebEdition()
+                      ? `Download ${isImage ? "Original Image" : "Highest Quality MP4"}`
+                      : `Save ${isImage ? "Original Image" : "Highest Quality MP4"} to ${folderName}`}
+                  </span>
+                </>
+              )}
+            </Button>
+            {canDownloadAsGif(platform, info.mediaType) && (
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="pinterest-download-gif-btn"
+                onClick={downloadAsGif}
+                disabled={downloading}
+                className="w-full max-w-full overflow-hidden h-10 px-4 font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2"
+              >
+                {downloadingMode === "gif" ? (
+                  <>
+                    <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                    <span className="min-w-0 truncate">Creating GIF… {downloadProgress.percent}%</span>
+                  </>
+                ) : (
+                  <>
+                    <Film className="w-4 h-4 shrink-0 text-primary" />
+                    <span className="min-w-0 truncate">
+                      {isWebEdition()
+                        ? "Download as Animated GIF (.gif)"
+                        : "Save as Animated GIF (.gif)"}
+                      {info.duration > 15 ? " • first 15s" : ""}
+                    </span>
+                  </>
+                )}
+              </Button>
             )}
-          </Button>
+          </div>
         )}
         {!isWebEdition() && folderName && (
           <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1 min-w-0 px-2">

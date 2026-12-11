@@ -102,7 +102,7 @@ import { isRedditUrl } from "@/lib/reddit-url";
 import { isThreadsUrl } from "@/lib/threads-url";
 import { isTeraboxUrl } from "@/lib/terabox-url";
 import { fetchTikTokFromTikwm } from "@/lib/tikwm";
-import { createLinkedAbortController, createTimedCache, raceFastest } from "@/lib/fetch-cache";
+import { createLinkedAbortController, createTimedCache, raceWithStagger } from "@/lib/fetch-cache";
 import {
   consumePendingBackgroundFetch,
   fetchTikTokInfoOnDevice,
@@ -289,13 +289,12 @@ export default function Home() {
           }
         }
 
-        const { controller, cleanup } = createLinkedAbortController(undefined, 55_000);
+        const { controller, cleanup } = createLinkedAbortController(undefined, 35_000);
         try {
-          const result = await raceFastest(
-            [
-              (childSignal) => fetchTikTokFromTikwm(data.url, childSignal),
-              (childSignal) => fetchTiktokVideo(data, { signal: childSignal }),
-            ],
+          const result = await raceWithStagger(
+            (childSignal) => fetchTikTokFromTikwm(data.url, childSignal),
+            (childSignal) => fetchTiktokVideo(data, { signal: childSignal }),
+            450,
             controller.signal,
           );
           tiktokInfoCache.set(data.url, result);
@@ -828,25 +827,30 @@ export default function Home() {
       );
       const mimeType = quality === "audio" ? "audio/mpeg" : "video/mp4";
 
-      if (isNativeBackgroundDownloadAvailable() && requestUrl.startsWith("https://")) {
+      if (isNativeBackgroundDownloadAvailable() && (downloadUrl.startsWith("https://") || requestUrl.startsWith("https://"))) {
+        const primaryNativeUrl = downloadUrl.startsWith("https://") ? downloadUrl : requestUrl;
+        const fallbackNativeUrl =
+          primaryNativeUrl !== requestUrl && requestUrl.startsWith("https://")
+            ? requestUrl
+            : null;
         try {
           await downloadUrlInBackgroundNative({
-            url: requestUrl,
+            url: primaryNativeUrl,
             filename,
             folderName,
             title: `TikTok · ${safeTitle || video.authorUsername || "Video"}`,
             mimeType,
             onProgress: setDownloadProgress,
           });
-        } catch (proxyErr) {
-          if (proxyErr instanceof Error && /cancelled/i.test(proxyErr.message)) {
-            throw proxyErr;
+        } catch (primaryErr) {
+          if (primaryErr instanceof Error && /cancelled/i.test(primaryErr.message)) {
+            throw primaryErr;
           }
-          if (!downloadUrl.startsWith("https://")) {
-            throw proxyErr;
+          if (!fallbackNativeUrl) {
+            throw primaryErr;
           }
           await downloadUrlInBackgroundNative({
-            url: downloadUrl,
+            url: fallbackNativeUrl,
             filename,
             folderName,
             title: `TikTok · ${safeTitle || video.authorUsername || "Video"}`,

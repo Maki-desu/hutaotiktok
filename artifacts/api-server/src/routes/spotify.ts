@@ -69,6 +69,7 @@ router.get("/spotify/download", async (req, res): Promise<void> => {
 
     res.setHeader("Content-Type", mimeType || "audio/mpeg");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,

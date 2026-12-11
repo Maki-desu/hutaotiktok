@@ -9,9 +9,9 @@ const router: IRouter = Router();
 const TIKWM_APIS = ["https://www.tikwm.com/api/", "https://tikwm.com/api/"];
 
 const rateLimitMap = new Map<string, number>();
-const RATE_LIMIT_MS = 1000;
-const TIKWM_TIMEOUT_MS = 22_000;
-const TIKWM_MIN_INTERVAL_MS = 850;
+const RATE_LIMIT_MS = 300;
+const TIKWM_TIMEOUT_MS = 9_000;
+const TIKWM_MIN_INTERVAL_MS = 300;
 const TIKWM_CACHE_TTL_MS = 300_000;
 
 function resolveTikwmUrl(value?: string | null): string | null {
@@ -157,7 +157,8 @@ function requestTikwm(url: string, apiUrl: string): Promise<Response> {
   return request;
 }
 
-async function fetchTikwmData(url: string): Promise<TikwmApiResponse> {
+async function fetchTikwmData(rawUrl: string): Promise<TikwmApiResponse> {
+  const url = rawUrl.trim();
   const cached = tikwmCache.get(url);
   if (cached && cached.expiresAt > Date.now()) return cached.response;
 
@@ -226,8 +227,8 @@ async function fetchTikwmData(url: string): Promise<TikwmApiResponse> {
 async function fetchTikTokWithYtDlp(url: string): Promise<TikwmApiResponse | null> {
   try {
     const { stdout } = await execYtDlp(
-      ["--dump-single-json", "--no-playlist", "--no-warnings", "--no-check-certificates", "--socket-timeout", "12", "--", url],
-      { timeout: 20_000, maxBuffer: 5 * 1024 * 1024 }
+      ["--dump-single-json", "--no-playlist", "--no-warnings", "--no-check-certificates", "--socket-timeout", "8", "--", url],
+      { timeout: 14_000, maxBuffer: 5 * 1024 * 1024 }
     );
     const video = JSON.parse(stdout) as YtDlpTikTokData;
     const hasAudio = (format: YtDlpFormat) =>
@@ -317,7 +318,8 @@ async function fetchTikTokWithCobalt(url: string): Promise<TikwmApiResponse | nu
   };
 }
 
-async function fetchTikTokData(url: string): Promise<TikwmApiResponse> {
+async function fetchTikTokData(rawUrl: string): Promise<TikwmApiResponse> {
+  const url = rawUrl.trim();
   let tikwmResult: TikwmApiResponse | null = null;
   let tikwmError: unknown;
 

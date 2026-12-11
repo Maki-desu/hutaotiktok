@@ -140,6 +140,7 @@ export async function fetchBlobWithProgress(
   let loadedBytes = 0;
   let lastEmitAt = 0;
   let lastPercent = startPercent;
+  const startedAt = Date.now();
 
   while (true) {
     const { done, value } = await reader.read();
@@ -157,10 +158,19 @@ export async function fetchBlobWithProgress(
     if (percent !== lastPercent || now - lastEmitAt >= 120) {
       lastPercent = percent;
       lastEmitAt = now;
+      const elapsedSeconds = (now - startedAt) / 1000;
+      let etaSeconds: number | undefined;
+      if (hasKnownTotal && elapsedSeconds >= 0.35 && loadedBytes > 0 && loadedBytes < totalBytes) {
+        const bytesPerSec = loadedBytes / elapsedSeconds;
+        if (bytesPerSec > 0) {
+          etaSeconds = Math.max(1, Math.round((totalBytes - loadedBytes) / bytesPerSec));
+        }
+      }
       onProgress?.({
         percent,
         loadedBytes,
         totalBytes: hasKnownTotal ? totalBytes : undefined,
+        etaSeconds,
         status,
       });
     }

@@ -4,8 +4,10 @@ import {
   downloadTwitterVideo,
   fetchTwitterInfo,
   isTwitterUrl,
+  openDirectTwitterVideoStream,
 } from "../lib/twitter";
 import { streamTempFile } from "../lib/youtube";
+import { streamUpstreamToResponse } from "../lib/stream-helpers";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -61,9 +63,25 @@ router.get("/twitter/download", async (req, res): Promise<void> => {
   const qualityLabel = height === null ? "" : ` - ${height}p`;
 
   try {
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+    const directResponse = await openDirectTwitterVideoStream(url, height, abortController);
+    if (directResponse) {
+      await streamUpstreamToResponse(directResponse, res, {
+        contentType: "video/mp4",
+        filename: `${safeTitle}${qualityLabel}.mp4`,
+        abortController,
+        logTag: "twitter",
+      });
+      return;
+    }
+
     const tmpPath = await downloadTwitterVideo(url, height);
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}${qualityLabel}.mp4`)}`
@@ -103,6 +121,7 @@ router.get("/twitter/gif", async (req, res): Promise<void> => {
     const gifPath = await downloadTwitterGif(url, height, 15);
     res.setHeader("Content-Type", "image/gif");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.gif`)}`

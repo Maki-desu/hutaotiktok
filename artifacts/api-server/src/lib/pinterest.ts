@@ -1,4 +1,5 @@
-import { createWriteStream, existsSync, unlink, writeFileSync } from "fs";
+import { execFile } from "child_process";
+import { createWriteStream, existsSync, statSync, unlink, writeFileSync } from "fs";
 import { promisify } from "util";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -7,7 +8,9 @@ import { pipeline } from "stream/promises";
 import { logger } from "./logger";
 import { cobaltFetch, hasConfiguredCobaltApi } from "./cobalt";
 import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
+import { raceFirstTruthy, type DirectStreamResult } from "./stream-helpers";
 
+const execFileAsync = promisify(execFile);
 const unlinkAsync = promisify(unlink);
 
 const DESKTOP_USER_AGENT =
@@ -17,6 +20,7 @@ const IG_GRAPHQL_DOC_IDS = ["8845758582119845", "10015901848480474"];
 const SOCIAL_INFO_CACHE_TTL_MS = 300_000;
 const socialInfoCache = new Map<string, { expiresAt: number; info: SocialVideoInfo }>();
 const socialDirectCache = new Map<string, { expiresAt: number; direct: DirectSocialMedia }>();
+const canonicalUrlCache = new Map<string, { expiresAt: number; canonicalUrl: string }>();
 const socialInfoInFlight = new Map<string, Promise<SocialVideoInfo | null>>();
 let cachedInstagramCookieFile: { raw: string; path: string } | null = null;
 
@@ -216,7 +220,8 @@ function canonicalizeWithoutNetwork(platform: SocialVideoPlatform, rawUrl: strin
 }
 
 async function resolveCanonicalUrl(platform: SocialVideoPlatform, rawUrl: string): Promise<string> {
-  const pre = canonicalizeWithoutNetwork(platform, rawUrl);
+  const trimmed = rawUrl.trim();
+  const pre = canonicalizeWithoutNetwork(platform, trimmed);
   if (platform === "pinterest" && (extractPinterestPinId(pre) || isAllowedMediaUrl("pinterest", pre))) {
     return pre;
   }
@@ -224,15 +229,43 @@ async function resolveCanonicalUrl(platform: SocialVideoPlatform, rawUrl: string
     return pre;
   }
 
-  let current = rawUrl.trim();
-  for (let hop = 0; hop < 8; hop++) {
+  const cacheKey = `${platform}:${trimmed}`;
+  const cached = canonicalUrlCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.canonicalUrl;
+  }
+
+  const cacheResult = (resolved: string): string => {
+    if (canonicalUrlCache.size >= 250) {
+      const oldest = canonicalUrlCache.keys().next().value;
+      if (oldest) canonicalUrlCache.delete(oldest);
+    }
+    canonicalUrlCache.set(cacheKey, {
+      expiresAt: Date.now() + SOCIAL_INFO_CACHE_TTL_MS,
+      canonicalUrl: resolved,
+    });
+    return resolved;
+  };
+
+  let current = trimmed;
+  for (let hop = 0; hop < 6; hop++) {
     try {
-      const res = await fetch(current, {
-        method: "GET",
+      const headers = { "User-Agent": DESKTOP_USER_AGENT, "Accept-Language": "en-US,en;q=0.9" };
+      let res = await fetch(current, {
+        method: "HEAD",
         redirect: "manual",
-        headers: { "User-Agent": DESKTOP_USER_AGENT, "Accept-Language": "en-US,en;q=0.9" },
-        signal: AbortSignal.timeout(7_000),
+        headers,
+        signal: AbortSignal.timeout(5_000),
       });
+      if (res.status === 405 || res.status === 403 || res.status === 501) {
+        await res.body?.cancel();
+        res = await fetch(current, {
+          method: "GET",
+          redirect: "manual",
+          headers,
+          signal: AbortSignal.timeout(5_000),
+        });
+      }
       await res.body?.cancel();
       if (res.status < 300 || res.status >= 400) break;
       const location = res.headers.get("location");
@@ -240,10 +273,10 @@ async function resolveCanonicalUrl(platform: SocialVideoPlatform, rawUrl: string
       const nextUrl = new URL(location, current).toString();
       const canonical = canonicalizeWithoutNetwork(platform, nextUrl);
       if (platform === "pinterest" && (extractPinterestPinId(canonical) || isAllowedMediaUrl("pinterest", canonical))) {
-        return canonical;
+        return cacheResult(canonical);
       }
       if (platform === "instagram" && extractInstagramTypeAndShortcode(canonical)) {
-        return canonical;
+        return cacheResult(canonical);
       }
       if (platform === "instagram" && nextUrl.toLowerCase().includes("/accounts/login")) {
         break;
@@ -254,7 +287,7 @@ async function resolveCanonicalUrl(platform: SocialVideoPlatform, rawUrl: string
       break;
     }
   }
-  return canonicalizeWithoutNetwork(platform, current);
+  return cacheResult(canonicalizeWithoutNetwork(platform, current));
 }
 
 function inferHeightFromUrl(url: string): number | null {
@@ -625,7 +658,7 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
         `https://www.instagram.com/reel/${shortcode}/embed/captioned/`,
       ];
 
-  const fetchEmbed = async (embedUrl: string): Promise<DirectSocialMedia | null> => {
+  const fetchEmbed = async (embedUrl: string, signal: AbortSignal): Promise<DirectSocialMedia | null> => {
     try {
       const res = await fetch(embedUrl, {
         headers: {
@@ -633,7 +666,7 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
           "Accept-Language": "en-US,en;q=0.9",
           Referer: "https://www.instagram.com/",
         },
-        signal: AbortSignal.timeout(8_000),
+        signal,
       });
       if (!res.ok) return null;
       const html = await res.text();
@@ -682,7 +715,7 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
     }
   };
 
-  const fetchGraphQl = async (docId: string): Promise<DirectSocialMedia | null> => {
+  const fetchGraphQl = async (docId: string, signal: AbortSignal): Promise<DirectSocialMedia | null> => {
     try {
       const variables = JSON.stringify({
         shortcode,
@@ -702,7 +735,7 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
           "X-FB-Friendly-Name": "PolarisPostActionLoadPostQueryQuery",
         },
         body: new URLSearchParams({ variables, doc_id: docId }).toString(),
-        signal: AbortSignal.timeout(8_000),
+        signal,
       });
       if (!res.ok) return null;
       const data = (await res.json()) as Record<string, unknown>;
@@ -712,24 +745,39 @@ async function extractInstagramDirect(canonicalUrl: string): Promise<DirectSocia
     }
   };
 
-  // Fast parallel probe: race primary embed endpoint vs primary GraphQL query
-  const primaryResults = await Promise.all([
-    fetchEmbed(embedUrls[0]),
-    fetchGraphQl(IG_GRAPHQL_DOC_IDS[0]),
-  ]);
-  for (const res of primaryResults) {
-    if (res?.info.mediaType === "video") return res;
-    if (res && !res.isVideoPost && !imageFallback) imageFallback = res;
-  }
+  const acceptVideoOrTrackImage = (
+    probe: (signal: AbortSignal) => Promise<DirectSocialMedia | null>,
+  ) => async (signal: AbortSignal): Promise<DirectSocialMedia | null> => {
+    const res = await probe(signal);
+    if (!res) return null;
+    if (res.info.mediaType === "video") return res;
+    if (!res.isVideoPost && !imageFallback) {
+      imageFallback = res;
+    }
+    return null;
+  };
 
-  // Secondary parallel fallback if both primary probes missed video
-  const secondaryResults = await Promise.all([
-    embedUrls[1] ? fetchEmbed(embedUrls[1]) : Promise.resolve(null),
-    IG_GRAPHQL_DOC_IDS[1] ? fetchGraphQl(IG_GRAPHQL_DOC_IDS[1]) : Promise.resolve(null),
-  ]);
-  for (const res of secondaryResults) {
-    if (res?.info.mediaType === "video") return res;
-    if (res && !res.isVideoPost && !imageFallback) imageFallback = res;
+  // Race primary embed vs primary GraphQL: resolve immediately on first video match and abort slower sibling
+  const primaryVideo = await raceFirstTruthy<DirectSocialMedia>(
+    [
+      acceptVideoOrTrackImage((signal) => fetchEmbed(embedUrls[0], signal)),
+      acceptVideoOrTrackImage((signal) => fetchGraphQl(IG_GRAPHQL_DOC_IDS[0], signal)),
+    ],
+    6_500,
+  );
+  if (primaryVideo) return primaryVideo;
+
+  // Secondary parallel fallback if primary missed video
+  const secondaryProbes: Array<(signal: AbortSignal) => Promise<DirectSocialMedia | null>> = [];
+  if (embedUrls[1]) {
+    secondaryProbes.push(acceptVideoOrTrackImage((signal) => fetchEmbed(embedUrls[1], signal)));
+  }
+  if (IG_GRAPHQL_DOC_IDS[1]) {
+    secondaryProbes.push(acceptVideoOrTrackImage((signal) => fetchGraphQl(IG_GRAPHQL_DOC_IDS[1], signal)));
+  }
+  if (secondaryProbes.length > 0) {
+    const secondaryVideo = await raceFirstTruthy<DirectSocialMedia>(secondaryProbes, 6_500);
+    if (secondaryVideo) return secondaryVideo;
   }
 
   return imageFallback;
@@ -945,6 +993,64 @@ async function downloadDirectMediaToTemp(
   }
 }
 
+export async function openDirectSocialMediaStream(
+  url: string,
+  platform: SocialVideoPlatform,
+  abortController?: AbortController,
+): Promise<DirectStreamResult | null> {
+  if (!isSocialVideoUrl(url, platform)) return null;
+
+  const canonicalUrl = await resolveCanonicalUrl(platform, url);
+  const directCacheKey = `${platform}:${canonicalUrl}`;
+  const cachedDirect = socialDirectCache.get(directCacheKey);
+  const direct =
+    cachedDirect && cachedDirect.expiresAt > Date.now()
+      ? cachedDirect.direct
+      : platform === "instagram"
+        ? await extractInstagramDirect(canonicalUrl)
+        : await extractPinterestDirect(canonicalUrl);
+  if (direct && (!cachedDirect || cachedDirect.expiresAt <= Date.now())) {
+    setSocialDirectCache(directCacheKey, direct);
+  }
+
+  const isDirectVideo = Boolean(direct?.directUrl && direct.info.mediaType === "video");
+  const isDirectImage = Boolean(direct?.directUrl && direct.info.mediaType === "image" && !direct.isVideoPost);
+  if ((!isDirectVideo && !isDirectImage) || !direct?.directUrl) {
+    return null;
+  }
+  if (!isAllowedMediaUrl(platform, direct.directUrl)) {
+    return null;
+  }
+
+  const controller = abortController ?? new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const upstream = await fetch(direct.directUrl, {
+      headers: {
+        "User-Agent": DESKTOP_USER_AGENT,
+        Referer: platform === "instagram" ? "https://www.instagram.com/" : "https://www.pinterest.com/",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(connectTimer);
+    if (!upstream.ok || !upstream.body) {
+      await upstream.body?.cancel();
+      return null;
+    }
+    const ct = upstream.headers.get("content-type") ?? "";
+    if (ct.includes("text/html") || ct.includes("application/json")) {
+      await upstream.body.cancel();
+      return null;
+    }
+    const { contentType, extension } = inferMimeAndExt(ct, direct.directUrl, isDirectImage);
+    return { response: upstream, contentType, extension };
+  } catch (err) {
+    clearTimeout(connectTimer);
+    logger.debug({ err, url: canonicalUrl, platform }, "social video: direct stream open failed, will fall back");
+    return null;
+  }
+}
+
 async function downloadSocialVideo(url: string, platform: SocialVideoPlatform): Promise<SocialDownloadFile> {
   if (!isSocialVideoUrl(url, platform)) {
     throw new Error(`Only ${platform} URLs are supported.`);
@@ -1002,9 +1108,10 @@ async function downloadSocialVideo(url: string, platform: SocialVideoPlatform): 
           ...fmtArgs,
           "--no-playlist",
           "--playlist-items", "1",
+          "--concurrent-fragments", "4",
           "--no-warnings",
           "--no-check-certificates",
-          "--socket-timeout", "30",
+          "--socket-timeout", "20",
           ...(platform === "instagram" ? getInstagramCookieArgs() : []),
           "-o", tmpPath,
           "--",
@@ -1077,6 +1184,90 @@ async function downloadSocialVideo(url: string, platform: SocialVideoPlatform): 
 
 export function downloadPinterestVideo(url: string): Promise<SocialDownloadFile> {
   return downloadSocialVideo(url, "pinterest");
+}
+
+export function clampGifMaxSeconds(maxSeconds = 15): number {
+  if (typeof maxSeconds !== "number" || !Number.isFinite(maxSeconds)) {
+    return 15;
+  }
+  return Math.max(1, Math.min(30, Math.round(maxSeconds)));
+}
+
+export function buildGifFfmpegArgs(
+  inputPath: string,
+  outputPath: string,
+  maxSeconds = 15,
+): string[] {
+  const clampedSeconds = clampGifMaxSeconds(maxSeconds);
+  return [
+    "-y",
+    "-i", inputPath,
+    "-t", String(clampedSeconds),
+    "-vf",
+    "fps=15,scale='min(480,iw)':-2:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+    "-loop", "0",
+    outputPath,
+  ];
+}
+
+export async function convertVideoFileToGif(
+  inputPath: string,
+  maxSeconds = 15,
+  prefix = "pinterest_gif",
+): Promise<string> {
+  const ffmpegPath = await resolveFfmpegPath();
+  if (!ffmpegPath) {
+    throw new Error("GIF conversion is unavailable because FFmpeg is not installed on the server.");
+  }
+
+  const gifPath = join(
+    tmpdir(),
+    `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2)}.gif`,
+  );
+
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      buildGifFfmpegArgs(inputPath, gifPath, maxSeconds),
+      { timeout: 180_000, maxBuffer: 10 * 1024 * 1024 },
+    );
+    if (!existsSync(gifPath) || statSync(gifPath).size === 0) {
+      throw new Error("FFmpeg produced an empty GIF file.");
+    }
+    return gifPath;
+  } catch (err) {
+    await unlinkAsync(gifPath).catch(() => {});
+    throw err;
+  }
+}
+
+export async function downloadPinterestGif(url: string, maxSeconds = 15): Promise<string> {
+  if (!isPinterestUrl(url)) {
+    throw new Error("Only Pinterest URLs are supported.");
+  }
+
+  const file = await downloadPinterestVideo(url);
+
+  if (file.contentType === "image/gif" || file.extension === "gif") {
+    return file.tmpPath;
+  }
+
+  if (file.contentType.startsWith("image/")) {
+    await unlinkAsync(file.tmpPath).catch(() => {});
+    throw new Error("This Pinterest pin is an image, not an MP4 video.");
+  }
+
+  try {
+    return await convertVideoFileToGif(file.tmpPath, maxSeconds, "pinterest_gif");
+  } catch (err) {
+    logger.error({ err, url }, "pinterest: gif conversion error");
+    if (err instanceof Error && err.message.includes("FFmpeg is not installed")) {
+      throw err;
+    }
+    throw new Error("Could not convert this Pinterest MP4 video to GIF on the server.");
+  } finally {
+    await unlinkAsync(file.tmpPath).catch(() => {});
+  }
 }
 
 export function downloadInstagramVideo(url: string): Promise<SocialDownloadFile> {

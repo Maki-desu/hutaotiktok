@@ -1,4 +1,6 @@
+import { execFile } from "child_process";
 import { createWriteStream, readdirSync, statSync, unlink } from "fs";
+import { writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { extname, join } from "path";
 import { Readable } from "stream";
@@ -15,6 +17,8 @@ import {
   parseSafeHttpUrl,
   safeFetchWithRedirectAllowlist,
 } from "./url-safety";
+
+const execFileAsync = promisify(execFile);
 
 const unlinkAsync = promisify(unlink);
 
@@ -972,7 +976,7 @@ async function downloadSpotifyAudioViaMusicFab(
   spotifyUrl: string,
   prefix: string,
 ): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
-  const canonical = parseSpotifyCanonicalUrl(spotifyUrl);
+  const canonical = parseSpotifyCanonicalUrl(spotifyUrl) ?? (await resolveSpotifyLink(spotifyUrl));
   if (!canonical || canonical.type !== "track") return null;
 
   try {
@@ -1073,6 +1077,410 @@ async function downloadSpotifyAudioViaMusicFab(
   }
 }
 
+const SOUNDCLOUD_MEDIA_SUFFIXES = ["soundcloud.com", "sndcdn.com", "soundcloud.cloud"];
+const SOUNDCLOUD_CLIENT_ID_TTL_MS = 4 * 60 * 60 * 1000;
+let cachedSoundCloudClientId: { value: string; expiresAt: number } | null = null;
+let soundCloudClientIdInFlight: Promise<string | null> | null = null;
+
+export interface SoundCloudApiTranscoding {
+  url?: string;
+  preset?: string;
+  duration?: number;
+  snipped?: boolean;
+  format?: {
+    protocol?: string;
+    mime_type?: string;
+  };
+}
+
+interface SoundCloudApiTrack {
+  id?: number;
+  title?: string;
+  permalink_url?: string;
+  duration?: number;
+  full_duration?: number;
+  policy?: string;
+  track_authorization?: string;
+  user?: {
+    username?: string;
+  };
+  media?: {
+    transcodings?: SoundCloudApiTranscoding[];
+  };
+}
+
+export function selectPreferredSoundCloudTranscoding(
+  transcodings: SoundCloudApiTranscoding[] | undefined,
+): { transcoding: SoundCloudApiTranscoding; kind: "progressive-mp3" | "hls-mp3" | "hls-m4a" } | null {
+  if (!Array.isArray(transcodings) || transcodings.length === 0) return null;
+  const usable = transcodings.filter((t) => Boolean(t?.url) && !t.snipped);
+  if (usable.length === 0) return null;
+
+  const progMp3 = usable.find(
+    (t) =>
+      t.format?.protocol === "progressive" &&
+      (t.format?.mime_type ?? "").toLowerCase().includes("audio/mpeg") &&
+      !(t.format?.mime_type ?? "").toLowerCase().includes("mpegurl"),
+  );
+  if (progMp3) return { transcoding: progMp3, kind: "progressive-mp3" };
+
+  const hlsMp3 = usable.find(
+    (t) =>
+      t.format?.protocol === "hls" &&
+      (t.format?.mime_type ?? "").toLowerCase() === "audio/mpeg",
+  );
+  if (hlsMp3) return { transcoding: hlsMp3, kind: "hls-mp3" };
+
+  const hlsAacHigh = usable.find(
+    (t) =>
+      t.format?.protocol === "hls" &&
+      (t.preset ?? "").toLowerCase() === "aac_160k" &&
+      (t.format?.mime_type ?? "").toLowerCase().includes("audio/mp4"),
+  );
+  if (hlsAacHigh) return { transcoding: hlsAacHigh, kind: "hls-m4a" };
+
+  const hlsAacAny = usable.find(
+    (t) =>
+      t.format?.protocol === "hls" &&
+      (t.format?.mime_type ?? "").toLowerCase().includes("audio/mp4"),
+  );
+  if (hlsAacAny) return { transcoding: hlsAacAny, kind: "hls-m4a" };
+
+  return null;
+}
+
+export function extractHlsSegmentUrls(m3u8Text: string, playlistUrl: string): string[] {
+  const urls: string[] = [];
+  const resolveRelative = (raw: string): string | null => {
+    try {
+      const resolved = new URL(raw.trim(), playlistUrl).toString();
+      return parseSafeHttpUrl(resolved, undefined, SOUNDCLOUD_MEDIA_SUFFIXES)?.toString() ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const mapMatch = m3u8Text.match(/#EXT-X-MAP:[^\r\n]*URI="([^"]+)"/i);
+  if (mapMatch?.[1]) {
+    const resolvedMap = resolveRelative(mapMatch[1]);
+    if (resolvedMap) urls.push(resolvedMap);
+  }
+
+  for (const rawLine of m3u8Text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const resolvedSeg = resolveRelative(line);
+    if (resolvedSeg) urls.push(resolvedSeg);
+  }
+
+  return urls;
+}
+
+async function getSoundCloudClientId(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh && cachedSoundCloudClientId && cachedSoundCloudClientId.expiresAt > Date.now()) {
+    return cachedSoundCloudClientId.value;
+  }
+  if (!forceRefresh && soundCloudClientIdInFlight) {
+    return soundCloudClientIdInFlight;
+  }
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const pageRes = await fetch("https://soundcloud.com/", {
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!pageRes.ok) return null;
+      const html = await pageRes.text();
+      const scriptUrls = Array.from(
+        html.matchAll(/src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g),
+        (m) => m[1],
+      );
+
+      for (const scriptUrl of scriptUrls.slice(-6).reverse()) {
+        const safeScript = parseSafeHttpUrl(scriptUrl, undefined, ["sndcdn.com"]);
+        if (!safeScript) continue;
+        try {
+          const jsRes = await fetch(safeScript.toString(), {
+            headers: { "User-Agent": USER_AGENT },
+            signal: AbortSignal.timeout(8_000),
+          });
+          if (!jsRes.ok) continue;
+          const js = await jsRes.text();
+          const match = js.match(/client_id\s*[:=]\s*["']([a-zA-Z0-9]{20,40})["']/);
+          if (match?.[1]) {
+            cachedSoundCloudClientId = {
+              value: match[1],
+              expiresAt: Date.now() + SOUNDCLOUD_CLIENT_ID_TTL_MS,
+            };
+            return match[1];
+          }
+        } catch {
+          continue;
+        }
+      }
+    } catch (err) {
+      logger.debug({ err }, "spotify: soundcloud client_id discovery failed");
+    }
+    return null;
+  })();
+
+  soundCloudClientIdInFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (soundCloudClientIdInFlight === task) {
+      soundCloudClientIdInFlight = null;
+    }
+  }
+}
+
+async function fetchBuffersConcurrently(urls: string[], concurrency = 8): Promise<Buffer[]> {
+  if (urls.length === 0 || urls.length > 260) {
+    throw new Error(`Unexpected SoundCloud segment count (${urls.length}).`);
+  }
+  const results = new Array<Buffer>(urls.length);
+  let nextIdx = 0;
+  let totalBytes = 0;
+  const maxBytes = 40 * 1024 * 1024;
+
+  const worker = async () => {
+    while (nextIdx < urls.length) {
+      const current = nextIdx++;
+      const res = await fetch(urls[current], {
+        headers: { "User-Agent": USER_AGENT },
+        redirect: "error",
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) {
+        throw new Error(`SoundCloud segment ${current} failed (${res.status}).`);
+      }
+      const chunk = Buffer.from(await res.arrayBuffer());
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        throw new Error("SoundCloud audio stream exceeded maximum allowed size.");
+      }
+      results[current] = chunk;
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, urls.length) }, worker));
+  return results;
+}
+
+async function finalizeSoundCloudM4a(
+  rawM4aPath: string,
+  prefix: string,
+  ffmpegPath: string | null,
+): Promise<{ tmpPath: string; extension: string; mimeType: string }> {
+  if (!ffmpegPath) {
+    return {
+      tmpPath: rawM4aPath,
+      extension: "m4a",
+      mimeType: "audio/mp4",
+    };
+  }
+
+  // Prefer fast MP3 transcode (-q:a 3 ~175kbps VBR, fast on datacenter CPUs);
+  // fall back to instant M4A remux (-c copy +faststart) if CPU-constrained.
+  const mp3Path = join(tmpdir(), `${prefix}_scapi.mp3`);
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      ["-y", "-i", rawM4aPath, "-vn", "-c:a", "libmp3lame", "-q:a", "3", mp3Path],
+      { timeout: 18_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    const st = statSync(mp3Path);
+    if (st.size >= 16_384) {
+      await unlinkAsync(rawM4aPath).catch(() => {});
+      return { tmpPath: mp3Path, extension: "mp3", mimeType: "audio/mpeg" };
+    }
+    await unlinkAsync(mp3Path).catch(() => {});
+  } catch {
+    await unlinkAsync(mp3Path).catch(() => {});
+  }
+
+  const cleanM4aPath = join(tmpdir(), `${prefix}_scapi_clean.m4a`);
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      ["-y", "-i", rawM4aPath, "-vn", "-c:a", "copy", "-movflags", "+faststart", cleanM4aPath],
+      { timeout: 8_000, maxBuffer: 2 * 1024 * 1024 },
+    );
+    const st = statSync(cleanM4aPath);
+    if (st.size >= 16_384) {
+      await unlinkAsync(rawM4aPath).catch(() => {});
+      return { tmpPath: cleanM4aPath, extension: "m4a", mimeType: "audio/mp4" };
+    }
+    await unlinkAsync(cleanM4aPath).catch(() => {});
+  } catch {
+    await unlinkAsync(cleanM4aPath).catch(() => {});
+  }
+
+  return { tmpPath: rawM4aPath, extension: "m4a", mimeType: "audio/mp4" };
+}
+
+/**
+ * Fast pure-Node SoundCloud API v2 search & parallel HLS/progressive audio downloader.
+ * Completes in ~2–8 seconds even on datacenter IPs (Render) where yt-dlp HLS is slow or blocked.
+ */
+async function downloadSoundCloudDirectApi(options: {
+  title: string;
+  artist?: string;
+  durationSec?: number;
+  prefix: string;
+  ffmpegPath: string | null;
+}): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
+  const initialClientId = await getSoundCloudClientId(false);
+  if (!initialClientId) return null;
+  let activeClientId: string = initialClientId;
+
+  const cleanedTitle = cleanTrackTitleForSearch(options.title);
+  const primaryArtist = (options.artist ?? "").split(",")[0]?.trim() || "";
+  const baseQuery = options.artist ? `${options.artist} ${options.title}` : options.title;
+  const simplifiedQuery = primaryArtist
+    ? `${primaryArtist} ${cleanedTitle || options.title}`
+    : cleanedTitle || options.title;
+  const queries = Array.from(
+    new Set([baseQuery, ...(simplifiedQuery !== baseQuery ? [simplifiedQuery] : [])]),
+  );
+
+  for (const query of queries) {
+    let searchTracks: SoundCloudApiTrack[] = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const searchUrl = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${encodeURIComponent(activeClientId)}&limit=10`;
+        const resp = await fetch(searchUrl, {
+          headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if ((resp.status === 401 || resp.status === 403) && attempt === 0) {
+          const refreshed = await getSoundCloudClientId(true);
+          if (!refreshed) return null;
+          activeClientId = refreshed;
+          continue;
+        }
+        if (!resp.ok) break;
+        const payload = (await resp.json()) as { collection?: SoundCloudApiTrack[] };
+        searchTracks = Array.isArray(payload.collection) ? payload.collection : [];
+        break;
+      } catch (err) {
+        logger.debug({ err, query }, "spotify: soundcloud direct api search failed");
+        break;
+      }
+    }
+
+    if (searchTracks.length === 0) continue;
+
+    const trackByUrl = new Map<string, SoundCloudApiTrack>();
+    const rankEntries: SoundCloudSearchEntry[] = [];
+    for (const tr of searchTracks) {
+      if (!tr?.permalink_url || tr.policy === "SNIP") continue;
+      if (!selectPreferredSoundCloudTranscoding(tr.media?.transcodings)) continue;
+      const durSec = Math.round((tr.duration ?? 0) / 1000);
+      trackByUrl.set(tr.permalink_url, tr);
+      rankEntries.push({
+        webpage_url: tr.permalink_url,
+        title: tr.title ?? "",
+        uploader: tr.user?.username ?? "",
+        duration: durSec,
+      });
+    }
+
+    const ranked = rankSoundCloudCandidates(
+      rankEntries,
+      options.title,
+      options.artist ?? "",
+      options.durationSec,
+    );
+
+    for (const cand of ranked.slice(0, 3)) {
+      const apiTrack = cand.webpage_url ? trackByUrl.get(cand.webpage_url) : undefined;
+      if (!apiTrack) continue;
+      const chosen = selectPreferredSoundCloudTranscoding(apiTrack.media?.transcodings);
+      if (!chosen?.transcoding.url) continue;
+
+      const safeTranscoding = parseSafeHttpUrl(chosen.transcoding.url, undefined, ["soundcloud.com"]);
+      if (!safeTranscoding) continue;
+
+      try {
+        safeTranscoding.searchParams.set("client_id", activeClientId);
+        if (apiTrack.track_authorization) {
+          safeTranscoding.searchParams.set("track_authorization", apiTrack.track_authorization);
+        }
+
+        const metaRes = await fetch(safeTranscoding.toString(), {
+          headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!metaRes.ok) continue;
+        const meta = (await metaRes.json()) as { url?: string };
+        const safeStreamUrl = meta.url
+          ? parseSafeHttpUrl(meta.url, undefined, SOUNDCLOUD_MEDIA_SUFFIXES)
+          : null;
+        if (!safeStreamUrl) continue;
+
+        if (chosen.kind === "progressive-mp3") {
+          const audioRes = await fetch(safeStreamUrl.toString(), {
+            headers: { "User-Agent": USER_AGENT },
+            redirect: "error",
+            signal: AbortSignal.timeout(25_000),
+          });
+          if (!audioRes.ok || !audioRes.body) continue;
+          const tmpPath = join(tmpdir(), `${options.prefix}_scprog.mp3`);
+          try {
+            const webStream = audioRes.body as unknown as import("stream/web").ReadableStream;
+            await pipeline(Readable.fromWeb(webStream), createWriteStream(tmpPath));
+            const st = statSync(tmpPath);
+            if (st.size >= 32_768) {
+              return { tmpPath, extension: "mp3", mimeType: "audio/mpeg" };
+            }
+            await unlinkAsync(tmpPath).catch(() => {});
+          } catch {
+            await unlinkAsync(tmpPath).catch(() => {});
+          }
+          continue;
+        }
+
+        // HLS (mp3 or fMP4/AAC)
+        const m3u8Res = await fetch(safeStreamUrl.toString(), {
+          headers: { "User-Agent": USER_AGENT },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!m3u8Res.ok) continue;
+        const m3u8Text = await m3u8Res.text();
+        const segUrls = extractHlsSegmentUrls(m3u8Text, safeStreamUrl.toString());
+        if (segUrls.length === 0) continue;
+
+        const buffers = await fetchBuffersConcurrently(segUrls, 8);
+        const combined = Buffer.concat(buffers);
+        if (combined.length < 32_768) continue;
+
+        if (chosen.kind === "hls-mp3") {
+          const tmpPath = join(tmpdir(), `${options.prefix}_schls.mp3`);
+          await writeFile(tmpPath, combined);
+          return { tmpPath, extension: "mp3", mimeType: "audio/mpeg" };
+        }
+
+        const rawM4aPath = join(tmpdir(), `${options.prefix}_schls_raw.m4a`);
+        await writeFile(rawM4aPath, combined);
+        return await finalizeSoundCloudM4a(rawM4aPath, options.prefix, options.ffmpegPath);
+      } catch (err) {
+        logger.debug(
+          { err, trackUrl: apiTrack.permalink_url },
+          "spotify: soundcloud direct api candidate failed",
+        );
+      }
+    }
+  }
+
+  return null;
+}
+
 async function downloadFromCobaltToTemp(
   youtubeUrl: string,
   prefix: string,
@@ -1142,7 +1550,13 @@ export async function downloadSoundCloudBestAudio(options: {
   durationSec?: number;
   prefix: string;
   ffmpegPath: string | null;
+  skipDirectApi?: boolean;
 }): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
+  if (!options.skipDirectApi) {
+    const direct = await downloadSoundCloudDirectApi(options);
+    if (direct) return direct;
+  }
+
   const cleanedTitle = cleanTrackTitleForSearch(options.title);
   const primaryArtist = (options.artist ?? "").split(",")[0]?.trim() || "";
   const baseQuery = options.artist
@@ -1155,7 +1569,6 @@ export async function downloadSoundCloudBestAudio(options: {
     new Set([
       `scsearch10:${baseQuery}`,
       ...(simplifiedQuery !== baseQuery ? [`scsearch8:${simplifiedQuery}`] : []),
-      ...(options.artist ? [`scsearch8:${cleanedTitle || options.title} ${primaryArtist || options.artist}`] : []),
     ]),
   );
 
@@ -1171,7 +1584,7 @@ export async function downloadSoundCloudBestAudio(options: {
           "--",
           sq,
         ],
-        { timeout: 25_000, maxBuffer: 6 * 1024 * 1024 },
+        { timeout: 20_000, maxBuffer: 6 * 1024 * 1024 },
       );
       const parsed = JSON.parse(stdout) as { entries?: SoundCloudSearchEntry[] };
       const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
@@ -1182,7 +1595,7 @@ export async function downloadSoundCloudBestAudio(options: {
         options.durationSec,
       );
 
-      for (const candidate of ranked.slice(0, 3)) {
+      for (const candidate of ranked.slice(0, 2)) {
         const rawTargetUrl = candidate.webpage_url || candidate.url;
         if (!rawTargetUrl) continue;
         const safeTarget = parseSafeHttpUrl(rawTargetUrl, undefined, ["soundcloud.com"]);
@@ -1193,6 +1606,7 @@ export async function downloadSoundCloudBestAudio(options: {
             targetUrl,
             `${options.prefix}_sc_${Math.random().toString(36).slice(2, 6)}`,
             options.ffmpegPath,
+            { timeoutMs: 35_000 },
           );
           const st = statSync(downloaded.tmpPath);
           if (st.size >= 16_384) {
@@ -1212,9 +1626,9 @@ export async function downloadSoundCloudBestAudio(options: {
 
 /**
  * Resolves a Spotify track to its matching audio stream and writes a temp audio file.
- * Uses a multi-tier pipeline (direct full-track Spotify resolver -> SoundCloud/YouTube with
- * datacenter bot-check circuit breaker -> Cobalt if configured) so downloads stay fast and
- * reliable even on datacenter IPs like Render.
+ * Uses a fast multi-tier pipeline (direct full-track Spotify resolver -> fast pure-Node
+ * SoundCloud API v2 -> YouTube/Cobalt with datacenter bot-check circuit breaker ->
+ * SoundCloud yt-dlp) so downloads finish in seconds even on datacenter IPs like Render.
  * Caller is responsible for streaming and deleting the returned temp file.
  */
 export async function downloadSpotifyTrackAudio(options: {
@@ -1259,25 +1673,20 @@ export async function downloadSpotifyTrackAudio(options: {
 
   const ffmpegPath = await resolveFfmpegPath();
   let lastError: unknown = null;
-  let triedSoundCloud = false;
 
-  // When YouTube recently bot-blocked this server IP, jump straight to SoundCloud first
-  // instead of wasting 15–25s per track on failing YouTube requests.
-  if (isYouTubeAudioCircuitOpen()) {
-    triedSoundCloud = true;
-    const fromSoundCloudFirst = await downloadSoundCloudBestAudio({
-      title,
-      artist,
-      durationSec,
-      prefix: runId,
-      ffmpegPath,
-    });
-    if (fromSoundCloudFirst) {
-      return { ...fromSoundCloudFirst, resolvedTitle: baseQuery };
-    }
+  // Tier 2: Fast pure-Node SoundCloud Web API v2 (~2-8s, zero YouTube bot blocks on Render)
+  const fromSoundCloudDirect = await downloadSoundCloudDirectApi({
+    title,
+    artist,
+    durationSec,
+    prefix: runId,
+    ffmpegPath,
+  });
+  if (fromSoundCloudDirect) {
+    return { ...fromSoundCloudDirect, resolvedTitle: baseQuery };
   }
 
-  // Tier 2: YouTube Innertube search -> Cobalt (if configured) -> YouTube yt-dlp
+  // Tier 3: YouTube Innertube search -> Cobalt (if configured) -> YouTube yt-dlp
   const videoId =
     (await searchYouTubeVideoId(`${baseQuery} official audio`)) ??
     (await searchYouTubeVideoId(baseQuery));
@@ -1293,7 +1702,7 @@ export async function downloadSpotifyTrackAudio(options: {
       try {
         const fromYt = await downloadAudioTargetWithYtDlp(ytUrl, `${runId}_yt`, ffmpegPath, {
           isYouTube: true,
-          timeoutMs: 35_000,
+          timeoutMs: 25_000,
         });
         return { ...fromYt, resolvedTitle: baseQuery };
       } catch (err) {
@@ -1302,7 +1711,7 @@ export async function downloadSpotifyTrackAudio(options: {
         if (botBlocked) noteYouTubeAudioBotBlocked();
         logger.warn(
           { err, videoId, botBlocked },
-          "spotify: youtube audio download failed, falling back to SoundCloud",
+          "spotify: youtube audio download failed, falling back to SoundCloud yt-dlp",
         );
       }
     }
@@ -1312,28 +1721,27 @@ export async function downloadSpotifyTrackAudio(options: {
         `ytsearch1:${baseQuery} official audio`,
         `${runId}_yts`,
         ffmpegPath,
-        { isYouTube: true, timeoutMs: 35_000 },
+        { isYouTube: true, timeoutMs: 25_000 },
       );
       return { ...fromYtSearch, resolvedTitle: baseQuery };
     } catch (err) {
       lastError = err;
       if (isYouTubeBotCheckError(err)) noteYouTubeAudioBotBlocked();
-      logger.warn({ err, baseQuery }, "spotify: ytsearch1 audio download failed, falling back to SoundCloud");
+      logger.warn({ err, baseQuery }, "spotify: ytsearch1 audio download failed, falling back to SoundCloud yt-dlp");
     }
   }
 
-  // Tier 3: SoundCloud full-length track matching (works reliably on Render / datacenter IPs)
-  if (!triedSoundCloud) {
-    const fromSoundCloud = await downloadSoundCloudBestAudio({
-      title,
-      artist,
-      durationSec,
-      prefix: runId,
-      ffmpegPath,
-    });
-    if (fromSoundCloud) {
-      return { ...fromSoundCloud, resolvedTitle: baseQuery };
-    }
+  // Tier 4: SoundCloud yt-dlp fallback (only if Direct API failed due to API/client_id drift)
+  const fromSoundCloudYtDlp = await downloadSoundCloudBestAudio({
+    title,
+    artist,
+    durationSec,
+    prefix: runId,
+    ffmpegPath,
+    skipDirectApi: true,
+  });
+  if (fromSoundCloudYtDlp) {
+    return { ...fromSoundCloudYtDlp, resolvedTitle: baseQuery };
   }
 
   logger.error({ err: lastError, title, artist }, "spotify: all audio download sources failed");

@@ -6,6 +6,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { logger } from "./logger";
 import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
+import { raceFirstTruthy, type DirectStreamResult } from "./stream-helpers";
 import {
   extractFirstHttpUrl,
   inferMimeTypeFromExtension,
@@ -190,9 +191,13 @@ async function resolveThreadsDirect(rawUrl: string): Promise<CachedThreadsEntry 
   const basePath = safe.pathname.replace(/\/+$/, "");
   const normalizedUrl = `https://www.threads.net${basePath}`;
   const embedUrl = `${normalizedUrl}/embed/`;
-  const candidates = [embedUrl, normalizedUrl, `https://www.threads.com${basePath}`];
+  const threadsComUrl = `https://www.threads.com${basePath}`;
 
-  for (const pageUrl of candidates) {
+  const fetchCandidate = async (
+    pageUrl: string,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<CachedThreadsEntry | null> => {
     try {
       const { response, finalUrl } = await safeFetchWithRedirectAllowlist(pageUrl, {
         allowedExactHosts: THREADS_HOSTS,
@@ -202,16 +207,20 @@ async function resolveThreadsDirect(rawUrl: string): Promise<CachedThreadsEntry 
           "Accept-Language": "en-US,en;q=0.9",
           "Sec-Fetch-Mode": "navigate",
         },
-        timeoutMs: 14_000,
+        timeoutMs,
+        signal,
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+      }
 
       const html = await response.text();
-      if (!html || html.length < 200) continue;
+      if (!html || html.length < 200) return null;
 
       const videoUrl = extractBestVideoUrlFromHtml(html);
       const imageUrl = extractBestImageUrlFromHtml(html);
-      if (!videoUrl && !imageUrl) continue;
+      if (!videoUrl && !imageUrl) return null;
 
       const ogTitle =
         extractMetaContent(html, "og:description") ??
@@ -238,10 +247,24 @@ async function resolveThreadsDirect(rawUrl: string): Promise<CachedThreadsEntry 
       };
     } catch (err) {
       logger.debug({ err, pageUrl }, "threads: direct page fetch failed");
+      return null;
     }
-  }
+  };
 
-  return null;
+  // Race embed and canonical threads.net concurrently instead of sequential 14s timeouts
+  const primary = await raceFirstTruthy<CachedThreadsEntry>(
+    [
+      (signal) => fetchCandidate(embedUrl, signal, 6_500),
+      (signal) => fetchCandidate(normalizedUrl, signal, 6_500),
+    ],
+    7_000,
+  );
+  if (primary) return primary;
+
+  return raceFirstTruthy<CachedThreadsEntry>(
+    [(signal) => fetchCandidate(threadsComUrl, signal, 5_500)],
+    6_000,
+  );
 }
 
 async function resolveThreadsViaYtDlp(rawUrl: string): Promise<CachedThreadsEntry | null> {
@@ -255,13 +278,13 @@ async function resolveThreadsViaYtDlp(rawUrl: string): Promise<CachedThreadsEntr
         "--no-playlist",
         "--no-warnings",
         "--socket-timeout",
-        "12",
+        "8",
         "--user-agent",
         BROWSER_USER_AGENT,
         "--",
         safe.toString(),
       ],
-      { timeout: 22_000, maxBuffer: 6 * 1024 * 1024 },
+      { timeout: 15_000, maxBuffer: 6 * 1024 * 1024 },
     );
 
     const data = JSON.parse(stdout) as {
@@ -408,6 +431,8 @@ async function downloadViaYtDlpToTemp(
         ffmpegPath ? "best[ext=mp4]/bestvideo+bestaudio/best" : "best[ext=mp4]/best",
         ...(ffmpegPath ? [...getYtDlpFfmpegArgs(ffmpegPath), "--merge-output-format", "mp4"] : []),
         "--no-playlist",
+        "--concurrent-fragments",
+        "4",
         "--no-warnings",
         "--user-agent",
         BROWSER_USER_AGENT,
@@ -427,6 +452,47 @@ async function downloadViaYtDlpToTemp(
   } catch (err) {
     await unlinkAsync(tmpPath).catch(() => {});
     throw err;
+  }
+}
+
+export async function openDirectThreadsMediaStream(
+  url: string,
+  abortController?: AbortController,
+): Promise<DirectStreamResult | null> {
+  const cleaned = extractFirstHttpUrl(url);
+  if (!isThreadsUrl(cleaned)) return null;
+
+  const entry = await resolveThreadsEntry(cleaned);
+  if (!entry?.directMediaUrl) return null;
+
+  try {
+    const { response } = await safeFetchWithRedirectAllowlist(entry.directMediaUrl, {
+      allowedSuffixes: THREADS_MEDIA_SUFFIXES,
+      headers: {
+        "User-Agent": BROWSER_USER_AGENT,
+        Referer: "https://www.threads.net/",
+      },
+      timeoutMs: 25_000,
+      signal: abortController?.signal,
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      return null;
+    }
+    const ct = (response.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("text/html") || ct.includes("application/json")) {
+      await response.body.cancel().catch(() => {});
+      return null;
+    }
+    const extension =
+      entry.info.mediaType === "image"
+        ? inferImageExtension(entry.directMediaUrl, ct)
+        : "mp4";
+    const contentType = inferMimeTypeFromExtension(extension);
+    return { response, contentType, extension };
+  } catch (err) {
+    logger.debug({ err, url: cleaned }, "threads: direct stream open failed, will fall back");
+    return null;
   }
 }
 

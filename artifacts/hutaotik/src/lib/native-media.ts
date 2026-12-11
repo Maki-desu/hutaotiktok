@@ -126,7 +126,7 @@ async function streamBlobToTempSave(
     throw new Error("Could not allocate temporary file on device.");
   }
 
-  const chunkSize = 256 * 1024;
+  const chunkSize = 1024 * 1024;
   const totalSize = Math.max(1, blob.size);
   try {
     for (let offset = 0; offset < blob.size; offset += chunkSize) {

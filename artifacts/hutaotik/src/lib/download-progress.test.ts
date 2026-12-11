@@ -86,4 +86,43 @@ describe("download-progress utilities", () => {
       },
     ]);
   });
+
+  it("computes rolling etaSeconds when Content-Length is known and transfer spans multiple chunks", async () => {
+    let fakeNow = 10_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+    try {
+      const chunkA = new Uint8Array(500).fill(1);
+      const chunkB = new Uint8Array(500).fill(2);
+      let step = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (step === 0) {
+            fakeNow = 11_000; // 1.0s elapsed for first 500 of 1000 bytes -> ~1s left
+            controller.enqueue(chunkA);
+            step = 1;
+          } else if (step === 1) {
+            fakeNow = 12_000;
+            controller.enqueue(chunkB);
+            controller.close();
+            step = 2;
+          }
+        },
+      });
+      const response = new Response(stream, {
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": "1000",
+        },
+      });
+
+      const updates: DownloadProgressState[] = [];
+      await fetchBlobWithProgress(response, (state) => updates.push(state));
+
+      const midUpdate = updates.find((u) => u.loadedBytes === 500);
+      expect(midUpdate).toBeDefined();
+      expect(midUpdate?.etaSeconds).toBe(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });
