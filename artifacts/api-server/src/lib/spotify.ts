@@ -24,8 +24,39 @@ const SPOTIFY_EXACT_HOSTS = new Set([
   "spotify.com",
   "www.spotify.com",
   "spotify.link",
+  "spotify.app.link",
   "spoti.fi",
 ]);
+
+const YOUTUBE_BOT_BLOCK_COOLDOWN_MS = 10 * 60 * 1000;
+let youtubeAudioBlockedUntil = 0;
+
+function hasYouTubeAuthConfig(): boolean {
+  return Boolean(
+    process.env.YOUTUBE_COOKIES?.trim() ||
+    process.env.YOUTUBE_COOKIES_FILE?.trim() ||
+    process.env.YOUTUBE_PROXY?.trim(),
+  );
+}
+
+function isYouTubeAudioCircuitOpen(): boolean {
+  if (hasYouTubeAuthConfig()) return false;
+  return Date.now() < youtubeAudioBlockedUntil;
+}
+
+function noteYouTubeAudioBotBlocked(): void {
+  if (hasYouTubeAuthConfig()) return;
+  youtubeAudioBlockedUntil = Date.now() + YOUTUBE_BOT_BLOCK_COOLDOWN_MS;
+}
+
+function cleanTrackTitleForSearch(title: string): string {
+  return title
+    .replace(/\s*\((?:feat\.?|ft\.?|with|official\s+[^)]*|remaster(?:ed)?[^)]*|single\s+version|radio\s+edit|explicit|clean)[^)]*\)/gi, " ")
+    .replace(/\s*\[(?:feat\.?|ft\.?|with|official\s+[^\]]*|remaster(?:ed)?[^\]]*)\]/gi, " ")
+    .replace(/\s+-\s+(?:remaster(?:ed)?.*|single\s+version|radio\s+edit|from\s+.*)$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 const SPOTIFY_THUMBNAIL_SUFFIXES = ["scdn.co", "spotifycdn.com", "spotify.com"];
 
@@ -117,7 +148,7 @@ async function resolveSpotifyLink(input: string): Promise<ParsedSpotifyLink | nu
   try {
     const { response, finalUrl } = await safeFetchWithRedirectAllowlist(parsed.toString(), {
       allowedExactHosts: SPOTIFY_EXACT_HOSTS,
-      allowedSuffixes: ["spotify.com", "spotify.link", "spoti.fi"],
+      allowedSuffixes: ["spotify.com", "spotify.link", "spotify.app.link", "spoti.fi"],
       headers: { "User-Agent": USER_AGENT },
       timeoutMs: 12_000,
       maxRedirects: 5,
@@ -886,6 +917,7 @@ async function downloadAudioTargetWithYtDlp(
   target: string,
   prefix: string,
   ffmpegPath: string | null,
+  options?: { isYouTube?: boolean; timeoutMs?: number },
 ): Promise<{ tmpPath: string; extension: string; mimeType: string }> {
   const dir = tmpdir();
   const outputTemplate = join(dir, `${prefix}.%(ext)s`);
@@ -899,6 +931,7 @@ async function downloadAudioTargetWithYtDlp(
     "duration < 1200",
     "--socket-timeout",
     "15",
+    ...(options?.isYouTube ? ["--js-runtimes", "node"] : []),
     ...getYtDlpFfmpegArgs(ffmpegPath),
     "-o",
     outputTemplate,
@@ -916,7 +949,10 @@ async function downloadAudioTargetWithYtDlp(
   args.push("--", target);
 
   try {
-    await execYtDlp(args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
+    await execYtDlp(args, {
+      timeout: options?.timeoutMs ?? (options?.isYouTube ? 35_000 : 90_000),
+      maxBuffer: 4 * 1024 * 1024,
+    });
     const found = findDownloadedTempFile(dir, prefix);
     if (!found) {
       throw new Error("Audio extractor completed without producing an output file.");
@@ -929,6 +965,111 @@ async function downloadAudioTargetWithYtDlp(
   } catch (err) {
     cleanupTempPrefix(dir, prefix);
     throw err;
+  }
+}
+
+async function downloadSpotifyAudioViaMusicFab(
+  spotifyUrl: string,
+  prefix: string,
+): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
+  const canonical = parseSpotifyCanonicalUrl(spotifyUrl);
+  if (!canonical || canonical.type !== "track") return null;
+
+  try {
+    const res = await fetch("https://musicfab.io/api/spotify", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: "https://musicfab.io",
+        Referer: "https://musicfab.io/",
+        "User-Agent": USER_AGENT,
+      },
+      body: JSON.stringify({ url: canonical.canonicalUrl }),
+      signal: AbortSignal.timeout(18_000),
+    });
+    if (!res.ok) return null;
+
+    const payload = (await res.json().catch(() => null)) as {
+      data?: {
+        metadata?: {
+          download?: string;
+          extension?: string;
+          audioKind?: string;
+          audioDurationMs?: number;
+        };
+        track?: {
+          downloadUrl?: string;
+          extension?: string;
+          audioKind?: string;
+          audioDurationMs?: number;
+        };
+      };
+    } | null;
+
+    const trackMeta = payload?.data?.track ?? payload?.data?.metadata;
+    const rawDownload = payload?.data?.track?.downloadUrl ?? payload?.data?.metadata?.download;
+    if (!rawDownload || typeof rawDownload !== "string") return null;
+
+    // Avoid saving 30-second previews when a full track is expected
+    if (
+      trackMeta?.audioKind &&
+      trackMeta.audioKind !== "full" &&
+      typeof trackMeta.audioDurationMs === "number" &&
+      trackMeta.audioDurationMs < 45_000
+    ) {
+      return null;
+    }
+
+    const audioUrl = rawDownload.startsWith("/")
+      ? `https://musicfab.io${rawDownload}`
+      : rawDownload;
+    const safeAudioUrl = parseSafeHttpUrl(audioUrl, undefined, ["musicfab.io"]);
+    if (!safeAudioUrl) return null;
+
+    const { response: audioRes } = await safeFetchWithRedirectAllowlist(safeAudioUrl.toString(), {
+      allowedSuffixes: ["musicfab.io"],
+      headers: {
+        "User-Agent": USER_AGENT,
+        Referer: "https://musicfab.io/",
+        Accept: "audio/*,*/*;q=0.8",
+      },
+      timeoutMs: 45_000,
+      maxRedirects: 4,
+    });
+    if (!audioRes.ok || !audioRes.body) return null;
+    const ct = (audioRes.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("text/html") || ct.includes("application/json")) {
+      await audioRes.body.cancel().catch(() => {});
+      return null;
+    }
+
+    const extRaw = (trackMeta?.extension ?? "").replace(/^\./, "").toLowerCase();
+    const ext =
+      extRaw === "m4a" || ct.includes("mp4") || ct.includes("m4a")
+        ? "m4a"
+        : "mp3";
+    const tmpPath = join(tmpdir(), `${prefix}_mf.${ext}`);
+    try {
+      const webStream = audioRes.body as unknown as import("stream/web").ReadableStream;
+      await pipeline(Readable.fromWeb(webStream), createWriteStream(tmpPath));
+      const st = statSync(tmpPath);
+      if (st.size < 32_768) {
+        await unlinkAsync(tmpPath).catch(() => {});
+        return null;
+      }
+      return {
+        tmpPath,
+        extension: ext,
+        mimeType: inferMimeTypeFromExtension(ext),
+      };
+    } catch {
+      await unlinkAsync(tmpPath).catch(() => {});
+      return null;
+    }
+  } catch (err) {
+    logger.debug({ err, spotifyUrl: canonical.canonicalUrl }, "spotify: direct musicfab resolver failed");
+    return null;
   }
 }
 
@@ -1002,13 +1143,19 @@ export async function downloadSoundCloudBestAudio(options: {
   prefix: string;
   ffmpegPath: string | null;
 }): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
+  const cleanedTitle = cleanTrackTitleForSearch(options.title);
+  const primaryArtist = (options.artist ?? "").split(",")[0]?.trim() || "";
   const baseQuery = options.artist
     ? `${options.artist} ${options.title}`
     : options.title;
+  const simplifiedQuery = primaryArtist
+    ? `${primaryArtist} ${cleanedTitle || options.title}`
+    : cleanedTitle || options.title;
   const searchQueries = Array.from(
     new Set([
       `scsearch10:${baseQuery}`,
-      ...(options.artist ? [`scsearch8:${options.title} ${options.artist}`] : []),
+      ...(simplifiedQuery !== baseQuery ? [`scsearch8:${simplifiedQuery}`] : []),
+      ...(options.artist ? [`scsearch8:${cleanedTitle || options.title} ${primaryArtist || options.artist}`] : []),
     ]),
   );
 
@@ -1065,8 +1212,9 @@ export async function downloadSoundCloudBestAudio(options: {
 
 /**
  * Resolves a Spotify track to its matching audio stream and writes a temp audio file.
- * Uses a multi-tier pipeline (Innertube search + Cobalt -> YouTube yt-dlp -> SoundCloud full-track search)
- * so downloads work reliably even when datacenter IPs face YouTube bot checks.
+ * Uses a multi-tier pipeline (direct full-track Spotify resolver -> SoundCloud/YouTube with
+ * datacenter bot-check circuit breaker -> Cobalt if configured) so downloads stay fast and
+ * reliable even on datacenter IPs like Render.
  * Caller is responsible for streaming and deleting the returned temp file.
  */
 export async function downloadSpotifyTrackAudio(options: {
@@ -1077,18 +1225,20 @@ export async function downloadSpotifyTrackAudio(options: {
 }): Promise<{ tmpPath: string; resolvedTitle: string; mimeType: string; extension: string }> {
   let title = sanitizeSearchTerm(options.title);
   let artist = sanitizeSearchTerm(options.artist ?? "");
+  let resolvedSpotifyUrl = options.spotifyUrl?.trim() || undefined;
   let durationSec =
     typeof options.durationSec === "number" && Number.isFinite(options.durationSec) && options.durationSec > 0
       ? Math.round(options.durationSec)
       : undefined;
 
-  if ((!title || !durationSec) && options.spotifyUrl && isSpotifyUrl(options.spotifyUrl)) {
-    const info = await fetchSpotifyInfo(options.spotifyUrl);
+  if ((!title || !durationSec) && resolvedSpotifyUrl && isSpotifyUrl(resolvedSpotifyUrl)) {
+    const info = await fetchSpotifyInfo(resolvedSpotifyUrl);
     const firstTrack = info?.tracks[0];
     if (firstTrack) {
       if (!title) title = sanitizeSearchTerm(firstTrack.title);
       if (!artist) artist = sanitizeSearchTerm(firstTrack.artist);
       if (!durationSec && firstTrack.duration > 0) durationSec = firstTrack.duration;
+      if (firstTrack.spotifyUrl) resolvedSpotifyUrl = firstTrack.spotifyUrl;
     }
   }
 
@@ -1097,14 +1247,40 @@ export async function downloadSpotifyTrackAudio(options: {
   }
 
   const baseQuery = artist ? `${artist} - ${title}` : title;
-  const ffmpegPath = await resolveFfmpegPath();
   const runId = `sp_audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  let lastError: unknown = null;
+  // Tier 1: Direct Spotify track MP3 resolver (fast & immune to YouTube datacenter bot checks)
+  if (resolvedSpotifyUrl && isSpotifyUrl(resolvedSpotifyUrl)) {
+    const directSpotifyAudio = await downloadSpotifyAudioViaMusicFab(resolvedSpotifyUrl, runId);
+    if (directSpotifyAudio) {
+      return { ...directSpotifyAudio, resolvedTitle: baseQuery };
+    }
+  }
 
-  // Tier 1: Fast YouTube Innertube search -> Cobalt (if configured) -> YouTube yt-dlp
-  const videoId = await searchYouTubeVideoId(`${baseQuery} official audio`)
-    ?? await searchYouTubeVideoId(baseQuery);
+  const ffmpegPath = await resolveFfmpegPath();
+  let lastError: unknown = null;
+  let triedSoundCloud = false;
+
+  // When YouTube recently bot-blocked this server IP, jump straight to SoundCloud first
+  // instead of wasting 15–25s per track on failing YouTube requests.
+  if (isYouTubeAudioCircuitOpen()) {
+    triedSoundCloud = true;
+    const fromSoundCloudFirst = await downloadSoundCloudBestAudio({
+      title,
+      artist,
+      durationSec,
+      prefix: runId,
+      ffmpegPath,
+    });
+    if (fromSoundCloudFirst) {
+      return { ...fromSoundCloudFirst, resolvedTitle: baseQuery };
+    }
+  }
+
+  // Tier 2: YouTube Innertube search -> Cobalt (if configured) -> YouTube yt-dlp
+  const videoId =
+    (await searchYouTubeVideoId(`${baseQuery} official audio`)) ??
+    (await searchYouTubeVideoId(baseQuery));
 
   if (videoId) {
     const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
@@ -1113,41 +1289,51 @@ export async function downloadSpotifyTrackAudio(options: {
       return { ...fromCobalt, resolvedTitle: baseQuery };
     }
 
-    try {
-      const fromYt = await downloadAudioTargetWithYtDlp(ytUrl, `${runId}_yt`, ffmpegPath);
-      return { ...fromYt, resolvedTitle: baseQuery };
-    } catch (err) {
-      lastError = err;
-      logger.warn(
-        { err, videoId, botBlocked: isYouTubeBotCheckError(err) },
-        "spotify: youtube audio download failed, falling back to SoundCloud",
-      );
+    if (!isYouTubeAudioCircuitOpen()) {
+      try {
+        const fromYt = await downloadAudioTargetWithYtDlp(ytUrl, `${runId}_yt`, ffmpegPath, {
+          isYouTube: true,
+          timeoutMs: 35_000,
+        });
+        return { ...fromYt, resolvedTitle: baseQuery };
+      } catch (err) {
+        lastError = err;
+        const botBlocked = isYouTubeBotCheckError(err);
+        if (botBlocked) noteYouTubeAudioBotBlocked();
+        logger.warn(
+          { err, videoId, botBlocked },
+          "spotify: youtube audio download failed, falling back to SoundCloud",
+        );
+      }
     }
-  } else {
-    // Try direct ytsearch1 if Innertube search didn't find a video ID
+  } else if (!isYouTubeAudioCircuitOpen()) {
     try {
       const fromYtSearch = await downloadAudioTargetWithYtDlp(
         `ytsearch1:${baseQuery} official audio`,
         `${runId}_yts`,
         ffmpegPath,
+        { isYouTube: true, timeoutMs: 35_000 },
       );
       return { ...fromYtSearch, resolvedTitle: baseQuery };
     } catch (err) {
       lastError = err;
+      if (isYouTubeBotCheckError(err)) noteYouTubeAudioBotBlocked();
       logger.warn({ err, baseQuery }, "spotify: ytsearch1 audio download failed, falling back to SoundCloud");
     }
   }
 
-  // Tier 2: SoundCloud full-length track matching (works reliably on Render / datacenter IPs)
-  const fromSoundCloud = await downloadSoundCloudBestAudio({
-    title,
-    artist,
-    durationSec,
-    prefix: runId,
-    ffmpegPath,
-  });
-  if (fromSoundCloud) {
-    return { ...fromSoundCloud, resolvedTitle: baseQuery };
+  // Tier 3: SoundCloud full-length track matching (works reliably on Render / datacenter IPs)
+  if (!triedSoundCloud) {
+    const fromSoundCloud = await downloadSoundCloudBestAudio({
+      title,
+      artist,
+      durationSec,
+      prefix: runId,
+      ffmpegPath,
+    });
+    if (fromSoundCloud) {
+      return { ...fromSoundCloud, resolvedTitle: baseQuery };
+    }
   }
 
   logger.error({ err: lastError, title, artist }, "spotify: all audio download sources failed");

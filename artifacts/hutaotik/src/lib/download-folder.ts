@@ -10,6 +10,8 @@ import {
   WebAdGateCancelledError,
 } from "@/lib/web-edition";
 
+export { WebAdGateCancelledError };
+
 let currentDirHandle: FileSystemDirectoryHandle | null = null;
 
 interface NativeStorageSaveBridge {

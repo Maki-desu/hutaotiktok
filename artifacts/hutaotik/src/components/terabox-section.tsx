@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiUrl } from "@/lib/api-url";
-import { saveBlobToDevice } from "@/lib/download-folder";
+import { saveBlobToDevice, WebAdGateCancelledError } from "@/lib/download-folder";
 import {
   fetchBlobWithProgress,
   type DownloadProgressState,
@@ -269,10 +269,12 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
   };
 
   const downloadFile = async (file: TeraboxFileItem) => {
-    if (!folderName) {
+    const webMode = isWebEdition();
+    if (!webMode && !folderName) {
       onOpenFolderPicker?.();
       return;
     }
+    const targetFolder = folderName || "Browser Downloads";
 
     setDownloadingFsId(file.fsId);
     setDownloadProgress({ percent: 0, status: `Starting download of ${file.filename}…` });
@@ -342,7 +344,7 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
           ? new Blob([blob], { type: file.mimeType })
           : blob;
 
-      await saveBlobToDevice(typedBlob, file.filename, folderName, setDownloadProgress, {
+      await saveBlobToDevice(typedBlob, file.filename, targetFolder, setDownloadProgress, {
         startPercent: 88,
         endPercent: 100,
       });
@@ -358,12 +360,15 @@ export function TeraboxSection({ url, folderName, onOpenFolderPicker }: Props) {
         platform: "terabox",
       });
 
-      setDownloadSuccessInfo({ filename: file.filename, folder: folderName });
+      setDownloadSuccessInfo({ filename: file.filename, folder: targetFolder });
       toast({
         title: "TeraBox Download Complete!",
-        description: `Saved ${file.filename} inside ${folderName}`,
+        description: webMode
+          ? `Downloaded ${file.filename} to your browser downloads.`
+          : `Saved ${file.filename} inside ${targetFolder}`,
       });
     } catch (cause) {
+      if (cause instanceof WebAdGateCancelledError) return;
       const msg =
         cause instanceof Error
           ? cause.message

@@ -66,6 +66,7 @@ router.get("/terabox/download", async (req, res): Promise<void> => {
     await streamTeraboxFile(url, res, {
       fsId,
       pwd,
+      range: typeof req.headers.range === "string" ? req.headers.range : undefined,
       signal: abortController.signal,
     });
   } catch (err) {

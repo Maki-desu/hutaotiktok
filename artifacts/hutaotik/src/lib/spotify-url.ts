@@ -6,6 +6,7 @@ const SPOTIFY_HOSTS = new Set([
   "spotify.com",
   "www.spotify.com",
   "spotify.link",
+  "spotify.app.link",
   "spoti.fi",
 ]);
 
@@ -32,7 +33,7 @@ export function detectSpotifyLinkKind(input: string): SpotifyLinkKind {
     const parsed = new URL(cleaned);
     const host = parsed.hostname.toLowerCase();
     if (!SPOTIFY_HOSTS.has(host)) return null;
-    if (host === "spotify.link" || host === "spoti.fi") return "short";
+    if (host === "spotify.link" || host === "spotify.app.link" || host === "spoti.fi") return "short";
     const segments = parsed.pathname.split("/").filter(Boolean);
     let idx = 0;
     if (segments[idx] && /^intl-[a-z]{2}(?:-[a-z]{2})?$/i.test(segments[idx])) {

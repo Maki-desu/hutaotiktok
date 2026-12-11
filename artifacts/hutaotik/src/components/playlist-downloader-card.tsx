@@ -34,6 +34,7 @@ import {
   saveBlobToDevice,
   saveBlobToSubfolder,
   supportsDirectFolderCreation,
+  WebAdGateCancelledError,
 } from "@/lib/download-folder";
 import { clampPercent, type DownloadProgressState } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
@@ -215,7 +216,7 @@ export function PlaylistDownloaderCard({
   };
 
   const handleStartDownload = async () => {
-    if (!folderName) {
+    if (!webMode && !folderName) {
       onOpenFolderPicker?.();
       return;
     }
@@ -224,6 +225,8 @@ export function PlaylistDownloaderCard({
       return;
     }
 
+    const effectiveSaveMode: PlaylistSaveMode = webMode ? "zip" : saveMode;
+    const targetFolder = folderName || "Browser Downloads";
     const cleanOutputName = sanitizeFolderSegment(outputName, sanitizeFolderSegment(title, "Playlist"));
     setOutputName(cleanOutputName);
     setErrorMessage(null);
@@ -242,7 +245,7 @@ export function PlaylistDownloaderCard({
     startLiveDownloadNotif(
       taskId,
       `${cleanOutputName} (${total} ${total === 1 ? "track" : "tracks"})`,
-      saveMode === "folder" ? `${folderName}/${cleanOutputName}` : folderName,
+      effectiveSaveMode === "folder" ? `${targetFolder}/${cleanOutputName}` : targetFolder,
     );
 
     let savedCount = 0;
@@ -254,7 +257,7 @@ export function PlaylistDownloaderCard({
       let zipFolder: JSZipType | null = null;
       let preparedSubfolder: Awaited<ReturnType<typeof preparePlaylistSubfolder>> | null = null;
 
-      if (saveMode === "zip") {
+      if (effectiveSaveMode === "zip") {
         setOverallProgress({ percent: 1, status: "Preparing ZIP archive…" });
         const mod = await import("jszip");
         const JSZipCtor = (mod.default ?? mod) as unknown as new () => JSZipType;
@@ -262,10 +265,10 @@ export function PlaylistDownloaderCard({
         zipFolder = zipInstance.folder(cleanOutputName);
       } else {
         setOverallProgress({ percent: 1, status: `Creating folder "${cleanOutputName}"…` });
-        preparedSubfolder = await preparePlaylistSubfolder(folderName, cleanOutputName);
+        preparedSubfolder = await preparePlaylistSubfolder(targetFolder, cleanOutputName);
       }
 
-      const downloadWeight = saveMode === "zip" ? 82 : 98;
+      const downloadWeight = effectiveSaveMode === "zip" ? 82 : 98;
 
       for (let i = 0; i < total; i += 1) {
         if (stopRequestedRef.current) break;
@@ -356,7 +359,7 @@ export function PlaylistDownloaderCard({
 
       if (savedCount === 0) {
         if (stopRequestedRef.current) {
-          finishLiveDownloadNotif(taskId, false, cleanOutputName, folderName, "Download stopped.");
+          finishLiveDownloadNotif(taskId, false, cleanOutputName, targetFolder, "Download stopped.");
           toast({
             title: "Playlist Download Stopped",
             description: "No files were saved before stopping.",
@@ -366,7 +369,7 @@ export function PlaylistDownloaderCard({
         throw new Error("Could not download any of the selected tracks. Please try again.");
       }
 
-      if (saveMode === "zip" && zipInstance) {
+      if (effectiveSaveMode === "zip" && zipInstance) {
         const zipFilename = `${cleanOutputName}.zip`;
         const zipBlob = await zipInstance.generateAsync(
           { type: "blob" },
@@ -384,7 +387,7 @@ export function PlaylistDownloaderCard({
         await saveBlobToDevice(
           zipBlob,
           zipFilename,
-          folderName,
+          targetFolder,
           (p) => {
             setOverallProgress(p);
             updateLiveDownloadNotif(taskId, p);
@@ -392,7 +395,7 @@ export function PlaylistDownloaderCard({
           { startPercent: 94, endPercent: 100 },
         );
 
-        const destination = `${folderName}/${zipFilename}`;
+        const destination = webMode ? zipFilename : `${targetFolder}/${zipFilename}`;
         saveLocalHistoryRecord({
           title: `${cleanOutputName} (${savedCount} tracks ZIP)`,
           author: subtitle || (platform === "spotify" ? "Spotify" : "YouTube"),
@@ -404,7 +407,7 @@ export function PlaylistDownloaderCard({
           platform,
         });
 
-        finishLiveDownloadNotif(taskId, true, zipFilename, folderName);
+        finishLiveDownloadNotif(taskId, true, zipFilename, targetFolder);
         setSummaryBanner({
           saved: savedCount,
           failed: failedCount,
@@ -413,10 +416,12 @@ export function PlaylistDownloaderCard({
         });
         toast({
           title: "Playlist ZIP Saved",
-          description: `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} to ${destination}${failedCount > 0 ? ` (${failedCount} skipped)` : ""}.`,
+          description: webMode
+            ? `Downloaded ${savedCount} ${savedCount === 1 ? "track" : "tracks"} as ${zipFilename}${failedCount > 0 ? ` (${failedCount} skipped)` : ""}.`
+            : `Saved ${savedCount} ${savedCount === 1 ? "track" : "tracks"} to ${destination}${failedCount > 0 ? ` (${failedCount} skipped)` : ""}.`,
         });
       } else {
-        const destination = preparedSubfolder?.displayPath ?? `${folderName}/${cleanOutputName}`;
+        const destination = preparedSubfolder?.displayPath ?? `${targetFolder}/${cleanOutputName}`;
         saveLocalHistoryRecord({
           title: `${cleanOutputName} (${savedCount} tracks folder)`,
           author: subtitle || (platform === "spotify" ? "Spotify" : "YouTube"),
@@ -441,9 +446,10 @@ export function PlaylistDownloaderCard({
         });
       }
     } catch (err: unknown) {
+      if (err instanceof WebAdGateCancelledError) return;
       const msg = err instanceof Error ? err.message : "Playlist download failed.";
       setErrorMessage(msg);
-      finishLiveDownloadNotif(taskId, false, cleanOutputName, folderName, msg);
+      finishLiveDownloadNotif(taskId, false, cleanOutputName, targetFolder, msg);
       toast({
         title: "Playlist Download Failed",
         description: msg,

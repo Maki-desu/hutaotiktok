@@ -20,7 +20,7 @@ import {
   type DownloadProgressState,
 } from "@/lib/download-progress";
 import { DownloadProgressCard } from "@/components/download-progress-card";
-import { saveBlobToDevice } from "@/lib/download-folder";
+import { saveBlobToDevice, WebAdGateCancelledError } from "@/lib/download-folder";
 import { saveLocalHistoryRecord } from "@/lib/local-history";
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
@@ -202,8 +202,9 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
       ? `${sanitizeTrackFileStem(track.artist, "Spotify")} - ${sanitizeTrackFileStem(track.title, "Track")}`
       : sanitizeTrackFileStem(track.title, "Spotify Track");
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 120_000);
     try {
-      const controller = new AbortController();
       const blob = await fetchSpotifyTrackBlob(
         {
           id: track.id,
@@ -256,12 +257,19 @@ export function SpotifySection({ url, folderName, onOpenFolderPicker }: SpotifyS
           : `Saved ${filename} to ${targetFolder}.`,
       });
     } catch (err: unknown) {
+      if (err instanceof WebAdGateCancelledError) return;
+      const isTimeout = err instanceof DOMException && err.name === "AbortError";
       toast({
         title: "Spotify Download Failed",
-        description: err instanceof Error ? err.message : "Could not download this track.",
+        description: isTimeout
+          ? "Spotify download timed out. Please try again."
+          : err instanceof Error
+            ? err.message
+            : "Could not download this track.",
         variant: "destructive",
       });
     } finally {
+      window.clearTimeout(timeoutId);
       setDownloadingSingle(false);
       setSingleProgress(null);
     }
