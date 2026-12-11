@@ -44,6 +44,7 @@ describe("companion-orbit-motifs", () => {
       "iroha",
       "aemeath",
       "mornye",
+      "cyrene",
     ];
 
     for (const id of customIds) {
@@ -92,5 +93,7 @@ describe("companion-orbit-motifs", () => {
     expect(getCompanionOrbitSpec("aemeath").motifs[1].label).toMatch(/wing halo/i);
     expect(getCompanionOrbitSpec("mornye").motifs[0].label).toMatch(/astrolabe/i);
     expect(getCompanionOrbitSpec("mornye").motifs[1].label).toMatch(/constellation prism/i);
+    expect(getCompanionOrbitSpec("cyrene").motifs[0].label).toMatch(/crystal memory rose/i);
+    expect(getCompanionOrbitSpec("cyrene").motifs[1].label).toMatch(/memory butterfly/i);
   });
 });

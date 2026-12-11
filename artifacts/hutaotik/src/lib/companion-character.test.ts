@@ -69,6 +69,7 @@ describe("companion-character", () => {
     expect(getCompanionDisplayTitle("iroha")).toBe("Iroha");
     expect(getCompanionDisplayTitle("aemeath")).toBe("Aemeath");
     expect(getCompanionDisplayTitle("mornye")).toBe("Mornye");
+    expect(getCompanionDisplayTitle("cyrene")).toBe("Cyrene");
 
     storage.set(COMPANION_STORAGE_KEY, "unknown-character");
     expect(loadCompanionCharacter()).toBe("hutao");
@@ -99,6 +100,7 @@ describe("companion-character", () => {
       "iroha",
       "aemeath",
       "mornye",
+      "cyrene",
       "off",
     ]);
     for (const id of COMPANION_CHARACTER_IDS) {
@@ -146,7 +148,9 @@ describe("companion-character", () => {
         "mornye",
       ]),
     );
-    expect(getCompanionsByCategory("hsr").map((c) => c.id)).toEqual(["robin"]);
+    expect(getCompanionsByCategory("hsr").map((c) => c.id)).toEqual(
+      expect.arrayContaining(["robin", "cyrene"]),
+    );
     expect(getCompanionsByCategory("endfield").map((c) => c.id)).toEqual(
       expect.arrayContaining(["perlica", "si"]),
     );
@@ -202,7 +206,7 @@ describe("companion-character", () => {
       expect(theme!.gradientEnd).toMatch(/^#[0-9a-f]{6}$/i);
       accents.add(theme!.accent.toLowerCase());
     }
-    expect(accents.size).toBe(25);
+    expect(accents.size).toBe(26);
     expect(getCompanionTheme("frieren")?.accent).toBe("#e2e8f0");
     expect(getCompanionTheme("perlica")?.accent).toBe("#facc15");
     expect(getCompanionTheme("sandrone")?.accent).toBe("#c98a5b");
@@ -227,9 +231,10 @@ describe("companion-character", () => {
     expect(getCompanionTheme("iroha")?.accent).toBe("#2dd4bf");
     expect(getCompanionTheme("aemeath")?.accent).toBe("#ec4899");
     expect(getCompanionTheme("mornye")?.accent).toBe("#a5b4fc");
+    expect(getCompanionTheme("cyrene")?.accent).toBe("#e879f9");
   });
 
-  it("ships all 5 lightweight animated GIF and static PNG poses for all 25 companions", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for all 26 companions", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
     expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
 

@@ -730,6 +730,39 @@ const MORNYE_CONSTELLATION_PRISM = svgDataUri(
     `</g>`,
 );
 
+// ── Cyrene (HSR): Crystal memory rose & Iridescent memory butterfly ──────────
+const CYRENE_CRYSTAL_ROSE = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    // Iridescent pastel feather plumes peeking behind her signature hairpin rose
+    `<path d="M1.2 -3.6 C3.4 -8.2 6.8 -10.2 8.8 -9.6 C7.6 -6.8 5.8 -4.4 3.4 -2.2 Z" fill="#a5f3fc" stroke="#f0abfc" stroke-width="0.6" stroke-linejoin="round"/>` +
+    `<path d="M-2.2 -4.2 C-1.4 -8.4 0.8 -10.4 3 -10.4 C2.6 -7.4 1.6 -5 0 -2.6 Z" fill="#f9a8d4" stroke="#e879f9" stroke-width="0.55" stroke-linejoin="round"/>` +
+    // Layered lilac-orchid crystal rose petals
+    `<path d="M0 -5.6 C3.4 -5.8 6.2 -3.4 6 -0.2 C5.8 3.2 3.2 5.8 -0.2 6 C-3.6 6.2 -6.2 3.4 -6.2 0 C-6.2 -3.4 -3.4 -5.4 0 -5.6 Z" fill="#ddd6fe" stroke="#a855f7" stroke-width="0.85"/>` +
+    `<path d="M-0.4 -3.6 C2.2 -3.8 4.2 -1.8 4 0.6 C3.8 2.8 1.8 4.2 -0.4 4 C-2.8 3.8 -4.2 1.8 -4 -0.4 C-3.8 -2.4 -2.4 -3.4 -0.4 -3.6 Z" fill="#f5d0fe" stroke="#c084fc" stroke-width="0.7"/>` +
+    `<path d="M-1.8 0.4 C-1.8 -1.4 0 -2.4 1.6 -1.4 C2.8 -0.6 2.4 1.6 0.6 2.2 C-0.8 2.6 -2 1.6 -1.8 0.4 Z" fill="#fdf4ff" stroke="#d946ef" stroke-width="0.65"/>` +
+    // Diamond starlight glint echoing Cyrene's eyes
+    `<polygon points="0,-1.4 1.1,0 0,1.4 -1.1,0" fill="#e879f9"/>` +
+    `<circle cx="-6.8" cy="5.6" r="1" fill="#f9a8d4"/>` +
+    `<circle cx="7.4" cy="3.8" r="0.95" fill="#bae6fd"/>` +
+    `</g>`,
+);
+
+const CYRENE_MEMORY_BUTTERFLY = svgDataUri(
+  `<g transform="translate(12 12) rotate(-14)">` +
+    // Luminous iridescent upper wings (orchid-pink to crystal sky-cyan)
+    `<path d="M-0.6 -0.8 C-3.2 -6.6 -9.4 -7.8 -10 -3.2 C-10.4 0 -6.4 2 -1.2 1.2 Z" fill="#f5d0fe" stroke="#e879f9" stroke-width="0.75" stroke-linejoin="round"/>` +
+    `<path d="M0.6 -0.8 C3.2 -6.6 9.4 -7.8 10 -3.2 C10.4 0 6.4 2 1.2 1.2 Z" fill="#e0f2fe" stroke="#38bdf8" stroke-width="0.75" stroke-linejoin="round"/>` +
+    // Lower scalloped crystal wings
+    `<path d="M-1 1 C-5.4 1.6 -8.4 5 -6.2 7.4 C-4.2 9.4 -1.4 6.2 -0.6 2.4 Z" fill="#c4b5fd" stroke="#a855f7" stroke-width="0.7" stroke-linejoin="round"/>` +
+    `<path d="M1 1 C5.4 1.6 8.4 5 6.2 7.4 C4.2 9.4 1.4 6.2 0.6 2.4 Z" fill="#fbcfe8" stroke="#ec4899" stroke-width="0.7" stroke-linejoin="round"/>` +
+    // Wing starlight accents & slender crystalline body
+    `<circle cx="-5.6" cy="-2.4" r="1.2" fill="#fdf4ff" opacity="0.9"/>` +
+    `<circle cx="5.6" cy="-2.4" r="1.2" fill="#f0f9ff" opacity="0.9"/>` +
+    `<rect x="-0.8" y="-3.2" width="1.6" height="6.8" rx="0.8" fill="#fae8ff" stroke="#c026d3" stroke-width="0.5"/>` +
+    `<path d="M-0.4 -3.2 Q-2.2 -5.8 -3.4 -6.4 M0.4 -3.2 Q2.2 -5.8 3.4 -6.4" fill="none" stroke="#f0abfc" stroke-width="0.6" stroke-linecap="round"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -1123,6 +1156,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: MORNYE_CONSTELLATION_PRISM,
       sizeBoost: 4,
       glowColor: "rgba(147, 197, 253, 0.86)",
+    },
+  ),
+  cyrene: makePairSpec(
+    "cyrene",
+    {
+      label: "Crystal memory rose",
+      src: CYRENE_CRYSTAL_ROSE,
+      sizeBoost: 4,
+      glowColor: "rgba(232, 121, 249, 0.88)",
+    },
+    {
+      label: "Iridescent memory butterfly",
+      src: CYRENE_MEMORY_BUTTERFLY,
+      sizeBoost: 4,
+      glowColor: "rgba(165, 243, 252, 0.86)",
     },
   ),
 };
