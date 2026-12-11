@@ -67,8 +67,8 @@ export function DownloadAdGateProvider({ children }: { children: ReactNode }) {
   const { data: publicSettings } = useGetPublicSettings({
     query: {
       queryKey: getGetPublicSettingsQueryKey(),
-      staleTime: 60_000,
-      refetchOnWindowFocus: false,
+      staleTime: 15_000,
+      refetchOnWindowFocus: true,
       enabled: webMode,
     },
   });
@@ -119,8 +119,11 @@ export function DownloadAdGateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!webMode) return;
     const unregister = registerWebAdGateHandler((request) => {
+      const s = settingsRef.current;
+      if (s?.webAdsEnabled === false) {
+        return Promise.resolve("approved");
+      }
       return new Promise<WebAdGateResult>((resolve) => {
-        const s = settingsRef.current;
         const selectedAd = pickWebDownloadAdSlot(
           {
             minSeconds: s?.webAdMinSeconds ?? 10,

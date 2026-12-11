@@ -107,35 +107,89 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
   const CurrentIcon = currentTool.icon;
 
   return (
-    <div className="space-y-4 max-w-3xl mx-auto">
-      {/* Studio Tool Header & Switcher */}
-      <div className="animate-card-bounce-in bg-card rounded-3xl border border-border/80 p-4 space-y-3 shadow-sm">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary shrink-0">
-              <Wand2 className="w-3.5 h-3.5" />
+    <div className="space-y-4 max-w-4xl mx-auto">
+      {/* Unified Studio Header & Single-Row Tool Rail */}
+      <div className="animate-card-bounce-in bg-card rounded-3xl border border-border/75 p-4 sm:p-5 space-y-3.5 shadow-sm">
+        {/* Top Row: Studio Title + Folder + Quick Menu */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/12 text-primary shrink-0">
+              <Wand2 className="w-5 h-5" />
             </span>
-            <p className="text-xs font-bold uppercase tracking-widest text-foreground">
-              Taotools Studio
-            </p>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground leading-tight">
+                Taotools
+              </h1>
+              <p className="mt-0.5 text-xs text-muted-foreground truncate">
+                <span className="font-semibold text-foreground/85">{currentTool.label}</span>
+                <span aria-hidden="true" className="mx-1.5 opacity-50">·</span>
+                <span>{currentTool.summary}</span>
+              </p>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleOpenFolderPicker()}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border/70 bg-background/60 px-2.5 text-[11px] font-medium text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors truncate max-w-[60%] cursor-pointer"
-            title="Change save folder"
-          >
-            <FolderCheck className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span className="truncate">{folderName || "HutaoTik Downloads"}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleOpenFolderPicker()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/70 bg-background/60 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors max-w-[140px] sm:max-w-[200px] cursor-pointer"
+              title={`Save folder: ${folderName || "HutaoTik Downloads"}`}
+            >
+              <FolderCheck className="w-4 h-4 text-primary shrink-0" />
+              <span className="truncate">{folderName || "HutaoTik Downloads"}</span>
+            </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="taotools-tool-dropdown"
+                  aria-label={`Selected tool: ${currentTool.label}. Choose another tool`}
+                  className="group h-10 rounded-xl border-border/70 bg-background/60 px-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <CurrentIcon className="h-4 w-4 text-primary shrink-0" />
+                  <span className="hidden sm:inline">Tools</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-200 group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
+                  Switch tool
+                </DropdownMenuLabel>
+                {TAOTOOLS_OPTIONS.map((tool) => {
+                  const Icon = tool.icon;
+                  const isSelected = activeTab === tool.id;
+                  return (
+                    <DropdownMenuItem
+                      key={tool.id}
+                      data-testid={tool.testId}
+                      aria-selected={isSelected}
+                      onSelect={() => setActiveTab(tool.id)}
+                      className="flex items-center justify-between gap-2.5 py-2.5 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="h-4 w-4 text-primary shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold leading-tight">{tool.label}</p>
+                          <p className="text-[11px] text-muted-foreground truncate">{tool.summary}</p>
+                        </div>
+                      </div>
+                      {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
-        {/* 1-Tap Quick Tool Switcher */}
+        {/* Single-Row Scrollable Tool Tab Bar (never squishes on mobile) */}
         <div
           role="tablist"
-          aria-label="TaoTools quick switcher"
-          className="grid grid-cols-5 gap-1.5 rounded-2xl border border-border/70 bg-background/60 p-1"
+          aria-label="TaoTools switcher"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted/45 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {TAOTOOLS_OPTIONS.map((tool) => {
             const Icon = tool.icon;
@@ -148,72 +202,22 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
                 aria-selected={isSelected}
                 data-testid={`taotools-quick-${tool.id}`}
                 onClick={() => setActiveTab(tool.id)}
-                className={`flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-[11px] font-bold transition-all cursor-pointer ${
+                className={`inline-flex min-h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   isSelected
                     ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                    : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate max-w-full leading-none">{tool.shortLabel}</span>
+                <span>{tool.shortLabel}</span>
               </button>
             );
           })}
         </div>
-
-        {/* Active Tool Summary + Dropdown */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="taotools-tool-dropdown"
-              aria-label={`Selected tool: ${currentTool.label}. Choose another tool`}
-              className="group w-full h-11 justify-between rounded-2xl border-primary/35 bg-primary/5 px-3.5 text-xs font-bold hover:bg-primary/10 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <CurrentIcon className="h-4 w-4 text-primary shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                <span className="truncate">{currentTool.label}</span>
-                <span className="text-[11px] font-normal text-muted-foreground truncate">
-                  · {currentTool.summary}
-                </span>
-              </span>
-              <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-200 ease-[var(--spring-bounce)] group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="w-[var(--radix-dropdown-menu-trigger-width)]"
-          >
-            <DropdownMenuLabel className="text-xs">Choose tool</DropdownMenuLabel>
-            {TAOTOOLS_OPTIONS.map((tool) => {
-              const Icon = tool.icon;
-              const isSelected = activeTab === tool.id;
-              return (
-                <DropdownMenuItem
-                  key={tool.id}
-                  data-testid={tool.testId}
-                  aria-selected={isSelected}
-                  onSelect={() => setActiveTab(tool.id)}
-                  className="flex items-center justify-between gap-2 py-2.5 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="h-4 w-4 text-primary shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold leading-tight">{tool.label}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{tool.summary}</p>
-                    </div>
-                  </div>
-                  {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
 
       {/* Keep all tool panels mounted so active conversions, crops, reverses & compressions never abort */}
-      <div className="relative !mt-14">
+      <div className="relative mt-9">
         <CompanionMascot pose="thinking" variant="card-top" slot="taotools" />
         <div
           data-testid="taotools-panel-converter"

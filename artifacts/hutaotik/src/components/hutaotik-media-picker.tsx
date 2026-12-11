@@ -559,13 +559,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
           </DialogHeader>
 
           {/* Source Switcher + Filter Toolbar */}
-          <div className="space-y-3 border-b border-border/70 bg-background/40 px-4 py-3.5 sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-2.5 border-b border-border/60 bg-background/35 px-4 py-3 sm:px-6">
+            <div className="flex items-center justify-between gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {/* Source Segmented Control */}
               <div
                 role="tablist"
                 aria-label="Media source"
-                className="inline-flex items-center gap-1 rounded-2xl border border-border/75 bg-background/80 p-1"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-muted/50 p-1"
               >
                 {isNativeGalleryAvailable && (
                   <button
@@ -576,13 +576,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                       setSourceTab("gallery");
                       refreshNativeGallery(kindFilter, albumFilter);
                     }}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       sourceTab === "gallery"
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <ImageIcon className="h-4 w-4 shrink-0" />
+                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
                     <span>Gallery</span>
                   </button>
                 )}
@@ -597,13 +597,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     setAlbumFilter("");
                     void refreshRecent();
                   }}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     sourceTab === "recent"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <Clock className="h-4 w-4 shrink-0" />
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
                   <span>Recent ({recentItems.length})</span>
                 </button>
 
@@ -619,13 +619,13 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                         void handleBrowseWebFolder();
                       }
                     }}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       sourceTab === "folder"
                         ? "bg-primary text-primary-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <FolderOpen className="h-4 w-4 shrink-0" />
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0" />
                     <span>{folderName ? folderName : "Open Folder"}</span>
                   </button>
                 )}
@@ -633,7 +633,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
 
               {/* Kind Segmented Filter */}
               {kindButtons.length > 1 && (
-                <div className="inline-flex items-center gap-1 rounded-2xl border border-border/75 bg-background/80 p-1">
+                <div className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-muted/50 p-1">
                   {kindButtons.map((btn) => (
                     <button
                       key={btn.id}
@@ -644,9 +644,9 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                           refreshNativeGallery(btn.id, albumFilter);
                         }
                       }}
-                      className={`h-9 rounded-xl px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`h-9 shrink-0 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         kindFilter === btn.id
-                          ? "bg-accent text-foreground"
+                          ? "bg-background text-foreground shadow-xs"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
@@ -658,15 +658,15 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
             </div>
 
             {/* Search + Album Filter + Tile Size Toggle Row */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[11rem] flex-1">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search media by filename..."
-                  className="h-10 rounded-xl bg-background/85 pl-10 text-sm"
+                  placeholder="Search by filename…"
+                  className="h-10 rounded-xl bg-background/85 pl-9 text-sm"
                 />
               </div>
 
@@ -679,7 +679,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     setAlbumFilter(next);
                     refreshNativeGallery(kindFilter, next);
                   }}
-                  className="h-10 max-w-[11.5rem] rounded-xl border border-border bg-background/85 px-3 text-xs font-semibold text-foreground outline-none focus:border-primary"
+                  className="h-10 max-w-[9rem] sm:max-w-[11.5rem] shrink-0 rounded-xl border border-border bg-background/85 px-2.5 text-xs font-semibold text-foreground outline-none focus:border-primary"
                 >
                   <option value="">All Albums</option>
                   {galleryAlbums.map((alb) => (
@@ -699,7 +699,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                     : "Switch to large media grid"
                 }
                 title={tileDensity === "large" ? "Compact grid" : "Large tiles"}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-background/85 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors cursor-pointer"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background/85 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors cursor-pointer"
               >
                 {tileDensity === "large" ? (
                   <>
@@ -720,10 +720,10 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                   variant="outline"
                   size="sm"
                   onClick={() => void handleBrowseWebFolder()}
-                  className="h-10 rounded-xl px-3.5 text-xs font-semibold"
+                  className="h-10 shrink-0 rounded-xl px-3 text-xs font-semibold"
                 >
-                  <FolderOpen className="mr-1.5 h-4 w-4" />
-                  Change Folder
+                  <FolderOpen className="h-4 w-4 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Change Folder</span>
                 </Button>
               )}
 
@@ -733,10 +733,11 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                   variant="ghost"
                   size="sm"
                   onClick={() => void handleClearVault()}
-                  className="h-10 rounded-xl px-3 text-xs font-semibold text-muted-foreground hover:text-destructive"
+                  className="h-10 shrink-0 rounded-xl px-2.5 text-xs font-semibold text-muted-foreground hover:text-destructive"
+                  aria-label="Clear recent vault"
                 >
-                  <Trash2 className="mr-1.5 h-4 w-4" />
-                  Clear
+                  <Trash2 className="h-4 w-4 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Clear</span>
                 </Button>
               )}
 
@@ -746,7 +747,7 @@ export function HutaoMediaPickerProvider({ children }: { children: ReactNode }) 
                   variant="ghost"
                   size="sm"
                   onClick={() => refreshNativeGallery(kindFilter, albumFilter)}
-                  className="h-10 w-10 rounded-xl p-0 text-muted-foreground hover:text-foreground"
+                  className="h-10 w-10 shrink-0 rounded-xl p-0 text-muted-foreground hover:text-foreground"
                   aria-label="Refresh gallery"
                 >
                   <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />

@@ -341,7 +341,9 @@ describe("YouTube playlist extraction", () => {
     assert.ok(profile1.includes("--force-ipv4"));
     assert.ok(profile1.some((a) => a.includes("tv,web_safari")));
 
-    assert.ok(resolveYouTubeVideoFormatSelector("1440p", true).includes("height<=1440"));
+    const selector1440 = resolveYouTubeVideoFormatSelector("1440p", true);
+    assert.ok(selector1440.includes("height<=1440"));
+    assert.ok(selector1440.includes("vcodec^=avc1"));
     assert.equal(resolveYouTubeVideoFormatSelector("137+140", true, false), "137+140");
     assert.ok(resolveYouTubeVideoFormatSelector("137+140", true, true).includes("bestvideo[ext=mp4]"));
   });

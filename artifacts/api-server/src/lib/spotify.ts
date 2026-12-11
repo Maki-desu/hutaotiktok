@@ -4,9 +4,9 @@ import { extname, join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
-import { cobaltFetch, hasConfiguredCobaltApi } from "./cobalt";
+import { cobaltFetch, isConfiguredCobaltAvailable } from "./cobalt";
 import { logger } from "./logger";
-import { execYtDlp, resolveFfmpegPath } from "./media-tools";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 import {
   extractFirstHttpUrl,
   inferMimeTypeFromExtension,
@@ -899,6 +899,7 @@ async function downloadAudioTargetWithYtDlp(
     "duration < 1200",
     "--socket-timeout",
     "15",
+    ...getYtDlpFfmpegArgs(ffmpegPath),
     "-o",
     outputTemplate,
   ];
@@ -915,7 +916,7 @@ async function downloadAudioTargetWithYtDlp(
   args.push("--", target);
 
   try {
-    await execYtDlp(args, { timeout: 150_000, maxBuffer: 4 * 1024 * 1024 });
+    await execYtDlp(args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 });
     const found = findDownloadedTempFile(dir, prefix);
     if (!found) {
       throw new Error("Audio extractor completed without producing an output file.");
@@ -935,12 +936,12 @@ async function downloadFromCobaltToTemp(
   youtubeUrl: string,
   prefix: string,
 ): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
-  if (!hasConfiguredCobaltApi()) return null;
+  if (!isConfiguredCobaltAvailable()) return null;
   try {
     const result = await cobaltFetch(youtubeUrl, {
       downloadMode: "audio",
       audioFormat: "mp3",
-      timeoutMs: 18_000,
+      timeoutMs: 10_000,
       apiUrl: process.env.COBALT_API_URL,
       apiKey: process.env.COBALT_API_KEY,
     });

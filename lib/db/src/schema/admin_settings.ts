@@ -21,6 +21,7 @@ export const adminSettingsTable = pgTable("admin_settings", {
   analyzeEnabled: boolean("analyze_enabled").notNull().default(true),
   unavailableDownloaders: text("unavailable_downloaders").notNull().default("{}"),
   webAppDownloadUrl: text("web_app_download_url"),
+  webAdsEnabled: boolean("web_ads_enabled").notNull().default(true),
   webAdMinSeconds: integer("web_ad_min_seconds").notNull().default(10),
   webAdMaxSeconds: integer("web_ad_max_seconds").notNull().default(30),
   webAdNetworkUrl: text("web_ad_network_url"),

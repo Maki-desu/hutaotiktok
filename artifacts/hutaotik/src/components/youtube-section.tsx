@@ -27,7 +27,7 @@ import {
   isNativeYouTubeAvailable,
 } from "@/lib/youtube-native";
 import type { PlaylistFormatOption, PlaylistTrack } from "@/lib/playlist-downloader";
-import { isWebEdition } from "@/lib/web-edition";
+import { isWebEdition, WebAdGateCancelledError } from "@/lib/web-edition";
 
 interface YTFormat {
   formatStr: string;
@@ -137,6 +137,7 @@ export function seedYouTubeInfoCache(url: string, data: unknown): void {
     channelName: info.channelName ?? "Unknown",
     duration: info.duration ?? 0,
     formats: info.formats,
+    videoLimited: info.videoLimited,
   };
   youtubeInfoCache.set(`native:${url}`, normalized);
   youtubeInfoCache.set(`api:${url}`, normalized);
@@ -247,7 +248,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
 
     const controller = new AbortController();
     setLoading(true);
-    setFetchStatus("Fetching in background — safe to exit app…");
+    setFetchStatus(
+      isWebEdition()
+        ? "Fetching YouTube video formats…"
+        : "Fetching in background — safe to exit app…",
+    );
     setInfo(null);
     setError(null);
     setDownloadError(null);
@@ -391,10 +396,12 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     const activeSelection = overrideSelection ?? selected;
     if (!activeSelection || !info) return;
 
-    if (!folderName) {
+    const webMode = isWebEdition();
+    if (!webMode && !folderName) {
       if (onOpenFolderPicker) onOpenFolderPicker();
       return;
     }
+    const targetFolder = folderName?.trim() || "HutaoTik Downloads";
 
     if (overrideSelection) {
       setSelected(overrideSelection);
@@ -433,6 +440,9 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       downloadUrl = apiUrl(`/api/youtube/download?url=${encodeURIComponent(url)}&formatStr=${encodeURIComponent(activeSelection.formatStr)}&title=${encodeURIComponent(safeTitle)}&quality=${encodeURIComponent(ql)}`);
     }
 
+    const requestController = new AbortController();
+    const timeoutId = window.setTimeout(() => requestController.abort(), 180_000);
+
     try {
       if (nativeOnDevice) {
         try {
@@ -440,7 +450,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             url,
             activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
             filename,
-            folderName,
+            targetFolder,
             setDownloadProgress,
           );
           saveLocalHistoryRecord({
@@ -453,10 +463,10 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             downloadUrl,
             platform: "youtube",
           });
-          setDownloadSuccessInfo({ filename, folder: folderName });
+          setDownloadSuccessInfo({ filename, folder: targetFolder });
           toast({
             title: "YouTube Download Complete!",
-            description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
+            description: `Your download is complete and saved to Documents/${targetFolder}/${filename}`,
           });
           return;
         } catch (nativeErr: unknown) {
@@ -476,13 +486,24 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         }
       }
 
-      const res = await fetch(downloadUrl, { referrerPolicy: "no-referrer" });
+      setDownloadProgress({
+        percent: 4,
+        status:
+          activeSelection.type === "audio"
+            ? "Preparing YouTube audio on server…"
+            : "Preparing YouTube video on server…",
+      });
+
+      const res = await fetch(downloadUrl, {
+        signal: requestController.signal,
+        referrerPolicy: "no-referrer",
+      });
       if (!res.ok) {
         await parseApiResponse<{ error?: string }>(res);
         throw new Error(`YouTube download failed (${res.status}).`);
       }
       const blob = await fetchBlobWithProgress(res, setDownloadProgress, {
-        startPercent: 2,
+        startPercent: 5,
         endPercent: 88,
         status: activeSelection.type === "audio" ? "Downloading YouTube audio…" : "Downloading YouTube video…",
       });
@@ -490,7 +511,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       if (blob.type.includes("text/html") || blob.type.includes("application/json")) {
         throw new Error("The server returned an error page instead of the YouTube video.");
       }
-      await saveBlobToDevice(blob, filename, folderName, setDownloadProgress, {
+      await saveBlobToDevice(blob, filename, targetFolder, setDownloadProgress, {
         startPercent: 88,
         endPercent: 100,
       });
@@ -506,13 +527,23 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         platform: "youtube",
       });
 
-      setDownloadSuccessInfo({ filename, folder: folderName });
+      setDownloadSuccessInfo({ filename, folder: targetFolder });
       toast({
         title: "YouTube Download Complete!",
-        description: `Your download is complete and saved to Documents/${folderName}/${filename}`,
+        description: webMode
+          ? `${filename} is ready in your browser downloads.`
+          : `Your download is complete and saved to Documents/${targetFolder}/${filename}`,
       });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Download failed";
+      if (e instanceof WebAdGateCancelledError) {
+        return;
+      }
+      const isTimeout = e instanceof DOMException && e.name === "AbortError";
+      const msg = isTimeout
+        ? "YouTube download timed out. Please try a lower quality or MP3 Audio."
+        : e instanceof Error
+          ? e.message
+          : "Download failed";
       setDownloadError({
         message: msg,
         audioFallbackAvailable:
@@ -526,6 +557,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         variant: "destructive",
       });
     } finally {
+      window.clearTimeout(timeoutId);
       setDownloading(false);
       setDownloadProgress({ percent: 0 });
     }
@@ -549,7 +581,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
-          <span className="truncate">{fetchStatus} · You can leave the app &amp; we&apos;ll notify you when ready.</span>
+          <span className="truncate">
+            {isWebEdition()
+              ? fetchStatus
+              : `${fetchStatus} · You can leave the app & we'll notify you when ready.`}
+          </span>
         </div>
       </div>
     );

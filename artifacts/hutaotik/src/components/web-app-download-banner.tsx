@@ -23,6 +23,7 @@ import {
 export function useResolvedWebAppDownload(): {
   target: ResolvedAppDownloadTarget;
   releaseId: number | null;
+  webAdsEnabled: boolean;
   openAppDownload: () => void;
 } {
   const webMode = isWebEdition();
@@ -30,8 +31,8 @@ export function useResolvedWebAppDownload(): {
   const { data: publicSettings } = useGetPublicSettings({
     query: {
       queryKey: getGetPublicSettingsQueryKey(),
-      staleTime: 5 * 60_000,
-      refetchOnWindowFocus: false,
+      staleTime: 15_000,
+      refetchOnWindowFocus: true,
       enabled: webMode,
     },
   });
@@ -71,16 +72,17 @@ export function useResolvedWebAppDownload(): {
   return {
     target,
     releaseId: latestRelease?.id ?? null,
+    webAdsEnabled: publicSettings?.webAdsEnabled !== false,
     openAppDownload,
   };
 }
 
 /**
  * Shown on HutaoTik Web Edition right below the hero utility bar.
- * Clearly informs web visitors that the full version (with TaoTools & zero ads) requires the Android app.
+ * Clearly informs web visitors that the full version (with TaoTools & native Android features) requires the Android app.
  */
 export function WebAppDownloadBanner({ currentPath }: { currentPath: string }) {
-  const { target, openAppDownload } = useResolvedWebAppDownload();
+  const { target, webAdsEnabled, openAppDownload } = useResolvedWebAppDownload();
 
   if (!isWebEdition()) return null;
   if (currentPath === "/admin" || currentPath === "/publish-preview") return null;
@@ -88,7 +90,7 @@ export function WebAppDownloadBanner({ currentPath }: { currentPath: string }) {
   return (
     <section
       data-testid="web-edition-full-app-banner"
-      aria-label="Download HutaoTik Android app for full ad-free version"
+      aria-label="Download HutaoTik Android app for full version"
       className="relative overflow-hidden rounded-2xl border border-primary/35 bg-gradient-to-r from-primary/14 via-card/95 to-card/90 p-3.5 sm:p-4 shadow-sm backdrop-blur-md"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -102,13 +104,20 @@ export function WebAppDownloadBanner({ currentPath }: { currentPath: string }) {
                 HutaoTik Web Edition
               </p>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                Ad-Supported · Lite
+                {webAdsEnabled ? "Ad-Supported · Lite" : "Web Lite"}
               </span>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Want the <strong className="font-semibold text-foreground">full version with TaoTools</strong>{" "}
-              (video converter, reverser, cropper &amp; compressor) and{" "}
-              <strong className="font-semibold text-foreground">zero ads</strong>? Download the HutaoTik Android app.
+              (video converter, reverser, cropper &amp; compressor)
+              {webAdsEnabled ? (
+                <>
+                  {" "}and <strong className="font-semibold text-foreground">zero ads</strong>
+                </>
+              ) : (
+                <> and native Android background downloads</>
+              )}
+              ? Download the HutaoTik Android app.
             </p>
           </div>
         </div>

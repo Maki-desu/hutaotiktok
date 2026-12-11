@@ -217,6 +217,7 @@ export async function ensureAdminSettingsWebColumns(): Promise<void> {
         ALTER TABLE admin_settings
           ADD COLUMN IF NOT EXISTS unavailable_downloaders text NOT NULL DEFAULT '{}',
           ADD COLUMN IF NOT EXISTS web_app_download_url text,
+          ADD COLUMN IF NOT EXISTS web_ads_enabled boolean NOT NULL DEFAULT true,
           ADD COLUMN IF NOT EXISTS web_ad_min_seconds integer NOT NULL DEFAULT 10,
           ADD COLUMN IF NOT EXISTS web_ad_max_seconds integer NOT NULL DEFAULT 30,
           ADD COLUMN IF NOT EXISTS web_ad_network_url text,
@@ -252,6 +253,7 @@ async function getOrCreateSettings() {
     analyzeEnabled: true,
     unavailableDownloaders: "{}",
     webAppDownloadUrl: null,
+    webAdsEnabled: true,
     webAdMinSeconds: 10,
     webAdMaxSeconds: 30,
     webAdNetworkUrl: null,
@@ -268,6 +270,7 @@ function serializeAdminSettingsResponse(settings: typeof adminSettingsTable.$inf
     ...settings,
     unavailableDownloaders: parseUnavailableDownloaders(settings.unavailableDownloaders),
     webAppDownloadUrl: sanitizeSafeWebUrl(settings.webAppDownloadUrl) ?? null,
+    webAdsEnabled: settings.webAdsEnabled !== false,
     webAdMinSeconds: minSeconds,
     webAdMaxSeconds: maxSeconds,
     webAdNetworkUrl: sanitizeSafeWebUrl(settings.webAdNetworkUrl) ?? null,
@@ -299,6 +302,7 @@ router.put("/admin/settings", requireAdmin, async (req, res): Promise<void> => {
   const {
     unavailableDownloaders,
     webAppDownloadUrl,
+    webAdsEnabled,
     webAdMinSeconds,
     webAdMaxSeconds,
     webAdNetworkUrl,
@@ -351,6 +355,7 @@ router.put("/admin/settings", requireAdmin, async (req, res): Promise<void> => {
       ? { unavailableDownloaders: JSON.stringify(sanitizeUnavailableDownloaders(unavailableDownloaders)) }
       : {}),
     ...(nextAppDownloadUrl !== undefined ? { webAppDownloadUrl: nextAppDownloadUrl } : {}),
+    ...(typeof webAdsEnabled === "boolean" ? { webAdsEnabled } : {}),
     ...(webAdMinSeconds !== undefined || webAdMaxSeconds !== undefined
       ? { webAdMinSeconds: resolvedMin, webAdMaxSeconds: resolvedMax }
       : {}),
@@ -398,6 +403,7 @@ router.get("/admin/settings/public", async (_req, res): Promise<void> => {
     analyzeEnabled: serialized.analyzeEnabled,
     unavailableDownloaders: serialized.unavailableDownloaders,
     webAppDownloadUrl: serialized.webAppDownloadUrl,
+    webAdsEnabled: serialized.webAdsEnabled,
     webAdMinSeconds: serialized.webAdMinSeconds,
     webAdMaxSeconds: serialized.webAdMaxSeconds,
     webAdNetworkUrl: serialized.webAdNetworkUrl,

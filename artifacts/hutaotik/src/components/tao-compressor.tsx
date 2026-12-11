@@ -530,7 +530,7 @@ export function TaoCompressorSection({
   };
 
   return (
-    <div className="bg-card rounded-3xl border border-border/80 overflow-hidden shadow-sm p-4 sm:p-5 space-y-4">
+    <div className="bg-card rounded-3xl border border-border/75 overflow-hidden shadow-sm p-4 sm:p-6 space-y-5">
       <canvas ref={canvasRef} className="hidden" />
       <input
         type="file"
@@ -546,39 +546,39 @@ export function TaoCompressorSection({
         <button
           type="button"
           onClick={() => void handleOpenPicker()}
-          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
+          className="w-full min-h-[210px] rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] hover:bg-primary/[0.08] hover:border-primary/60 transition-all px-6 py-10 flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl bg-primary/15 flex items-center justify-center text-primary shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-primary/12 flex items-center justify-center text-primary">
             <Upload className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-base font-bold text-foreground">Tap to select a video</p>
+            <p className="text-base font-bold text-foreground">Select a video to compress</p>
             <p className="text-xs text-muted-foreground">
-              MP4, MOV, or WebM · Outputs H.264 MP4
+              MP4, MOV, or WebM · Exports H.264 MP4
             </p>
           </div>
         </button>
       ) : (
-        <div className="space-y-4">
-          {/* Source File Bar + Big Custom Studio Video Player */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                  <FileVideo className="w-4 h-4" />
+        <div className="space-y-5">
+          {/* Flat Source File Header + Studio Video Player */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-border/60">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                  <FileVideo className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-foreground truncate">
                     {selectedFile?.name || "Original Video File"}
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <span className="text-xs text-muted-foreground font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs">
+                    <span className="text-muted-foreground font-mono tabular-nums">
                       {formatBytes(originalSize)}
                     </span>
                     {hasCompressed && compressedSize > 0 && (
                       <>
                         <ArrowRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                        <span className="font-mono text-xs font-bold text-emerald-400 tabular-nums">
+                        <span className="font-mono font-bold text-emerald-400 tabular-nums">
                           {formatBytes(compressedSize)} (-{savedPercent}%)
                         </span>
                       </>
@@ -626,8 +626,8 @@ export function TaoCompressorSection({
                 title={selectedFile?.name || "Compressed Video"}
                 subtitle={
                   compressedUrl
-                    ? `Compressed preview · ${formatBytes(compressedSize)} (-${savedPercent}%)`
-                    : `Original video · ${formatBytes(originalSize)}`
+                    ? `Compressed · ${formatBytes(compressedSize)} (-${savedPercent}%)`
+                    : `Original · ${formatBytes(originalSize)}`
                 }
                 size="large"
                 hideControls={isCompressing}
@@ -638,7 +638,7 @@ export function TaoCompressorSection({
                   <div className="w-full max-w-xs space-y-1.5 text-center">
                     <p className="text-xs font-bold text-primary flex items-center justify-between gap-2 font-mono">
                       <span className="truncate">{compressStatus}</span>
-                      <span className="shrink-0">{compressProgress}%</span>
+                      <span className="shrink-0 tabular-nums">{compressProgress}%</span>
                     </p>
                     <div className="w-full bg-white/15 h-2 rounded-full overflow-hidden">
                       <div
@@ -652,10 +652,10 @@ export function TaoCompressorSection({
             </div>
           </div>
 
-          {/* Clean Dropdowns for Preset & Resolution + Compact Quality Slider */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {/* Preset & Resolution Controls */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-muted-foreground">
                 Preset
               </span>
               <DropdownMenu>
@@ -664,7 +664,7 @@ export function TaoCompressorSection({
                     type="button"
                     variant="outline"
                     disabled={isCompressing || isExporting}
-                    className="w-full h-9 justify-between rounded-xl border-primary/35 bg-primary/5 px-3 text-xs font-semibold cursor-pointer"
+                    className="w-full h-11 justify-between rounded-xl border-border/80 bg-background/60 px-3.5 text-xs font-semibold hover:border-primary/45 hover:bg-primary/5 cursor-pointer"
                   >
                     <span className="truncate">{PRESET_LABELS[preset]}</span>
                     <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -688,8 +688,8 @@ export function TaoCompressorSection({
               </DropdownMenu>
             </div>
 
-            <div className="space-y-1">
-              <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-muted-foreground">
                 Max resolution
               </span>
               <DropdownMenu>
@@ -698,7 +698,7 @@ export function TaoCompressorSection({
                     type="button"
                     variant="outline"
                     disabled={isCompressing || isExporting}
-                    className="w-full h-9 justify-between rounded-xl border-border bg-background/60 px-3 text-xs font-semibold cursor-pointer"
+                    className="w-full h-11 justify-between rounded-xl border-border/80 bg-background/60 px-3.5 text-xs font-semibold hover:border-primary/45 hover:bg-primary/5 cursor-pointer"
                   >
                     <span>{targetScale === "100%" ? "Original (100%)" : targetScale}</span>
                     <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -726,10 +726,10 @@ export function TaoCompressorSection({
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-background/50 px-3 py-2.5 space-y-1.5">
+          <div className="rounded-2xl bg-muted/35 px-4 py-3.5 space-y-2">
             <div className="flex justify-between text-xs font-semibold">
-              <span>Compression Level (CRF)</span>
-              <span className="text-primary font-mono">{crfQuality}</span>
+              <span className="text-foreground">Compression level (CRF)</span>
+              <span className="text-primary font-mono tabular-nums">{crfQuality}</span>
             </div>
             <Slider
               value={[crfQuality]}
@@ -750,7 +750,7 @@ export function TaoCompressorSection({
               type="button"
               onClick={compressVideo}
               disabled={isCompressing}
-              className="w-full h-12 text-sm font-bold rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-12 text-sm font-bold rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               {isCompressing ? (
                 <>
@@ -777,7 +777,7 @@ export function TaoCompressorSection({
 
           {/* Export Success Visual */}
           {downloadSuccessInfo && !isExporting && (
-            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 flex items-start gap-2.5 animate-success-pop">
+            <div className="bg-emerald-500/10 rounded-2xl px-3.5 py-3 flex items-start gap-2.5 animate-success-pop">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-emerald-400 truncate">
@@ -785,7 +785,7 @@ export function TaoCompressorSection({
                 </p>
                 <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
                   <FolderCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span>{downloadSuccessInfo.folder}</span>
+                  <span className="truncate">{downloadSuccessInfo.folder}</span>
                 </p>
               </div>
             </div>
@@ -793,7 +793,7 @@ export function TaoCompressorSection({
 
           {/* Save / Share Actions */}
           {hasCompressed && (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               <Button
                 type="button"
                 onClick={handleDownloadCompressed}

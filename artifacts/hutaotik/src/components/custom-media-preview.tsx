@@ -596,8 +596,19 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                 />
               </div>
 
+              {/* Timestamp strip on docked studio deck so transport buttons never overflow on mobile */}
+              {useDockedDeck && (
+                <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono font-medium tabular-nums text-white/75">
+                  <span>{formatMediaTime(currentTime)}</span>
+                  <span data-testid="custom-video-time" className="sr-only">
+                    {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
+                  </span>
+                  <span className="text-white/55">{formatMediaTime(duration)}</span>
+                </div>
+              )}
+
               {/* Controls Row */}
-              <div className="mt-1.5 flex items-center justify-between gap-1.5 text-white">
+              <div className="mt-1.5 flex items-center justify-between gap-1 text-white">
                 <div className="flex items-center gap-1 min-w-0">
                   <button
                     type="button"
@@ -606,7 +617,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                     className={cn(
                       "inline-flex items-center justify-center rounded-xl transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80 shrink-0 cursor-pointer",
                       useDockedDeck
-                        ? "h-10 w-10 bg-primary text-primary-foreground shadow-sm shadow-primary/30 hover:bg-primary/90"
+                        ? "h-9 w-9 sm:h-10 sm:w-10 bg-primary text-primary-foreground shadow-sm shadow-primary/30 hover:bg-primary/90"
                         : "h-8 w-8 text-white hover:bg-white/15",
                     )}
                   >
@@ -623,7 +634,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                         type="button"
                         aria-label="Seek back 5 seconds"
                         onClick={() => seekBy(-5)}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
+                        className="inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
                       >
                         <RotateCcw className="h-4 w-4" />
                       </button>
@@ -631,21 +642,23 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                         type="button"
                         aria-label="Seek forward 5 seconds"
                         onClick={() => seekBy(5)}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
+                        className="inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer"
                       >
                         <RotateCw className="h-4 w-4" />
                       </button>
                     </>
                   )}
 
-                  <span
-                    data-testid="custom-video-time"
-                    className="px-1.5 font-mono text-xs font-semibold tabular-nums text-white/90 whitespace-nowrap shrink-0"
-                  >
-                    {formatMediaTime(currentTime)}
-                    <span className="text-white/40 mx-1">/</span>
-                    {formatMediaTime(duration)}
-                  </span>
+                  {!useDockedDeck && (
+                    <span
+                      data-testid="custom-video-time"
+                      className="px-1.5 font-mono text-xs font-semibold tabular-nums text-white/90 whitespace-nowrap shrink-0"
+                    >
+                      {formatMediaTime(currentTime)}
+                      <span className="text-white/40 mx-1">/</span>
+                      {formatMediaTime(duration)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
@@ -654,8 +667,8 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                     aria-label={`Playback speed ${speed}x`}
                     onClick={cycleSpeed}
                     className={cn(
-                      "inline-flex items-center justify-center rounded-xl px-2.5 font-mono text-xs font-bold tabular-nums text-white/90 transition-colors hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer",
-                      useDockedDeck ? "h-10 border border-white/10 bg-white/5" : "h-8",
+                      "inline-flex items-center justify-center rounded-xl px-2 sm:px-2.5 font-mono text-xs font-bold tabular-nums text-white/90 transition-colors hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer",
+                      useDockedDeck ? "h-9 sm:h-10 border border-white/10 bg-white/5" : "h-8",
                     )}
                   >
                     {speed}x
@@ -668,7 +681,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                       aria-pressed={isLooping}
                       onClick={toggleLoop}
                       className={cn(
-                        "inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-white/10 shrink-0 cursor-pointer",
+                        "inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl transition-colors hover:bg-white/10 shrink-0 cursor-pointer",
                         isLooping
                           ? "bg-primary/20 text-primary border border-primary/35"
                           : "text-white/80 hover:text-white",
@@ -685,7 +698,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                       onClick={toggleMute}
                       className={cn(
                         "inline-flex items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer",
-                        useDockedDeck ? "h-10 w-10" : "h-8 w-8",
+                        useDockedDeck ? "h-9 w-9 sm:h-10 sm:w-10" : "h-8 w-8",
                       )}
                     >
                       {isMuted || volume === 0 ? (
@@ -717,7 +730,7 @@ export const CustomVideoPreview = React.forwardRef<HTMLVideoElement, CustomVideo
                       onClick={openExpandedModal}
                       className={cn(
                         "inline-flex items-center justify-center rounded-xl text-white/85 transition-colors hover:bg-white/10 hover:text-white shrink-0 cursor-pointer",
-                        useDockedDeck ? "h-10 w-10 border border-white/10 bg-white/5" : "h-8 w-8",
+                        useDockedDeck ? "h-9 w-9 sm:h-10 sm:w-10 border border-white/10 bg-white/5" : "h-8 w-8",
                       )}
                     >
                       <Maximize2 className="h-4 w-4" />
@@ -847,96 +860,96 @@ export function CustomAudioPreview({
         }}
       />
 
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-label={isPlaying ? "Pause audio" : "Play audio"}
-          disabled={hasError}
-          onClick={togglePlay}
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:opacity-50"
-        >
-          {isPlaying ? (
-            <Pause className="h-4 w-4 fill-current" />
-          ) : (
-            <Play className="h-4 w-4 fill-current ml-0.5" />
-          )}
-        </button>
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label={isPlaying ? "Pause audio" : "Play audio"}
+            disabled={hasError}
+            onClick={togglePlay}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
+          >
+            {isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="h-4 w-4 fill-current ml-0.5" />
+            )}
+          </button>
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0 text-xs">
               <Music2 className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="truncate font-semibold text-foreground">
                 {title || "Audio Preview"}
               </span>
+            </div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
               {subtitle && (
                 <>
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    ·
-                  </span>
-                  <span className="truncate text-muted-foreground">{subtitle}</span>
+                  <span className="truncate">{subtitle}</span>
+                  <span aria-hidden="true" className="opacity-50">·</span>
                 </>
               )}
+              <span className="font-mono font-medium tabular-nums whitespace-nowrap shrink-0">
+                {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
+              </span>
             </div>
-            <span className="font-mono text-[11px] font-medium tabular-nums text-muted-foreground whitespace-nowrap shrink-0">
-              {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
-            </span>
           </div>
 
-          {hasError ? (
-            <p className="text-[11px] text-destructive">
-              Could not play audio preview in this browser.
-            </p>
-          ) : (
-            <div className="relative flex h-7 items-end gap-[3px] pt-1">
-              {bars.map((heightPct, idx) => {
-                const barFrac = (idx + 0.5) / bars.length;
-                const active = barFrac <= progressFraction;
-                return (
-                  <span
-                    key={idx}
-                    style={{ height: `${heightPct}%` }}
-                    className={cn(
-                      "flex-1 rounded-full transition-colors duration-150",
-                      active ? "bg-primary" : "bg-muted-foreground/25",
-                      isPlaying && active ? "opacity-100" : "",
-                    )}
-                  />
-                );
-              })}
-
-              <input
-                type="range"
-                aria-label="Seek audio timeline"
-                min={0}
-                max={duration || 0}
-                step={0.05}
-                value={Math.min(currentTime, duration || 0)}
-                onChange={(ev) => handleSeek(Number(ev.target.value))}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
-            </div>
-          )}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              aria-label={`Audio playback speed ${speed}x`}
+              onClick={cycleSpeed}
+              className="inline-flex h-9 items-center justify-center rounded-lg px-2 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {speed}x
+            </button>
+            <button
+              type="button"
+              aria-label={isMuted ? "Unmute audio" : "Mute audio"}
+              onClick={toggleMute}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground shrink-0 cursor-pointer"
+            >
+              {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            aria-label={`Audio playback speed ${speed}x`}
-            onClick={cycleSpeed}
-            className="inline-flex h-9 items-center justify-center rounded-lg px-2 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground whitespace-nowrap shrink-0"
-          >
-            {speed}x
-          </button>
-          <button
-            type="button"
-            aria-label={isMuted ? "Unmute audio" : "Mute audio"}
-            onClick={toggleMute}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground shrink-0"
-          >
-            {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-        </div>
+        {hasError ? (
+          <p className="text-[11px] text-destructive">
+            Could not play audio preview in this browser.
+          </p>
+        ) : (
+          <div className="relative flex h-7 items-end gap-[3px] px-0.5 pt-1">
+            {bars.map((heightPct, idx) => {
+              const barFrac = (idx + 0.5) / bars.length;
+              const active = barFrac <= progressFraction;
+              return (
+                <span
+                  key={idx}
+                  style={{ height: `${heightPct}%` }}
+                  className={cn(
+                    "flex-1 rounded-full transition-colors duration-150",
+                    active ? "bg-primary" : "bg-muted-foreground/25",
+                    isPlaying && active ? "opacity-100" : "",
+                  )}
+                />
+              );
+            })}
+
+            <input
+              type="range"
+              aria-label="Seek audio timeline"
+              min={0}
+              max={duration || 0}
+              step={0.05}
+              value={Math.min(currentTime, duration || 0)}
+              onChange={(ev) => handleSeek(Number(ev.target.value))}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

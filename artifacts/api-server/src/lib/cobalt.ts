@@ -8,8 +8,24 @@ export interface CobaltResult {
   filename: string | null;
 }
 
+const COBALT_UNHEALTHY_COOLDOWN_MS = 5 * 60_000;
+let cobaltUnhealthyUntil = 0;
+
 export function hasConfiguredCobaltApi(): boolean {
   return Boolean(process.env.COBALT_API_URL?.trim());
+}
+
+export function isConfiguredCobaltAvailable(): boolean {
+  if (!hasConfiguredCobaltApi()) return false;
+  return Date.now() >= cobaltUnhealthyUntil;
+}
+
+export function resetCobaltHealthCache(): void {
+  cobaltUnhealthyUntil = 0;
+}
+
+function markCobaltUnhealthy(): void {
+  cobaltUnhealthyUntil = Date.now() + COBALT_UNHEALTHY_COOLDOWN_MS;
 }
 
 interface CobaltResponse {
@@ -31,8 +47,12 @@ export async function cobaltFetch(
     apiKey?: string;
   } = {}
 ): Promise<CobaltResult | null> {
+  const configuredApiUrl = opts.apiUrl?.trim();
+  if (configuredApiUrl && Date.now() < cobaltUnhealthyUntil) {
+    return null;
+  }
   try {
-    const apiUrl = opts.apiUrl?.trim() || COBALT_API;
+    const apiUrl = configuredApiUrl || COBALT_API;
     const apiKey = opts.apiKey?.trim();
     const res = await fetch(apiUrl, {
       method: "POST",
@@ -47,14 +67,18 @@ export async function cobaltFetch(
         ...(opts.audioFormat ? { audioFormat: opts.audioFormat } : {}),
         ...(opts.videoQuality ? { videoQuality: opts.videoQuality } : {}),
       }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
     });
 
     if (!res.ok) {
       logger.warn({ status: res.status, url }, "cobalt: non-ok");
+      if (configuredApiUrl && (res.status >= 500 || res.status === 401 || res.status === 403 || res.status === 404)) {
+        markCobaltUnhealthy();
+      }
       return null;
     }
 
+    cobaltUnhealthyUntil = 0;
     const data = (await res.json()) as CobaltResponse;
 
     if (data.status === "redirect" || data.status === "tunnel") {
@@ -70,6 +94,9 @@ export async function cobaltFetch(
     return null;
   } catch (err) {
     logger.error({ err, url }, "cobalt: fetch error");
+    if (configuredApiUrl) {
+      markCobaltUnhealthy();
+    }
     return null;
   }
 }

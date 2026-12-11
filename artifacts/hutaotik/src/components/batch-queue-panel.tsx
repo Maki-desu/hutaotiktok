@@ -370,7 +370,10 @@ export function BatchQueuePanel({
         ),
         { signal },
       );
-      if (!dlResp.ok) throw new Error(`YouTube download failed (HTTP ${dlResp.status}).`);
+      if (!dlResp.ok) {
+        const errPayload = (await dlResp.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errPayload?.error || `YouTube download failed (HTTP ${dlResp.status}).`);
+      }
       const blob = await fetchBlobWithProgress(
         dlResp,
         (state) => setProgress(state.percent, state.status),

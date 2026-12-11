@@ -29,6 +29,7 @@ export interface AdminSettings {
   unavailableDownloaders?: Record<string, string>;
   /** @nullable */
   webAppDownloadUrl?: string | null;
+  webAdsEnabled?: boolean;
   webAdMinSeconds?: number;
   webAdMaxSeconds?: number;
   /** @nullable */

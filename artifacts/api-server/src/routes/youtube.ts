@@ -152,7 +152,16 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
     } catch (err) {
       logger.error({ err, url }, "youtube: audio route error");
       if (!res.headersSent) {
-        res.status(500).json({ error: "YouTube audio conversion failed. Please try again later." });
+        if (err instanceof YouTubeBotCheckError) {
+          res.status(503).json({
+            error: err.message,
+            requiresServerSession: true,
+            audioFallbackAvailable: false,
+            openYouTubeUrl: err.openYouTubeUrl,
+          });
+        } else {
+          res.status(500).json({ error: "YouTube audio conversion failed. Please try again later." });
+        }
       } else {
         res.destroy(err instanceof Error ? err : undefined);
       }

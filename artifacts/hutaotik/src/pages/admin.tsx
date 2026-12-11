@@ -1112,6 +1112,7 @@ function FeaturesTab() {
       <AdminWebEditionPanel
         value={{
           webAppDownloadUrl: settings?.webAppDownloadUrl ?? null,
+          webAdsEnabled: settings?.webAdsEnabled !== false,
           webAdMinSeconds: settings?.webAdMinSeconds ?? 10,
           webAdMaxSeconds: settings?.webAdMaxSeconds ?? 30,
           webAdNetworkUrl: settings?.webAdNetworkUrl ?? null,

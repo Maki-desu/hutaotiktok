@@ -235,6 +235,7 @@ describe("web-edition utilities", () => {
       <AdminWebEditionPanel
         value={{
           webAppDownloadUrl: null,
+          webAdsEnabled: true,
           webAdMinSeconds: 10,
           webAdMaxSeconds: 30,
           webAdNetworkUrl: null,
@@ -247,8 +248,27 @@ describe("web-edition utilities", () => {
       />,
     );
     expect(adminPanelHtml).toContain("admin-web-edition-panel");
+    expect(adminPanelHtml).toContain("admin-web-ads-enabled-switch");
     expect(adminPanelHtml).toContain(RENDER_WEB_ORIGIN);
     expect(adminPanelHtml).toContain("Custom Sponsor Ads");
+
+    const adminPanelOffHtml = renderToStaticMarkup(
+      <AdminWebEditionPanel
+        value={{
+          webAppDownloadUrl: null,
+          webAdsEnabled: false,
+          webAdMinSeconds: 10,
+          webAdMaxSeconds: 30,
+          webAdNetworkUrl: null,
+          webAdMode: "both",
+          webSponsorAds: [],
+        }}
+        latestReleaseVersion="1.3.2"
+        getUploadHeaders={() => ({})}
+        onSave={() => {}}
+      />,
+    );
+    expect(adminPanelOffHtml).toContain("Ads are turned OFF on HutaoTik Web");
   });
 
   it("hides Local Save card on Home and Android-only Settings/OPT/Updates on Web Edition", async () => {

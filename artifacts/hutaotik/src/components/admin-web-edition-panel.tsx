@@ -30,6 +30,7 @@ import {
 
 export interface WebEditionSettingsPayload {
   webAppDownloadUrl: string | null;
+  webAdsEnabled: boolean;
   webAdMinSeconds: number;
   webAdMaxSeconds: number;
   webAdNetworkUrl: string | null;
@@ -58,6 +59,7 @@ export function AdminWebEditionPanel({
   onSave,
 }: AdminWebEditionPanelProps) {
   const [appUrl, setAppUrl] = useState(value.webAppDownloadUrl ?? "");
+  const [adsEnabled, setAdsEnabled] = useState(value.webAdsEnabled !== false);
   const [minSec, setMinSec] = useState(String(value.webAdMinSeconds ?? 10));
   const [maxSec, setMaxSec] = useState(String(value.webAdMaxSeconds ?? 30));
   const [networkUrl, setNetworkUrl] = useState(value.webAdNetworkUrl ?? "");
@@ -78,6 +80,7 @@ export function AdminWebEditionPanel({
 
   useEffect(() => {
     setAppUrl(value.webAppDownloadUrl ?? "");
+    setAdsEnabled(value.webAdsEnabled !== false);
     setMinSec(String(value.webAdMinSeconds ?? 10));
     setMaxSec(String(value.webAdMaxSeconds ?? 30));
     setNetworkUrl(value.webAdNetworkUrl ?? "");
@@ -85,6 +88,7 @@ export function AdminWebEditionPanel({
     setSponsors(value.webSponsorAds ?? []);
   }, [
     value.webAppDownloadUrl,
+    value.webAdsEnabled,
     value.webAdMinSeconds,
     value.webAdMaxSeconds,
     value.webAdNetworkUrl,
@@ -92,7 +96,10 @@ export function AdminWebEditionPanel({
     value.webSponsorAds,
   ]);
 
-  const buildPayload = (overrideSponsors?: WebSponsorAd[]): WebEditionSettingsPayload | null => {
+  const buildPayload = (overrides?: {
+    sponsors?: WebSponsorAd[];
+    adsEnabled?: boolean;
+  }): WebEditionSettingsPayload | null => {
     const trimmedApp = appUrl.trim();
     if (trimmedApp && !sanitizeWebUrl(trimmedApp)) {
       setLocalError("Custom App Download URL must start with https:// or http://.");
@@ -115,12 +122,20 @@ export function AdminWebEditionPanel({
 
     return {
       webAppDownloadUrl: trimmedApp || null,
+      webAdsEnabled: overrides?.adsEnabled ?? adsEnabled,
       webAdMinSeconds: clampedMin,
       webAdMaxSeconds: clampedMax,
       webAdNetworkUrl: trimmedNet || null,
       webAdMode: adMode,
-      webSponsorAds: overrideSponsors ?? sponsors,
+      webSponsorAds: overrides?.sponsors ?? sponsors,
     };
+  };
+
+  const handleToggleWebAds = async (nextEnabled: boolean) => {
+    setAdsEnabled(nextEnabled);
+    const payload = buildPayload({ adsEnabled: nextEnabled });
+    if (!payload) return;
+    await onSave(payload);
   };
 
   const handleSaveSettings = async () => {
@@ -194,7 +209,7 @@ export function AdminWebEditionPanel({
     };
 
     const nextSponsors = [newItem, ...sponsors];
-    const payload = buildPayload(nextSponsors);
+    const payload = buildPayload({ sponsors: nextSponsors });
     if (!payload) return;
 
     setSponsors(nextSponsors);
@@ -209,7 +224,7 @@ export function AdminWebEditionPanel({
 
   const handleToggleSponsor = async (id: string, enabled: boolean) => {
     const nextSponsors = sponsors.map((ad) => (ad.id === id ? { ...ad, enabled } : ad));
-    const payload = buildPayload(nextSponsors);
+    const payload = buildPayload({ sponsors: nextSponsors });
     if (!payload) return;
     setSponsors(nextSponsors);
     await onSave(payload);
@@ -217,7 +232,7 @@ export function AdminWebEditionPanel({
 
   const handleDeleteSponsor = async (id: string) => {
     const nextSponsors = sponsors.filter((ad) => ad.id !== id);
-    const payload = buildPayload(nextSponsors);
+    const payload = buildPayload({ sponsors: nextSponsors });
     if (!payload) return;
     setSponsors(nextSponsors);
     await onSave(payload);
@@ -259,6 +274,42 @@ export function AdminWebEditionPanel({
               {localError}
             </div>
           )}
+
+          {/* Master Toggle: Turn Web Download Ads ON / OFF */}
+          <div
+            className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+              adsEnabled
+                ? "border-primary/35 bg-primary/[0.06]"
+                : "border-border/80 bg-background/60"
+            }`}
+          >
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-foreground">Web Download Ads</span>
+                <span
+                  data-testid="admin-web-ads-status"
+                  className={`text-[10px] font-bold uppercase tracking-wider ${
+                    adsEnabled ? "text-primary" : "text-emerald-400"
+                  }`}
+                >
+                  {adsEnabled ? "ON" : "OFF"}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {adsEnabled
+                  ? "Web visitors see a 10–30s ad countdown before each download. Turn off anytime for instant ad-free web downloads."
+                  : "Ads are turned OFF on HutaoTik Web. Visitors download immediately without any countdown (your saved ad settings are kept)."}
+              </p>
+            </div>
+            <Switch
+              id="admin-web-ads-enabled-switch"
+              data-testid="admin-web-ads-enabled-switch"
+              aria-label="Enable pre-download ads on HutaoTik Web"
+              checked={adsEnabled}
+              disabled={saving}
+              onCheckedChange={(checked) => void handleToggleWebAds(checked)}
+            />
+          </div>
 
           {/* APK Download Link Override */}
           <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-3.5">

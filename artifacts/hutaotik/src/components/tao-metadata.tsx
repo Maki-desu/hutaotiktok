@@ -21,7 +21,6 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -399,7 +398,7 @@ export function TaoMetadataSection({
   return (
     <div
       data-testid="tao-metadata-section"
-      className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm"
+      className="bg-card rounded-3xl border border-border/75 p-4 sm:p-6 space-y-5 shadow-sm"
     >
       <input
         ref={fileInputRef}
@@ -425,60 +424,60 @@ export function TaoMetadataSection({
           type="button"
           data-testid="tao-metadata-pick-btn"
           onClick={() => void handleOpenMediaPicker()}
-          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
+          className="w-full min-h-[210px] rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] hover:bg-primary/[0.08] hover:border-primary/60 transition-all px-6 py-10 flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
             <Upload className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-base font-bold text-foreground">Tap to inspect or edit tags</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-base font-bold text-foreground">Select a file to inspect or tag</p>
+            <p className="text-xs text-muted-foreground max-w-sm">
               View metadata on any media · Lossless tag editor for MP3, M4A, FLAC &amp; WAV
             </p>
           </div>
         </button>
       ) : (
-        <div className="space-y-4">
-          {/* Source file summary card */}
-          <div
-            data-testid="tao-metadata-file-card"
-            className="space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                  <CategoryIcon className="w-4 h-4" />
+        <div className="space-y-5">
+          {/* Flat Source File Header + Preview */}
+          <div data-testid="tao-metadata-file-card" className="space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-border/60">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                  <CategoryIcon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-foreground truncate">
                     {metadata?.fileName ?? selectedFile.name}
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
+                    <span className="font-mono tabular-nums">
                       {formatBytesReadable(metadata?.sizeBytes ?? selectedFile.size)}
                     </span>
                     {inspecting ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        Reading metadata…
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="opacity-45">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          Reading metadata…
+                        </span>
+                      </>
                     ) : (
                       metadata && (
                         <>
-                          <Badge
+                          <span aria-hidden="true" className="opacity-45">·</span>
+                          <span
                             data-testid="tao-metadata-format-badge"
-                            variant="outline"
-                            className="border-primary/35 bg-primary/10 text-primary text-[11px] font-bold px-2 py-0"
+                            className="font-semibold text-primary"
                           >
                             {metadata.formatLabel}
-                          </Badge>
+                          </span>
                           {metadata.taggableFormat && (
-                            <Badge
-                              variant="outline"
-                              className="border-emerald-500/35 bg-emerald-500/10 text-emerald-400 text-[11px] font-semibold px-2 py-0"
-                            >
-                              Editable Tags
-                            </Badge>
+                            <>
+                              <span aria-hidden="true" className="opacity-45">·</span>
+                              <span className="font-medium text-emerald-400">
+                                Editable Tags
+                              </span>
+                            </>
                           )}
                         </>
                       )
@@ -546,7 +545,7 @@ export function TaoMetadataSection({
             <div
               role="tablist"
               aria-label="TaoMetadata mode"
-              className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-background/60 p-1"
+              className="grid grid-cols-2 gap-1 rounded-2xl bg-muted/45 p-1"
             >
               <button
                 type="button"
@@ -554,14 +553,14 @@ export function TaoMetadataSection({
                 data-testid="tao-metadata-mode-tagger"
                 aria-selected={viewMode === "tagger"}
                 onClick={() => setViewMode("tagger")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   viewMode === "tagger"
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Tag className="w-3.5 h-3.5" />
-                <span>Audio Tag Changer</span>
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                <span>Audio Tags</span>
               </button>
               <button
                 type="button"
@@ -569,30 +568,30 @@ export function TaoMetadataSection({
                 data-testid="tao-metadata-mode-viewer"
                 aria-selected={viewMode === "viewer"}
                 onClick={() => setViewMode("viewer")}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   viewMode === "viewer"
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Info className="w-3.5 h-3.5" />
-                <span>Metadata Viewer</span>
+                <Info className="w-3.5 h-3.5 shrink-0" />
+                <span>File Info</span>
               </button>
             </div>
           )}
 
           {error && (
-            <div className="rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+            <div className="rounded-xl border border-destructive/35 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
               {error}
             </div>
           )}
 
           {/* ── AUDIO TAG CHANGER PANEL ──────────────────────────────────── */}
           {metadata?.taggableFormat && viewMode === "tagger" && (
-            <div data-testid="tao-metadata-tagger-panel" className="space-y-3.5">
+            <div data-testid="tao-metadata-tagger-panel" className="space-y-4">
               {/* Cover Art Editor */}
-              <div className="rounded-xl border border-border bg-background/55 p-3 flex items-center gap-3">
-                <div className="h-16 w-16 shrink-0 rounded-xl border border-border bg-card overflow-hidden flex items-center justify-center">
+              <div className="rounded-2xl bg-muted/35 p-3.5 flex items-center gap-3.5">
+                <div className="h-16 w-16 shrink-0 rounded-xl border border-border/70 bg-card overflow-hidden flex items-center justify-center">
                   {coverPreviewUrl ? (
                     <img
                       src={coverPreviewUrl}
@@ -604,9 +603,9 @@ export function TaoMetadataSection({
                     <Music className="w-6 h-6 text-muted-foreground/60" />
                   )}
                 </div>
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex-1 space-y-2">
                   <div>
-                    <p className="text-xs font-bold text-foreground">Embedded Cover Art</p>
+                    <p className="text-xs font-bold text-foreground">Cover Art</p>
                     <p className="text-[11px] text-muted-foreground">
                       {coverDraft
                         ? `${coverDraft.mimeType.replace("image/", "").toUpperCase()} · ${formatBytesReadable(coverDraft.data.length)}`
@@ -620,10 +619,10 @@ export function TaoMetadataSection({
                       variant="outline"
                       disabled={isWriting}
                       onClick={() => void handleOpenCoverPicker()}
-                      className="h-7 rounded-lg px-2.5 text-[11px] font-semibold gap-1 cursor-pointer"
+                      className="h-8 rounded-lg px-2.5 text-xs font-semibold gap-1.5 cursor-pointer"
                     >
                       <ImagePlus className="w-3.5 h-3.5 text-primary" />
-                      <span>{coverDraft ? "Replace Cover" : "Add Cover"}</span>
+                      <span>{coverDraft ? "Replace" : "Add Cover"}</span>
                     </Button>
                     {coverDraft && (
                       <Button
@@ -637,9 +636,9 @@ export function TaoMetadataSection({
                           setTaggedBlob(null);
                           setSavedInfo(null);
                         }}
-                        className="h-7 rounded-lg px-2 text-[11px] text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
+                        className="h-8 rounded-lg px-2 text-xs text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        <Trash2 className="w-3.5 h-3.5" />
                         <span>Remove</span>
                       </Button>
                     )}
@@ -648,42 +647,42 @@ export function TaoMetadataSection({
               </div>
 
               {/* Editable Tag Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Title</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">Title</span>
                   <Input
                     data-testid="tag-input-title"
                     value={tagDraft.title}
                     onChange={(e) => handleFieldChange("title", e.target.value)}
                     placeholder="Track title"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Artist</span>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">Artist</span>
                   <Input
                     data-testid="tag-input-artist"
                     value={tagDraft.artist}
                     onChange={(e) => handleFieldChange("artist", e.target.value)}
                     placeholder="Artist name"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Album</span>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">Album</span>
                   <Input
                     data-testid="tag-input-album"
                     value={tagDraft.album}
                     onChange={(e) => handleFieldChange("album", e.target.value)}
                     placeholder="Album name"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     Album Artist
                   </span>
                   <Input
@@ -691,53 +690,53 @@ export function TaoMetadataSection({
                     value={tagDraft.albumArtist}
                     onChange={(e) => handleFieldChange("albumArtist", e.target.value)}
                     placeholder="Album artist"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                 </label>
 
                 <div className="grid grid-cols-3 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-[11px] font-semibold text-muted-foreground">Year</span>
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground">Year</span>
                     <Input
                       data-testid="tag-input-year"
                       value={tagDraft.year}
                       onChange={(e) => handleFieldChange("year", e.target.value)}
                       placeholder="2026"
                       maxLength={10}
-                      className="h-9 rounded-xl bg-background/70 text-xs font-mono"
+                      className="h-10 rounded-xl bg-background/60 text-sm font-mono"
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] font-semibold text-muted-foreground">Track</span>
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground">Track</span>
                     <Input
                       data-testid="tag-input-track"
                       value={tagDraft.track}
                       onChange={(e) => handleFieldChange("track", e.target.value)}
                       placeholder="1/10"
-                      className="h-9 rounded-xl bg-background/70 text-xs font-mono"
+                      className="h-10 rounded-xl bg-background/60 text-sm font-mono"
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] font-semibold text-muted-foreground">BPM</span>
+                  <label className="space-y-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground">BPM</span>
                     <Input
                       data-testid="tag-input-bpm"
                       value={tagDraft.bpm}
                       onChange={(e) => handleFieldChange("bpm", e.target.value)}
                       placeholder="120"
-                      className="h-9 rounded-xl bg-background/70 text-xs font-mono"
+                      className="h-10 rounded-xl bg-background/60 text-sm font-mono"
                     />
                   </label>
                 </div>
 
-                <label className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Genre</span>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground">Genre</span>
                   <Input
                     data-testid="tag-input-genre"
                     list="taometadata-genres"
                     value={tagDraft.genre}
                     onChange={(e) => handleFieldChange("genre", e.target.value)}
                     placeholder="Pop, Anime, Lo-Fi…"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                   <datalist id="taometadata-genres">
                     {COMMON_AUDIO_GENRES.map((g) => (
@@ -746,32 +745,32 @@ export function TaoMetadataSection({
                   </datalist>
                 </label>
 
-                <label className="space-y-1 sm:col-span-2">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Composer</span>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Composer</span>
                   <Input
                     data-testid="tag-input-composer"
                     value={tagDraft.composer}
                     onChange={(e) => handleFieldChange("composer", e.target.value)}
                     placeholder="Composer or producer"
-                    className="h-9 rounded-xl bg-background/70 text-xs"
+                    className="h-10 rounded-xl bg-background/60 text-sm"
                   />
                 </label>
 
-                <label className="space-y-1 sm:col-span-2">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Comment</span>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Comment</span>
                   <Textarea
                     data-testid="tag-input-comment"
                     value={tagDraft.comment}
                     onChange={(e) => handleFieldChange("comment", e.target.value)}
                     placeholder="Optional notes or credits…"
                     rows={2}
-                    className="min-h-[60px] rounded-xl bg-background/70 text-xs resize-none"
+                    className="min-h-[68px] rounded-xl bg-background/60 text-sm resize-none"
                   />
                 </label>
               </div>
 
               {/* Utility actions */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 pt-0.5">
                 <Button
                   type="button"
                   variant="ghost"
@@ -779,7 +778,7 @@ export function TaoMetadataSection({
                   disabled={isWriting}
                   onClick={handleStripTags}
                   data-testid="tao-metadata-strip-btn"
-                  className="h-8 rounded-lg px-2.5 text-[11px] text-muted-foreground hover:text-destructive gap-1.5 cursor-pointer"
+                  className="h-9 rounded-xl px-2.5 text-xs text-muted-foreground hover:text-destructive gap-1.5 cursor-pointer"
                 >
                   <Eraser className="w-3.5 h-3.5" />
                   <span>Strip All Tags</span>
@@ -791,7 +790,7 @@ export function TaoMetadataSection({
                   size="sm"
                   disabled={isWriting}
                   onClick={handleRevertDraft}
-                  className="h-8 rounded-lg px-2.5 text-[11px] text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
+                  className="h-9 rounded-xl px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Reset Changes</span>
@@ -802,13 +801,13 @@ export function TaoMetadataSection({
               {savedInfo && (
                 <div
                   data-testid="tao-metadata-saved-banner"
-                  className="animate-success-pop rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex items-center justify-between gap-2.5"
+                  className="animate-success-pop rounded-2xl bg-emerald-500/10 p-3.5 flex items-center justify-between gap-2.5"
                 >
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-emerald-400">Tags Saved Losslessly!</p>
-                      <p className="text-[11px] text-foreground/90 truncate">
+                      <p className="text-xs font-bold text-emerald-400">Tags Saved Losslessly</p>
+                      <p className="text-[11px] text-foreground/85 truncate">
                         Documents/{savedInfo.folder}/{savedInfo.filename}
                       </p>
                     </div>
@@ -819,7 +818,7 @@ export function TaoMetadataSection({
                       size="sm"
                       variant="outline"
                       onClick={() => void handleShareTagged()}
-                      className="h-8 shrink-0 rounded-lg border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15 text-xs gap-1 cursor-pointer"
+                      className="h-9 shrink-0 rounded-xl border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15 text-xs gap-1.5 cursor-pointer"
                     >
                       <Share2 className="w-3.5 h-3.5" />
                       <span>Share</span>
@@ -834,7 +833,7 @@ export function TaoMetadataSection({
                 data-testid="tao-metadata-save-btn"
                 disabled={isWriting || inspecting}
                 onClick={() => void handleApplyAndSaveTags()}
-                className="w-full h-11 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-sm shadow-md shadow-primary/25 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full h-12 rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isWriting ? (
                   <>
@@ -853,11 +852,11 @@ export function TaoMetadataSection({
 
           {/* ── METADATA VIEWER PANEL ────────────────────────────────────── */}
           {metadata && (!metadata.taggableFormat || viewMode === "viewer") && (
-            <div data-testid="tao-metadata-viewer-panel" className="space-y-3">
+            <div data-testid="tao-metadata-viewer-panel" className="space-y-4">
               {/* Header + Copy JSON */}
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                  Technical Metadata
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Technical metadata
                 </p>
                 <Button
                   type="button"
@@ -865,29 +864,26 @@ export function TaoMetadataSection({
                   variant="outline"
                   data-testid="tao-metadata-copy-json-btn"
                   onClick={() => void handleCopyMetadataJson()}
-                  className="h-7 rounded-lg px-2.5 text-[11px] font-semibold gap-1.5 cursor-pointer"
+                  className="h-8 rounded-xl px-3 text-xs font-semibold gap-1.5 cursor-pointer"
                 >
                   {copiedJson ? (
                     <>
-                      <Check className="w-3 h-3 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3 h-3 text-primary" />
+                      <Copy className="w-3.5 h-3.5 text-primary" />
                       <span>Copy JSON</span>
                     </>
                   )}
                 </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-muted/35 p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
                 {technicalEntries.map((entry) => (
-                  <div
-                    key={entry.key}
-                    className="rounded-xl border border-border/75 bg-background/55 px-3 py-2 min-w-0"
-                  >
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div key={entry.key} className="min-w-0">
+                    <p className="text-[11px] font-medium text-muted-foreground">
                       {entry.label}
                     </p>
                     <p className="mt-0.5 text-xs font-semibold text-foreground break-words">
@@ -899,15 +895,15 @@ export function TaoMetadataSection({
 
               {/* Embedded Tags */}
               {tagEntries.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                    Embedded Tags
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Embedded tags
                   </p>
-                  <div className="rounded-xl border border-border/75 bg-background/55 divide-y divide-border/50">
+                  <div className="rounded-2xl bg-muted/35 divide-y divide-border/45">
                     {tagEntries.map((entry) => (
                       <div
                         key={entry.key}
-                        className="flex items-start justify-between gap-3 px-3 py-2 text-xs"
+                        className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
                       >
                         <span className="shrink-0 font-medium text-muted-foreground">
                           {entry.label}
@@ -923,15 +919,15 @@ export function TaoMetadataSection({
 
               {/* Image EXIF */}
               {exifEntries.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                    Camera &amp; EXIF Data
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Camera &amp; EXIF
                   </p>
-                  <div className="rounded-xl border border-border/75 bg-background/55 divide-y divide-border/50">
+                  <div className="rounded-2xl bg-muted/35 divide-y divide-border/45">
                     {exifEntries.map((entry) => (
                       <div
                         key={entry.key}
-                        className="flex items-start justify-between gap-3 px-3 py-2 text-xs"
+                        className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
                       >
                         <span className="shrink-0 font-medium text-muted-foreground">
                           {entry.label}
@@ -947,11 +943,11 @@ export function TaoMetadataSection({
 
               {/* Cover Art Preview in Viewer Mode */}
               {coverPreviewUrl && (
-                <div className="rounded-xl border border-border/75 bg-background/55 p-3 flex items-center gap-3">
+                <div className="rounded-2xl bg-muted/35 p-3.5 flex items-center gap-3">
                   <img
                     src={coverPreviewUrl}
                     alt="Embedded cover art"
-                    className="h-14 w-14 rounded-lg object-cover border border-border shrink-0"
+                    className="h-14 w-14 rounded-xl object-cover border border-border/70 shrink-0"
                   />
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-foreground">Embedded Cover Art</p>
@@ -965,22 +961,22 @@ export function TaoMetadataSection({
               )}
 
               {tagEntries.length === 0 && exifEntries.length === 0 && (
-                <div className="rounded-xl border border-border/60 bg-background/40 px-3 py-2.5 text-xs text-muted-foreground">
+                <div className="rounded-2xl bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground">
                   No embedded text tags or EXIF fields found in this file.
                   {metadata.taggableFormat
-                    ? " Switch to Audio Tag Changer above to add Title, Artist, Album, and Cover Art."
+                    ? " Switch to Audio Tags above to add Title, Artist, Album, and Cover Art."
                     : ""}
                 </div>
               )}
 
               {/* SHA-256 Fingerprint */}
               {sha256 && (
-                <div className="rounded-xl border border-border/70 bg-background/50 px-3 py-2 space-y-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                    <Hash className="w-3 h-3 text-primary" />
-                    <span>SHA-256 Checksum</span>
+                <div className="rounded-2xl bg-muted/30 px-3.5 py-2.5 space-y-1">
+                  <p className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
+                    <Hash className="w-3.5 h-3.5 text-primary" />
+                    <span>SHA-256 checksum</span>
                   </p>
-                  <p className="font-mono text-[10px] text-foreground/85 break-all select-all">
+                  <p className="font-mono text-[11px] text-foreground/80 break-all select-all">
                     {sha256}
                   </p>
                 </div>

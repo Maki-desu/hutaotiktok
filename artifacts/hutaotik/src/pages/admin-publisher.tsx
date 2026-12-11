@@ -458,6 +458,7 @@ export default function AdminPublisher() {
   const [downloaderStatusError, setDownloaderStatusError] = useState<string | null>(null);
   const [webEditionSettings, setWebEditionSettings] = useState<WebEditionSettingsPayload>({
     webAppDownloadUrl: null,
+    webAdsEnabled: true,
     webAdMinSeconds: 10,
     webAdMaxSeconds: 30,
     webAdNetworkUrl: null,
@@ -665,6 +666,7 @@ export default function AdminPublisher() {
             typeof settingsData.webAppDownloadUrl === "string"
               ? settingsData.webAppDownloadUrl
               : null,
+          webAdsEnabled: settingsData.webAdsEnabled !== false,
           webAdMinSeconds:
             typeof settingsData.webAdMinSeconds === "number"
               ? settingsData.webAdMinSeconds
@@ -764,6 +766,7 @@ export default function AdminPublisher() {
         setWebEditionSettings({
           webAppDownloadUrl:
             typeof data.webAppDownloadUrl === "string" ? data.webAppDownloadUrl : null,
+          webAdsEnabled: data.webAdsEnabled !== false,
           webAdMinSeconds:
             typeof data.webAdMinSeconds === "number" ? data.webAdMinSeconds : 10,
           webAdMaxSeconds:
@@ -780,7 +783,10 @@ export default function AdminPublisher() {
         });
         setWebEditionFeedback({
           type: "success",
-          text: "Web Edition & Ads settings saved and synced live.",
+          text:
+            data.webAdsEnabled === false
+              ? "Web Edition settings saved — pre-download ads are now OFF."
+              : "Web Edition & Ads settings saved and synced live.",
         });
       } catch (cause) {
         setWebEditionFeedback({
@@ -2109,10 +2115,16 @@ export default function AdminPublisher() {
                   >
                     <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
                     <span>Web &amp; Ads</span>
-                    {webEditionSettings.webSponsorAds.filter((a) => a.enabled).length > 0 && (
-                      <span className="rounded-full bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary tabular-nums">
-                        {webEditionSettings.webSponsorAds.filter((a) => a.enabled).length}
+                    {!webEditionSettings.webAdsEnabled ? (
+                      <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                        OFF
                       </span>
+                    ) : (
+                      webEditionSettings.webSponsorAds.filter((a) => a.enabled).length > 0 && (
+                        <span className="rounded-full bg-primary/20 px-1.5 py-0.5 font-mono text-[10px] text-primary tabular-nums">
+                          {webEditionSettings.webSponsorAds.filter((a) => a.enabled).length}
+                        </span>
+                      )
                     )}
                   </TabsTrigger>
                   <TabsTrigger value="releases" className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap">

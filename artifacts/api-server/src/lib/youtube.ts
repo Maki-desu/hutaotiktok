@@ -4,9 +4,9 @@ import { extname, join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
-import { cobaltFetch, hasConfiguredCobaltApi } from "./cobalt";
+import { cobaltFetch, isConfiguredCobaltAvailable } from "./cobalt";
 import { logger } from "./logger";
-import { execYtDlp, resolveFfmpegPath } from "./media-tools";
+import { execYtDlp, getYtDlpFfmpegArgs, resolveFfmpegPath } from "./media-tools";
 import { downloadSoundCloudBestAudio } from "./spotify";
 import {
   inferMimeTypeFromExtension,
@@ -202,7 +202,7 @@ export function getYtDlpYouTubeExtraArgs(useFallbackClients = false): string[] {
 
 export function hasYouTubeServerAuth(): boolean {
   return Boolean(
-    hasConfiguredCobaltApi() ||
+    isConfiguredCobaltAvailable() ||
       resolveYouTubeCookiesFilePath() ||
       resolveYouTubeProxyUrl(),
   );
@@ -246,6 +246,7 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
   let title = "";
   let channelName = "";
   let thumbnail: string | null = null;
+  let duration = 0;
 
   // 1. Try YouTube Innertube /next (works reliably from datacenter IPs)
   try {
@@ -260,7 +261,7 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
         videoId,
         context: { client: YOUTUBE_INNERTUBE_CLIENT },
       }),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(8_000),
     });
     if (resp.ok) {
       const data = (await resp.json()) as {
@@ -300,7 +301,7 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
         `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`,
         {
           headers: { "User-Agent": YOUTUBE_USER_AGENT },
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(7_000),
         },
       );
       if (resp.ok) {
@@ -320,6 +321,32 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
     }
   }
 
+  // 3. Lightweight watch-page duration scrape so fallback metadata still reports real video length
+  if (duration === 0 && title) {
+    try {
+      const htmlResp = await fetch(canonicalUrl, {
+        headers: {
+          "User-Agent": YOUTUBE_USER_AGENT,
+          "Accept-Language": "en-US,en;q=0.9",
+          Cookie: "CONSENT=YES+cb.20210328-17-p0.en+FX+667; SOCS=CAI",
+        },
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (htmlResp.ok) {
+        const html = await htmlResp.text();
+        const lenMatch = html.match(/"lengthSeconds":"(\d{1,6})"/);
+        if (lenMatch?.[1]) {
+          const parsedSec = Number.parseInt(lenMatch[1], 10);
+          if (Number.isFinite(parsedSec) && parsedSec > 0 && parsedSec <= 86_400) {
+            duration = parsedSec;
+          }
+        }
+      }
+    } catch {
+      /* optional duration enrichment */
+    }
+  }
+
   if (!title) return null;
 
   return {
@@ -327,7 +354,7 @@ async function fetchYouTubeInfoFallback(url: string, botChecked: boolean): Promi
     title,
     thumbnail: thumbnail ?? pickBestThumbnail(null, undefined, videoId),
     channelName: channelName || "YouTube",
-    duration: 0,
+    duration,
     formats: FALLBACK_YOUTUBE_FORMATS,
     videoLimited: botChecked && !hasYouTubeServerAuth(),
   };
@@ -345,85 +372,95 @@ export async function fetchYouTubeInfo(url: string): Promise<YouTubeInfo | null>
 
   const task = (async (): Promise<YouTubeInfo | null> => {
     let botChecked = false;
-    try {
-      const { stdout } = await execYtDlp(
-        [
-          "--dump-json",
-          "--no-playlist",
-          "--no-warnings",
-          "--no-check-certificates",
-          ...getYtDlpYouTubeExtraArgs(false),
-          "--socket-timeout", "12",
-          "--",
-          url,
-        ],
-        { timeout: 25_000, maxBuffer: 8 * 1024 * 1024 },
-      );
+    let botCheckHits = 0;
 
-      const data = JSON.parse(stdout) as YtDlpOutput;
-      const allFormats = data.formats ?? [];
-
-      // Prefer AAC audio so high-resolution video-only streams can be muxed into MP4,
-      // falling back to any audio-only stream if m4a isn't listed.
-      const bestAacAudio = allFormats
-        .filter((f) => f.vcodec === "none" && f.acodec?.startsWith("mp4a") && f.ext === "m4a")
-        .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
-      const bestAnyAudio =
-        bestAacAudio ??
-        allFormats
-          .filter((f) => f.vcodec === "none" && typeof f.acodec === "string" && f.acodec !== "none" && f.format_id)
-          .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
-      const audioId = bestAnyAudio?.format_id;
-      const candidates = allFormats
-        .filter((f) =>
-          typeof f.format_id === "string" &&
-          isAllowedYouTubeFormatStr(f.format_id) &&
-          typeof f.vcodec === "string" &&
-          f.vcodec !== "none" &&
-          typeof f.acodec === "string" &&
-          (f.ext === "mp4" || f.ext === "webm") &&
-          (f.acodec !== "none" || audioId !== undefined)
-        )
-        .sort((a, b) =>
-          (b.height ?? 0) - (a.height ?? 0) ||
-          (b.tbr ?? 0) - (a.tbr ?? 0) ||
-          Number(b.acodec !== "none") - Number(a.acodec !== "none")
+    for (let profileIndex = 0; profileIndex < 2; profileIndex++) {
+      try {
+        const { stdout } = await execYtDlp(
+          [
+            "--dump-json",
+            "--no-playlist",
+            "--no-warnings",
+            "--no-check-certificates",
+            ...getYtDlpYouTubeProfileArgs(profileIndex),
+            "--socket-timeout", "10",
+            "--",
+            url,
+          ],
+          { timeout: profileIndex === 0 ? 18_000 : 15_000, maxBuffer: 8 * 1024 * 1024 },
         );
 
-      const seenHeights = new Set<number>();
-      const formats: YouTubeFormat[] = [];
+        const data = JSON.parse(stdout) as YtDlpOutput;
+        const allFormats = data.formats ?? [];
 
-      for (const f of candidates) {
-        const h = f.height ?? 0;
-        if (h < 144 || h > 4320 || seenHeights.has(h) || !f.format_id) continue;
-        const needsMux = f.acodec === "none";
-        const preset = `${h}p`;
-        seenHeights.add(h);
-        formats.push({
-          formatStr: preset,
-          qualityLabel: preset,
-          needsMux,
-        });
-      }
+        // Prefer AAC audio so high-resolution video-only streams can be muxed into MP4,
+        // falling back to any audio-only stream if m4a isn't listed.
+        const bestAacAudio = allFormats
+          .filter((f) => f.vcodec === "none" && f.acodec?.startsWith("mp4a") && f.ext === "m4a")
+          .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
+        const bestAnyAudio =
+          bestAacAudio ??
+          allFormats
+            .filter((f) => f.vcodec === "none" && typeof f.acodec === "string" && f.acodec !== "none" && f.format_id)
+            .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
+        const audioId = bestAnyAudio?.format_id;
+        const candidates = allFormats
+          .filter((f) =>
+            typeof f.format_id === "string" &&
+            isAllowedYouTubeFormatStr(f.format_id) &&
+            typeof f.vcodec === "string" &&
+            f.vcodec !== "none" &&
+            typeof f.acodec === "string" &&
+            (f.ext === "mp4" || f.ext === "webm") &&
+            (f.acodec !== "none" || audioId !== undefined)
+          )
+          .sort((a, b) =>
+            (b.height ?? 0) - (a.height ?? 0) ||
+            Number(b.vcodec?.startsWith("avc1")) - Number(a.vcodec?.startsWith("avc1")) ||
+            (b.tbr ?? 0) - (a.tbr ?? 0) ||
+            Number(b.acodec !== "none") - Number(a.acodec !== "none")
+          );
 
-      const result: YouTubeInfo = {
-        id: data.id ?? extractYouTubeVideoIdFromUrl(url) ?? "",
-        title: data.title ?? "YouTube Video",
-        thumbnail: pickBestThumbnail(data.thumbnail, undefined, data.id),
-        channelName: data.channel ?? data.uploader ?? "Unknown",
-        duration: data.duration ?? 0,
-        formats: formats.length > 0 ? formats : FALLBACK_YOUTUBE_FORMATS,
-        videoLimited: false,
-      };
-      if (youtubeInfoCache.size >= 200) {
-        const oldest = youtubeInfoCache.keys().next().value;
-        if (oldest) youtubeInfoCache.delete(oldest);
+        const seenHeights = new Set<number>();
+        const formats: YouTubeFormat[] = [];
+
+        for (const f of candidates) {
+          const h = f.height ?? 0;
+          if (h < 144 || h > 4320 || seenHeights.has(h) || !f.format_id) continue;
+          const needsMux = f.acodec === "none";
+          const preset = `${h}p`;
+          seenHeights.add(h);
+          formats.push({
+            formatStr: preset,
+            qualityLabel: preset,
+            needsMux,
+          });
+        }
+
+        const result: YouTubeInfo = {
+          id: data.id ?? extractYouTubeVideoIdFromUrl(url) ?? "",
+          title: data.title ?? "YouTube Video",
+          thumbnail: pickBestThumbnail(data.thumbnail, undefined, data.id),
+          channelName: data.channel ?? data.uploader ?? "Unknown",
+          duration: data.duration ?? 0,
+          formats: formats.length > 0 ? formats : FALLBACK_YOUTUBE_FORMATS,
+          videoLimited: false,
+        };
+        if (youtubeInfoCache.size >= 200) {
+          const oldest = youtubeInfoCache.keys().next().value;
+          if (oldest) youtubeInfoCache.delete(oldest);
+        }
+        youtubeInfoCache.set(cacheKey, { expiresAt: Date.now() + YOUTUBE_INFO_CACHE_TTL_MS, info: result });
+        return result;
+      } catch (err) {
+        const hitBot = isYouTubeBotCheckError(err);
+        if (hitBot) {
+          botChecked = true;
+          botCheckHits++;
+        }
+        logger.warn({ err, url, profileIndex, botChecked: hitBot }, "youtube: yt-dlp fetchInfo attempt failed");
+        if (botCheckHits >= 2) break;
       }
-      youtubeInfoCache.set(cacheKey, { expiresAt: Date.now() + YOUTUBE_INFO_CACHE_TTL_MS, info: result });
-      return result;
-    } catch (err) {
-      botChecked = isYouTubeBotCheckError(err);
-      logger.warn({ err, url, botChecked }, "youtube: yt-dlp fetchInfo failed, trying metadata fallback");
     }
 
     const fallback = await fetchYouTubeInfoFallback(url, botChecked);
@@ -449,16 +486,26 @@ export async function fetchYouTubeInfo(url: string): Promise<YouTubeInfo | null>
 const YOUTUBE_FORMAT_SELECTOR_RE = /^(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,23})(?:\+(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,23}))?$/;
 const YOUTUBE_HEIGHT_PRESET_RE = /^(\d{3,4})p$/;
 
+function buildHeightPresetSelector(height: string): string {
+  return (
+    `bestvideo[height<=${height}][vcodec^=avc1]+bestaudio[ext=m4a]/` +
+    `bestvideo[height<=${height}][ext=mp4]+bestaudio[ext=m4a]/` +
+    `bestvideo[height<=${height}]+bestaudio/` +
+    `best[height<=${height}][ext=mp4]/` +
+    `best[height<=${height}]/best`
+  );
+}
+
 const PRESET_VIDEO_FORMATS: Record<string, string> = {
-  best: "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
-  "2160p": "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160][ext=mp4]/best[height<=2160]/best",
-  "1440p": "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440][ext=mp4]/best[height<=1440]/best",
-  "1080p": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080][ext=mp4]/best[height<=1080]/best",
-  "720p": "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720][ext=mp4]/best[height<=720]/best",
-  "480p": "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480][ext=mp4]/best[height<=480]/best",
-  "360p": "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360][ext=mp4]/best[height<=360]/best",
-  "240p": "bestvideo[height<=240][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=240]+bestaudio/best[height<=240][ext=mp4]/best[height<=240]/best",
-  "144p": "bestvideo[height<=144][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=144]+bestaudio/best[height<=144][ext=mp4]/best[height<=144]/best",
+  best: "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best",
+  "2160p": buildHeightPresetSelector("2160"),
+  "1440p": buildHeightPresetSelector("1440"),
+  "1080p": buildHeightPresetSelector("1080"),
+  "720p": buildHeightPresetSelector("720"),
+  "480p": buildHeightPresetSelector("480"),
+  "360p": buildHeightPresetSelector("360"),
+  "240p": buildHeightPresetSelector("240"),
+  "144p": buildHeightPresetSelector("144"),
 };
 
 export function resolveYouTubeVideoFormatSelector(
@@ -469,7 +516,7 @@ export function resolveYouTubeVideoFormatSelector(
   const presetHeight = formatStr.match(YOUTUBE_HEIGHT_PRESET_RE)?.[1];
   if (presetHeight) {
     return hasFfmpeg
-      ? `bestvideo[height<=${presetHeight}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${presetHeight}]+bestaudio/best[height<=${presetHeight}][ext=mp4]/best[height<=${presetHeight}]/best`
+      ? buildHeightPresetSelector(presetHeight)
       : `best[height<=${presetHeight}][ext=mp4]/best[height<=${presetHeight}]/best`;
   }
   if (formatStr === "best" || relaxRawFormatId) {
@@ -1359,13 +1406,13 @@ async function downloadYouTubeViaCobalt(
   prefix: string,
   opts: { audio: boolean; quality?: string },
 ): Promise<{ tmpPath: string; extension: string; mimeType: string } | null> {
-  if (!hasConfiguredCobaltApi()) return null;
+  if (!isConfiguredCobaltAvailable()) return null;
   try {
     const qualityNum = opts.quality?.match(/(\d{3,4})/)?.[1];
     const result = await cobaltFetch(url, {
       downloadMode: opts.audio ? "audio" : "auto",
       ...(opts.audio ? { audioFormat: "mp3" } : { videoQuality: qualityNum || "720" }),
-      timeoutMs: 20_000,
+      timeoutMs: 10_000,
       apiUrl: process.env.COBALT_API_URL,
       apiKey: process.env.COBALT_API_KEY,
     });
@@ -1389,7 +1436,7 @@ async function downloadYouTubeViaCobalt(
     const upstream = await fetch(parsedCobaltUrl.toString(), {
       headers: { "User-Agent": YOUTUBE_USER_AGENT },
       redirect: "error",
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(90_000),
     });
     if (!upstream.ok || !upstream.body) return null;
     const ct = (upstream.headers.get("content-type") ?? "").toLowerCase();
@@ -1437,7 +1484,7 @@ export async function downloadYouTubeMuxed(url: string, formatStr: string): Prom
 
   const prefix = `yt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  // Try Cobalt first if configured and reachable
+  // Try Cobalt first if configured and healthy
   const fromCobalt = await downloadYouTubeViaCobalt(url, `${prefix}_cb`, {
     audio: false,
     quality: formatStr,
@@ -1457,7 +1504,9 @@ export async function downloadYouTubeMuxed(url: string, formatStr: string): Prom
       "--no-playlist",
       "--no-warnings",
       "--no-check-certificates",
+      "--socket-timeout", "15",
       ...getYtDlpYouTubeProfileArgs(profileIndex),
+      ...getYtDlpFfmpegArgs(ffmpegPath),
       "-o", outputTemplate,
     ];
     if (ffmpegPath) {
@@ -1476,7 +1525,7 @@ export async function downloadYouTubeMuxed(url: string, formatStr: string): Prom
         cleanupTempByPrefix(dir, prefix);
       }
       try {
-        await execYtDlp(buildArgs(i), { timeout: 600_000 });
+        await execYtDlp(buildArgs(i), { timeout: 120_000 });
         const found = findTempOutputByPrefix(dir, prefix);
         if (found) {
           return found.path;
@@ -1543,7 +1592,7 @@ export async function downloadYouTubeAudio(
   const dir = tmpdir();
   const ffmpegPath = await resolveFfmpegPath();
 
-  // Tier 1: Cobalt API (if configured and reachable)
+  // Tier 1: Cobalt API (if configured and healthy)
   const fromCobalt = await downloadYouTubeViaCobalt(url, `${prefix}_cb`, { audio: true });
   if (fromCobalt) {
     return fromCobalt;
@@ -1564,7 +1613,10 @@ export async function downloadYouTubeAudio(
       "--no-playlist",
       "--no-warnings",
       "--no-check-certificates",
+      "--socket-timeout",
+      "15",
       ...getYtDlpYouTubeProfileArgs(i),
+      ...getYtDlpFfmpegArgs(ffmpegPath),
       "-o",
       outputTemplate,
     ];
@@ -1574,7 +1626,7 @@ export async function downloadYouTubeAudio(
     args.push("--", url);
 
     try {
-      await execYtDlp(args, { timeout: 600_000 });
+      await execYtDlp(args, { timeout: 90_000 });
       const found = findTempOutputByPrefix(dir, prefix);
       if (found) {
         return {
@@ -1595,13 +1647,23 @@ export async function downloadYouTubeAudio(
   }
   logger.warn({ err: lastErr, url }, "youtube: direct yt-dlp audio failed, trying SoundCloud fallback");
 
-  // Tier 3: SoundCloud audio match fallback when YouTube blocks server IP
+  // Tier 3: SoundCloud audio match fallback when YouTube blocks server IP.
+  // Always prefer real YouTube oEmbed metadata over generic or short query placeholders.
   let fallbackTitle = metadata?.title?.trim() || "";
   let fallbackArtist = metadata?.artist?.trim() || "";
-  if (!fallbackTitle || fallbackTitle === "YouTube Video" || fallbackTitle === "YouTube Track") {
+  const isGenericTitle =
+    !fallbackTitle ||
+    fallbackTitle.length < 5 ||
+    fallbackTitle === "YouTube Video" ||
+    fallbackTitle === "YouTube Track";
+  if (isGenericTitle || !fallbackArtist) {
     const oembed = await fetchYouTubeOEmbedMeta(url);
-    if (oembed.title) fallbackTitle = oembed.title;
-    if (!fallbackArtist && oembed.author) fallbackArtist = oembed.author;
+    if (oembed.title && (isGenericTitle || oembed.title.length > fallbackTitle.length)) {
+      fallbackTitle = oembed.title;
+    }
+    if (!fallbackArtist && oembed.author) {
+      fallbackArtist = oembed.author;
+    }
   }
 
   if (fallbackTitle) {
@@ -1618,6 +1680,16 @@ export async function downloadYouTubeAudio(
   }
 
   logger.error({ err: lastErr, url }, "youtube: audio download error");
+  if (isYouTubeBotCheckError(lastErr)) {
+    const videoId = extractYouTubeVideoIdFromUrl(url);
+    const openUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : "https://www.youtube.com/";
+    throw new YouTubeBotCheckError(
+      hasYouTubeServerAuth()
+        ? "YouTube rejected the server's configured session or cookies. Refresh YOUTUBE_COOKIES or COBALT_API_URL on the server."
+        : "YouTube blocked direct audio downloads from this server IP. Download inside the Android app or configure YOUTUBE_COOKIES on the server.",
+      openUrl,
+    );
+  }
   throw lastErr instanceof Error
     ? lastErr
     : new Error("Could not download YouTube audio right now.");

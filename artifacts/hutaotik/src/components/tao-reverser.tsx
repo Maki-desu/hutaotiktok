@@ -10,7 +10,6 @@ import {
   Repeat2,
   Rewind,
   Share2,
-  Upload,
   Volume2,
   VolumeX,
   X,
@@ -278,7 +277,7 @@ export function TaoReverserSection({
   return (
     <div
       data-testid="tao-reverser-section"
-      className="bg-card rounded-3xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm"
+      className="bg-card rounded-3xl border border-border/75 p-4 sm:p-6 space-y-5 shadow-sm"
     >
       <input
         ref={fileInputRef}
@@ -295,29 +294,29 @@ export function TaoReverserSection({
           type="button"
           data-testid="tao-reverser-pick-btn"
           onClick={() => void handleOpenPicker()}
-          className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/70 transition-all py-10 px-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
+          className="w-full min-h-[210px] rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] hover:bg-primary/[0.08] hover:border-primary/60 transition-all px-6 py-10 flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer"
         >
-          <div className="w-14 h-14 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
             <Rewind className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-base font-bold text-foreground">Tap to select a video to reverse</p>
+            <p className="text-base font-bold text-foreground">Select a video to reverse</p>
             <p className="text-xs text-muted-foreground max-w-sm">
-              MP4, MOV, WebM, or MKV · Flip video &amp; audio backwards or create a seamless Boomerang
+              MP4, MOV, WebM, or MKV · Reverse playback or create a Boomerang
             </p>
           </div>
         </button>
       ) : (
-        <div className="space-y-4">
-          {/* File Header + Switch Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                <FileVideo className="w-4 h-4" />
+        <div className="space-y-5">
+          {/* Flat File Header */}
+          <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-border/60">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                <FileVideo className="w-5 h-5" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-foreground truncate">{selectedFile.name}</p>
-                <p className="text-xs text-muted-foreground font-mono tabular-nums truncate">
+                <p className="mt-0.5 text-xs text-muted-foreground font-mono tabular-nums truncate">
                   {formatBytes(selectedFile.size)}
                   {durationSeconds > 0 ? ` · ${formatMediaTime(durationSeconds)}` : ""}
                   {videoDimensions ? ` · ${videoDimensions.width}×${videoDimensions.height}` : ""}
@@ -334,7 +333,6 @@ export function TaoReverserSection({
                 onClick={() => void handleOpenPicker()}
                 className="h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 mr-1.5" />
                 Change
               </Button>
               <Button
@@ -351,13 +349,13 @@ export function TaoReverserSection({
             </div>
           </div>
 
-          {/* Before / After Preview Switcher (when reversed output exists) */}
+          {/* Before / After Preview Switcher */}
           {reversedOutput && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
                 role="tablist"
                 aria-label="Preview version"
-                className="inline-flex items-center gap-1 rounded-xl border border-border/80 bg-background/70 p-1"
+                className="inline-flex items-center gap-1 rounded-xl bg-muted/50 p-1"
               >
                 <button
                   type="button"
@@ -365,13 +363,13 @@ export function TaoReverserSection({
                   aria-selected={previewTab === "reversed"}
                   data-testid="tao-reverser-preview-reversed"
                   onClick={() => setPreviewTab("reversed")}
-                  className={`h-9 rounded-lg px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`h-9 rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     previewTab === "reversed"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {mode === "boomerang" ? "Boomerang Output" : "Reversed Output"}
+                  {mode === "boomerang" ? "Boomerang" : "Reversed"}
                 </button>
                 <button
                   type="button"
@@ -379,13 +377,13 @@ export function TaoReverserSection({
                   aria-selected={previewTab === "original"}
                   data-testid="tao-reverser-preview-original"
                   onClick={() => setPreviewTab("original")}
-                  className={`h-9 rounded-lg px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`h-9 rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     previewTab === "original"
                       ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  Original Video
+                  Original
                 </button>
               </div>
 
@@ -395,7 +393,7 @@ export function TaoReverserSection({
             </div>
           )}
 
-          {/* Big Custom Studio Video Player */}
+          {/* Custom Studio Video Player */}
           {activeVideoSrc && (
             <div className="relative">
               <CustomVideoPreview
@@ -406,7 +404,7 @@ export function TaoReverserSection({
                     ? `${mode === "boomerang" ? "Boomerang" : "Reversed"} · ${selectedFile.name}`
                     : selectedFile.name
                 }
-                subtitle={showingReversed ? filterSummary : "Original source clip"}
+                subtitle={showingReversed ? filterSummary : "Original clip"}
                 size="large"
                 preload="metadata"
                 loop={mode === "boomerang" && showingReversed}
@@ -428,7 +426,7 @@ export function TaoReverserSection({
                   <div className="w-full max-w-xs space-y-1.5 text-center">
                     <p className="flex items-center justify-between gap-2 font-mono text-xs font-bold text-primary">
                       <span className="truncate">{reverseProgress.status || "Reversing video…"}</span>
-                      <span className="shrink-0">{reverseProgress.percent}%</span>
+                      <span className="shrink-0 tabular-nums">{reverseProgress.percent}%</span>
                     </p>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
                       <div
@@ -444,10 +442,10 @@ export function TaoReverserSection({
 
           {/* Playback Mode (Reverse vs Boomerang) */}
           <div className="space-y-1.5">
-            <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Playback Mode
+            <span className="block text-xs font-semibold text-muted-foreground">
+              Playback mode
             </span>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted/45 p-1">
               {REVERSE_MODE_OPTIONS.map((opt) => {
                 const active = mode === opt.id;
                 const Icon = opt.id === "boomerang" ? Repeat2 : Rewind;
@@ -461,25 +459,14 @@ export function TaoReverserSection({
                       setMode(opt.id);
                       clearReversedResult();
                     }}
-                    className={`flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-all cursor-pointer min-h-[56px] ${
+                    className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all cursor-pointer min-h-[44px] ${
                       active
-                        ? "border-primary bg-primary/10 text-foreground shadow-sm"
-                        : "border-border/80 bg-background/50 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:bg-background/60 hover:text-foreground"
                     }`}
                   >
-                    <span
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                        active ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold leading-tight text-foreground">{opt.label}</p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                        {opt.description}
-                      </p>
-                    </div>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{opt.label}</span>
                   </button>
                 );
               })}
@@ -487,12 +474,12 @@ export function TaoReverserSection({
           </div>
 
           {/* Audio Handling & Speed Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <span className="block px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Audio Track
+              <span className="block text-xs font-semibold text-muted-foreground">
+                Audio track
               </span>
-              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-background/55 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-2xl bg-muted/45 p-1">
                 {REVERSE_AUDIO_OPTIONS.map((opt) => {
                   const active = audioMode === opt.id;
                   return (
@@ -505,18 +492,18 @@ export function TaoReverserSection({
                         setAudioMode(opt.id);
                         clearReversedResult();
                       }}
-                      className={`flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                      className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         active
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       {opt.id === "mute" ? (
-                        <VolumeX className="h-3.5 w-3.5" />
+                        <VolumeX className="h-3.5 w-3.5 shrink-0" />
                       ) : (
-                        <Volume2 className="h-3.5 w-3.5" />
+                        <Volume2 className="h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span className="truncate">
+                      <span>
                         {opt.id === "reverse" ? "Reverse" : opt.id === "mute" ? "Mute" : "Keep"}
                       </span>
                     </button>
@@ -526,18 +513,18 @@ export function TaoReverserSection({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1">
-                  <Gauge className="h-3 w-3 text-primary" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground inline-flex items-center gap-1.5">
+                  <Gauge className="h-3.5 w-3.5 text-primary" />
                   Speed
                 </span>
                 {estimatedDuration > 0 && (
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    Output ~{formatMediaTime(estimatedDuration)}
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    ~{formatMediaTime(estimatedDuration)}
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-border/80 bg-background/55 p-1">
+              <div className="grid grid-cols-4 gap-1 rounded-2xl bg-muted/45 p-1">
                 {REVERSE_SPEED_OPTIONS.map((spd) => {
                   const active = speed === spd;
                   return (
@@ -582,7 +569,7 @@ export function TaoReverserSection({
           )}
 
           {savedInfo && !isSaving && (
-            <div className="animate-success-pop flex items-start gap-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-3">
+            <div className="animate-success-pop flex items-start gap-2.5 rounded-2xl bg-emerald-500/10 px-3.5 py-3">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-bold text-emerald-400">
@@ -602,7 +589,7 @@ export function TaoReverserSection({
               data-testid="tao-reverser-run-btn"
               disabled={isReversing || !selectedFile}
               onClick={() => void handleReverse()}
-              className="w-full h-12 rounded-2xl text-sm font-bold gap-2 shadow-md shadow-primary/20 cursor-pointer"
+              className="w-full h-12 rounded-2xl text-sm font-bold gap-2 shadow-sm cursor-pointer"
             >
               {isReversing ? (
                 <>
@@ -624,7 +611,7 @@ export function TaoReverserSection({
               )}
             </Button>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
               <Button
                 type="button"
                 data-testid="tao-reverser-save-btn"

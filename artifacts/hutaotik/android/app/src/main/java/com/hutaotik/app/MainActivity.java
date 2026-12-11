@@ -1061,9 +1061,38 @@ public class MainActivity extends BridgeActivity {
                         task.checkCancelled();
                         File output = findYouTubeOutput(outputDir, "audio".equals(formatStr));
                         task.updateProgress(95, 0, 0, -1, "Saving to device folder…");
-                        String safeName = filename != null ? filename.trim() : "youtube_video.mp4";
-                        boolean isAudio = safeName.toLowerCase(Locale.ROOT).endsWith(".m4a");
+                        boolean isAudio = "audio".equals(formatStr);
+                        String outputLower = output.getName().toLowerCase(Locale.ROOT);
+                        String actualExt = isAudio ? "m4a" : "mp4";
                         String mime = isAudio ? "audio/mp4" : "video/mp4";
+                        if (isAudio) {
+                            if (outputLower.endsWith(".mp3")) {
+                                actualExt = "mp3";
+                                mime = "audio/mpeg";
+                            } else if (outputLower.endsWith(".opus")) {
+                                actualExt = "opus";
+                                mime = "audio/ogg";
+                            } else if (outputLower.endsWith(".webm")) {
+                                actualExt = "webm";
+                                mime = "audio/webm";
+                            } else if (outputLower.endsWith(".aac")) {
+                                actualExt = "aac";
+                                mime = "audio/aac";
+                            }
+                        } else if (outputLower.endsWith(".webm")) {
+                            actualExt = "webm";
+                            mime = "video/webm";
+                        } else if (outputLower.endsWith(".mkv")) {
+                            actualExt = "mkv";
+                            mime = "video/x-matroska";
+                        }
+                        String safeName = filename != null && !filename.trim().isEmpty()
+                            ? filename.trim()
+                            : (isAudio ? "youtube_audio." + actualExt : "youtube_video." + actualExt);
+                        if (!safeName.toLowerCase(Locale.ROOT).endsWith("." + actualExt)) {
+                            int dot = safeName.lastIndexOf('.');
+                            safeName = (dot > 0 ? safeName.substring(0, dot) : safeName) + "." + actualExt;
+                        }
                         Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, output, safeName, folderName, mime);
                         task.updateProgress(100, output.length(), output.length(), -1, "Saved to device folder");
                         task.markCompleted(safeName, savedUri, mime);
@@ -2584,9 +2613,9 @@ public class MainActivity extends BridgeActivity {
 
     private static final YouTubeClientProfile[] YOUTUBE_CLIENT_PROFILES = new YouTubeClientProfile[] {
         new YouTubeClientProfile("youtube:skip=translated_subs", false, "standard stream"),
+        new YouTubeClientProfile("youtube:player_client=android_vr,ios;skip=translated_subs", false, "mobile native stream"),
         new YouTubeClientProfile("youtube:player_client=tv,web_safari;skip=translated_subs", true, "TV/Safari stream"),
-        new YouTubeClientProfile("youtube:player_client=android_vr,mweb,web_embedded;skip=translated_subs", false, "mobile fallback stream"),
-        new YouTubeClientProfile("youtube:player_client=ios,android;skip=translated_subs", true, "direct mobile stream"),
+        new YouTubeClientProfile("youtube:player_client=android,mweb,web_embedded;skip=translated_subs", true, "fallback mobile stream"),
     };
 
     private YoutubeDLRequest createYouTubeProfileRequest(
@@ -2672,7 +2701,7 @@ public class MainActivity extends BridgeActivity {
         DownloadForegroundService.TaskContext task
     ) throws Exception {
         Throwable lastErr = null;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < YOUTUBE_CLIENT_PROFILES.length; i++) {
             if (task != null) task.checkCancelled();
             try {
                 VideoInfo info = YoutubeDL.getInstance().getInfo(
@@ -2681,7 +2710,7 @@ public class MainActivity extends BridgeActivity {
                 if (info != null && info.getFormats() != null && !info.getFormats().isEmpty()) {
                     return info;
                 }
-                if (info != null && i == 2) {
+                if (info != null && i == YOUTUBE_CLIENT_PROFILES.length - 1) {
                     return info;
                 }
             } catch (java.util.concurrent.CancellationException cancelled) {
@@ -2717,13 +2746,14 @@ public class MainActivity extends BridgeActivity {
         }
         if (isHeightPresetFormatStr(formatStr)) {
             String height = formatStr.substring(0, formatStr.length() - 1);
-            return "bestvideo[height<=" + height + "][ext=mp4]+bestaudio[ext=m4a]/" +
+            return "bestvideo[height<=" + height + "][vcodec^=avc1]+bestaudio[ext=m4a]/" +
+                "bestvideo[height<=" + height + "][ext=mp4]+bestaudio[ext=m4a]/" +
                 "bestvideo[height<=" + height + "]+bestaudio/" +
                 "best[height<=" + height + "][ext=mp4]/" +
                 "best[height<=" + height + "]/best";
         }
         if ("best".equals(formatStr) || relaxRawFormatId) {
-            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best";
+            return "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best";
         }
         return formatStr;
     }
