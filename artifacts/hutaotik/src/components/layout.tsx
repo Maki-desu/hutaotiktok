@@ -68,6 +68,8 @@ import {
   WebAppDownloadBanner,
   useResolvedWebAppDownload,
 } from "@/components/web-app-download-banner";
+import { ScheduledEventBanner } from "@/components/scheduled-event-banner";
+import { FirstTimeOnboarding } from "@/components/first-time-onboarding";
 import { isWebEdition } from "@/lib/web-edition";
 import {
   applyExternalAppIdentity,
@@ -759,12 +761,18 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
+      {/* ── Scheduled Maintenance / Event Countdown Banner (auto-expires) ── */}
+      <ScheduledEventBanner />
+
       {/* ── Main Content ──────────────────────────────── */}
       <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5">
         <WebAppDownloadBanner currentPath={location} />
         {!webMode && <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />}
         {children}
       </main>
+
+      {/* ── First-Time 3-Step Welcome Onboarding ──────── */}
+      <FirstTimeOnboarding />
 
       <Dialog>
         <DialogTrigger asChild>

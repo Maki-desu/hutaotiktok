@@ -1,5 +1,11 @@
 import { Router, type IRouter } from "express";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Readable } from "stream";
+import { pipeline } from "node:stream/promises";
+import { parseTrimRange, trimMediaFileWithFfmpeg } from "../lib/media-trim";
 
 const router: IRouter = Router();
 const TIKTOK_MEDIA_DOMAINS = [
@@ -76,6 +82,7 @@ async function fetchMedia(url: URL, signal?: AbortSignal): Promise<Response> {
 router.get("/proxy-download", async (req, res): Promise<void> => {
   const requestedUrl = req.query.url;
   const filename = typeof req.query.filename === "string" ? req.query.filename : "download";
+  const trimRange = parseTrimRange(req.query.startSec, req.query.endSec);
 
   if (typeof requestedUrl !== "string" || !requestedUrl) {
     res.status(400).json({ error: "URL required" });
@@ -117,6 +124,43 @@ router.get("/proxy-download", async (req, res): Promise<void> => {
 
     if (abortController.signal.aborted) {
       await upstream.body.cancel().catch(() => {});
+      return;
+    }
+
+    // Optional server-side FFmpeg clip trimming when startSec / endSec are requested
+    if (trimRange) {
+      const contentType = upstream.headers.get("content-type") || "video/mp4";
+      const isAudio = contentType.includes("audio") || /\.mp3$/i.test(safeFilename);
+      const ext = isAudio ? "mp3" : "mp4";
+      const rawTmp = path.join(
+        os.tmpdir(),
+        `hutaotik-src-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${ext}`,
+      );
+      let trimmedPath: string | null = null;
+      try {
+        const srcStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+        await pipeline(srcStream, fs.createWriteStream(rawTmp));
+        trimmedPath = await trimMediaFileWithFfmpeg(rawTmp, trimRange, {
+          audioOnly: isAudio,
+          extension: ext,
+        });
+        const stat = await fs.promises.stat(trimmedPath);
+        res.setHeader("Content-Type", isAudio ? "audio/mpeg" : "video/mp4");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Length, Content-Type");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename*=UTF-8''${encodeURIComponent(safeFilename)}`,
+        );
+        res.setHeader("Content-Length", String(stat.size));
+        res.flushHeaders?.();
+        const readStream = fs.createReadStream(trimmedPath);
+        nodeStream = readStream;
+        await pipeline(readStream, res);
+      } finally {
+        await fs.promises.unlink(rawTmp).catch(() => {});
+        if (trimmedPath) await fs.promises.unlink(trimmedPath).catch(() => {});
+      }
       return;
     }
 

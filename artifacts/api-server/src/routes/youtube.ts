@@ -10,8 +10,14 @@ import {
   streamTempFile,
   YouTubeBotCheckError,
 } from "../lib/youtube";
+import fs from "node:fs";
 import { logger } from "../lib/logger";
 import { db, adminSettingsTable } from "@workspace/db";
+import {
+  fetchYouTubeSubtitles,
+  parseTrimRange,
+  trimMediaFileWithFfmpeg,
+} from "../lib/media-trim";
 
 const router: IRouter = Router();
 
@@ -134,6 +140,8 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
     return;
   }
 
+  const trimRange = parseTrimRange(req.query.startSec, req.query.endSec);
+
   // ── Audio: Cobalt / yt-dlp / SoundCloud fallback → MP3/M4A ────────────────
   if (audio) {
     try {
@@ -142,13 +150,22 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
         artist: artistParam || undefined,
         durationSec,
       });
+      const outExt = extension || "mp3";
+      let finalPath = tmpPath;
+      if (trimRange) {
+        finalPath = await trimMediaFileWithFfmpeg(tmpPath, trimRange, {
+          audioOnly: true,
+          extension: outExt,
+        });
+        await fs.promises.unlink(tmpPath).catch(() => {});
+      }
       res.setHeader("Content-Type", mimeType || "audio/mpeg");
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${extension || "mp3"}`)}`
+        `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.${outExt}`)}`
       );
-      await streamTempFile(tmpPath, res);
+      await streamTempFile(finalPath, res);
     } catch (err) {
       logger.error({ err, url }, "youtube: audio route error");
       if (!res.headersSent) {
@@ -178,13 +195,21 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
   const filename = `${safeTitle}${quality ? ` - ${quality}` : ""}.mp4`;
   try {
     const tmpPath = await downloadYouTubeMuxed(url, formatStr);
+    let finalPath = tmpPath;
+    if (trimRange) {
+      finalPath = await trimMediaFileWithFfmpeg(tmpPath, trimRange, {
+        audioOnly: false,
+        extension: "mp4",
+      });
+      await fs.promises.unlink(tmpPath).catch(() => {});
+    }
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
     );
-    await streamTempFile(tmpPath, res);
+    await streamTempFile(finalPath, res);
   } catch (err) {
     logger.error({ err, url, formatStr }, "youtube: video download error");
     if (!res.headersSent) {
@@ -201,6 +226,57 @@ router.get("/youtube/download", async (req, res): Promise<void> => {
     } else {
       res.destroy(err instanceof Error ? err : undefined);
     }
+  }
+});
+
+router.get("/youtube/subtitles", async (req, res): Promise<void> => {
+  const url = typeof req.query.url === "string" ? req.query.url.trim() : "";
+  const format = req.query.format === "vtt" ? "vtt" : "srt";
+  const lang = typeof req.query.lang === "string" ? req.query.lang.trim() : "en";
+  const titleParam = typeof req.query.title === "string" ? req.query.title : "YouTube Subtitles";
+  const safeTitle =
+    titleParam.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 80) || "YouTube Subtitles";
+
+  if (!url || !isYouTubeUrl(url)) {
+    res.status(400).json({ error: "A valid YouTube video URL is required." });
+    return;
+  }
+
+  let videoId = "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("youtu.be")) {
+      videoId = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+    } else if (parsed.pathname.startsWith("/shorts/")) {
+      videoId = parsed.pathname.split("/")[2] || "";
+    } else {
+      videoId = parsed.searchParams.get("v") || "";
+    }
+  } catch {
+    videoId = "";
+  }
+
+  if (!videoId) {
+    res.status(400).json({ error: "Could not identify YouTube video ID." });
+    return;
+  }
+
+  try {
+    const sub = await fetchYouTubeSubtitles(videoId, format, lang);
+    if (!sub) {
+      res.status(404).json({ error: "No captions or subtitles are available for this video." });
+      return;
+    }
+    res.setHeader("Content-Type", format === "vtt" ? "text/vtt; charset=utf-8" : "application/x-subrip; charset=utf-8");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename*=UTF-8''${encodeURIComponent(`${safeTitle} (${sub.language}).${sub.format}`)}`,
+    );
+    res.send(sub.content);
+  } catch (err) {
+    logger.warn({ err, videoId }, "youtube: subtitle fetch failed");
+    res.status(502).json({ error: "Could not fetch subtitles right now." });
   }
 });
 

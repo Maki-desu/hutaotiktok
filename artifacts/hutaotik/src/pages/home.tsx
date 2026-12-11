@@ -51,6 +51,15 @@ import {
   SiSpotify,
 } from "react-icons/si";
 import { CompanionMascot } from "@/components/companion-mascot";
+import { DownloadOptionsBar } from "@/components/download-options-bar";
+import { DuplicateDownloadBadge } from "@/components/duplicate-download-badge";
+import { LobbyPollWidget } from "@/components/lobby-poll-widget";
+import {
+  resolveDownloadFilename,
+  validateClipTrimSelection,
+  type ClipTrimSelection,
+} from "@/lib/downloader-enhancements";
+import { emitMascotReaction } from "@/lib/companion-quotes";
 import {
   DOWNLOAD_PLATFORMS,
   getActiveDownloaderNote,
@@ -277,6 +286,15 @@ export default function Home() {
   const activeAnnouncements = Array.isArray(announcements) ? announcements : [];
 
   const [isZipping, setIsZipping] = useState(false);
+  const [tiktokTrim, setTiktokTrim] = useState<ClipTrimSelection>({
+    enabled: false,
+    startInput: "",
+    endInput: "",
+  });
+
+  useEffect(() => {
+    setTiktokTrim({ enabled: false, startInput: "", endInput: "" });
+  }, [submittedByPlatform.tiktok]);
 
   const fetchMutation = useFetchTiktokVideo({
     mutation: {
@@ -811,8 +829,23 @@ export default function Home() {
       return;
     }
 
+    const trimCheck = !video.isPhoto
+      ? validateClipTrimSelection(tiktokTrim, video.duration ?? undefined)
+      : { valid: true, active: false, startSec: null, endSec: null, error: null };
+    if (!trimCheck.valid) {
+      toast({
+        title: "Invalid trim timestamps",
+        description: trimCheck.error || "Check your start and end time.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsDownloadingInApp(true);
-    setDownloadProgress({ percent: 0, status: "Connecting to TikTok…" });
+    setDownloadProgress({
+      percent: 0,
+      status: trimCheck.active ? "Trimming TikTok clip on server…" : "Connecting to TikTok…",
+    });
     setDownloadSuccessInfo(null);
 
     try {
@@ -835,14 +868,30 @@ export default function Home() {
         .substring(0, 50)
         .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
         .trim();
-      const filename = `${video.authorUsername}_${safeTitle}.${ext}`;
-
-      const requestUrl = apiUrl(
-        `/api/proxy-download?${new URLSearchParams({ url: downloadUrl, filename }).toString()}`
+      const defaultFilename = `${video.authorUsername}_${safeTitle}.${ext}`;
+      const filename = resolveDownloadFilename(
+        defaultFilename,
+        {
+          title: video.title,
+          creator: video.authorUsername || video.author,
+          platform: "tiktok",
+          quality: quality === "audio" ? "MP3" : quality.toUpperCase(),
+          id: video.id,
+        },
+        ext,
       );
+
+      const proxyParams = new URLSearchParams({ url: downloadUrl, filename });
+      if (trimCheck.active && trimCheck.startSec !== null) {
+        proxyParams.set("startSec", String(trimCheck.startSec));
+        if (trimCheck.endSec !== null) {
+          proxyParams.set("endSec", String(trimCheck.endSec));
+        }
+      }
+      const requestUrl = apiUrl(`/api/proxy-download?${proxyParams.toString()}`);
       const mimeType = quality === "audio" ? "audio/mpeg" : "video/mp4";
 
-      if (isNativeBackgroundDownloadAvailable() && (downloadUrl.startsWith("https://") || requestUrl.startsWith("https://"))) {
+      if (!trimCheck.active && isNativeBackgroundDownloadAvailable() && (downloadUrl.startsWith("https://") || requestUrl.startsWith("https://"))) {
         const primaryNativeUrl = downloadUrl.startsWith("https://") ? downloadUrl : requestUrl;
         const fallbackNativeUrl =
           primaryNativeUrl !== requestUrl && requestUrl.startsWith("https://")
@@ -900,6 +949,7 @@ export default function Home() {
       });
 
       setDownloadSuccessInfo({ filename, folder: folderName });
+      emitMascotReaction("download_complete");
 
       toast({
         title: "Download Complete!",
@@ -1048,6 +1098,9 @@ export default function Home() {
 
   return (
     <div className="space-y-5">
+
+      {/* ── LIVE LOBBY POLL BUTTON (auto-appears when an active poll is detected) ── */}
+      <LobbyPollWidget />
 
       {/* ── PASTE LINK / SECTION SELECTOR card ─────────────────────────── */}
       <div className="animate-card-bounce-in bg-card rounded-2xl border border-border/80 p-5 space-y-3.5 shadow-sm">
@@ -1473,6 +1526,8 @@ export default function Home() {
             )}
           </Button>
         </div>
+
+        <DuplicateDownloadBadge url={url || submittedUrl} />
 
         <div className="flex items-center justify-between gap-2">
           <Button
@@ -2056,6 +2111,25 @@ export default function Home() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              <div className="px-4 pb-3">
+                <DownloadOptionsBar
+                  platform="tiktok"
+                  title={video.title || "TikTok Video"}
+                  creator={video.authorUsername || video.author}
+                  thumbnailUrl={video.thumbnail}
+                  sourceUrl={submittedByPlatform.tiktok || urlsByPlatform.tiktok}
+                  mediaId={video.id}
+                  durationSec={video.duration ?? undefined}
+                  qualityLabel={quality === "audio" ? "MP3" : quality.toUpperCase()}
+                  extension={quality === "audio" ? "mp3" : "mp4"}
+                  allowTrim={!video.isPhoto}
+                  trim={tiktokTrim}
+                  onTrimChange={setTiktokTrim}
+                  allowSubtitles
+                  folderName={folderName}
+                />
               </div>
 
               {/* ── ANIMATED DOWNLOADING BANNER / PROGRESS VISUAL ───────────────── */}

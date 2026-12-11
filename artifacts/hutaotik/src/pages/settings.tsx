@@ -167,6 +167,11 @@ import {
   type PerformanceMode,
   type VisualEffectsPreferences,
 } from "@/lib/visual-effects";
+import {
+  loadCompanionReactionsEnabled,
+  saveCompanionReactionsEnabled,
+} from "@/lib/companion-quotes";
+import { requestOnboardingReplay } from "@/lib/onboarding";
 
 const COLOR_PRESETS: {
   id: string;
@@ -372,6 +377,9 @@ export default function Settings() {
   const [clearingCache, setClearingCache] = useState(false);
   const [externalIdentitySync, setExternalIdentitySync] = useState<boolean>(() =>
     loadExternalIdentitySync(),
+  );
+  const [companionReactionsEnabled, setCompanionReactionsEnabled] = useState<boolean>(() =>
+    loadCompanionReactionsEnabled(),
   );
   const { toast } = useToast();
   const { openMediaPicker } = useHutaoMediaPicker();
@@ -997,6 +1005,33 @@ export default function Settings() {
                 checked={companionBrandingSync}
                 onCheckedChange={toggleCompanionBrandingSync}
                 aria-label="Match banner and icon to character"
+              />
+            </div>
+
+            <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
+              <label
+                htmlFor="companion-reactions-switch"
+                className="cursor-pointer space-y-0.5"
+              >
+                <span className="block text-xs font-medium text-foreground">
+                  Interactive mascot reactions &amp; tap quotes
+                </span>
+                <span className="block text-[11px] leading-tight text-muted-foreground">
+                  Tap your pixel companion for cute tips, quotes, and download cheers
+                </span>
+              </label>
+              <Switch
+                id="companion-reactions-switch"
+                data-testid="companion-reactions-switch"
+                checked={companionReactionsEnabled}
+                onCheckedChange={(checked) => {
+                  const saved = saveCompanionReactionsEnabled(checked);
+                  setCompanionReactionsEnabled(saved);
+                  toast({
+                    title: saved ? "Mascot reactions enabled" : "Mascot reactions muted",
+                  });
+                }}
+                aria-label="Interactive mascot reactions and tap quotes"
               />
             </div>
 
@@ -2324,6 +2359,24 @@ export default function Settings() {
             </button>
           </div>
         </SettingsAccordion>
+
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card px-4 py-3 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-foreground">First-Time Welcome Guide</p>
+            <p className="text-[11px] text-muted-foreground">
+              Replay the 3-step companion, theme &amp; tools tour anytime.
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-replay-onboarding"
+            onClick={() => requestOnboardingReplay()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Replay Tour</span>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -24,6 +24,8 @@ import customPushRouter from "./custom-push";
 import databaseRouter from "./database";
 import cloudBroadcastsRouter from "./cloud-broadcasts";
 import spotifyRouter from "./spotify";
+import pollsRouter from "./polls";
+import eventBannerRouter from "./event-banner";
 
 const router: IRouter = Router();
 
@@ -52,5 +54,7 @@ router.use(customPushRouter);
 router.use(databaseRouter);
 router.use(cloudBroadcastsRouter);
 router.use(spotifyRouter);
+router.use(pollsRouter);
+router.use(eventBannerRouter);
 
 export default router;

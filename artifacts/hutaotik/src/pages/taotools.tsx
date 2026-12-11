@@ -6,8 +6,11 @@ import {
   ChevronDown,
   Crop,
   FolderCheck,
+  Images,
+  Maximize2,
   Rewind,
   Tags,
+  VolumeX,
   Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,10 +21,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { TaoAudioMuteSection } from "@/components/tao-audio-mute";
+import { TaoBatchImagesSection } from "@/components/tao-batch-images";
 import { TaoCompressorSection } from "@/components/tao-compressor";
 import { TaoConverterSection } from "@/components/tao-converter";
 import { TaoCropperSection } from "@/components/tao-cropper";
 import { TaoMetadataSection } from "@/components/tao-metadata";
+import { TaoPresetSizerSection } from "@/components/tao-preset-sizer";
 import { TaoReverserSection } from "@/components/tao-reverser";
 import { CompanionMascot } from "@/components/companion-mascot";
 import {
@@ -31,7 +37,15 @@ import {
 } from "@/lib/download-folder";
 import { useToast } from "@/hooks/use-toast";
 
-export type TaotoolsTab = "converter" | "cropper" | "compressor" | "reverser" | "metadata";
+export type TaotoolsTab =
+  | "converter"
+  | "cropper"
+  | "compressor"
+  | "reverser"
+  | "metadata"
+  | "audiomute"
+  | "presetsizer"
+  | "batchimages";
 
 const TAOTOOLS_OPTIONS: Array<{
   id: TaotoolsTab;
@@ -80,6 +94,30 @@ const TAOTOOLS_OPTIONS: Array<{
     summary: "Metadata viewer & lossless audio tag changer",
     icon: Tags,
     testId: "taotools-tab-metadata",
+  },
+  {
+    id: "audiomute",
+    label: "Audio / Mute",
+    shortLabel: "Audio/Mute",
+    summary: "Extract WAV/audio or strip sound for silent clips",
+    icon: VolumeX,
+    testId: "taotools-tab-audiomute",
+  },
+  {
+    id: "presetsizer",
+    label: "Preset Sizer",
+    shortLabel: "Presets",
+    summary: "Discord 10/50MB, 1:1 PFP, 16:9 & 9:16, 512px sticker",
+    icon: Maximize2,
+    testId: "taotools-tab-presetsizer",
+  },
+  {
+    id: "batchimages",
+    label: "Batch Images",
+    shortLabel: "Batch Img",
+    summary: "Convert & shrink up to 20 photos at once (ZIP)",
+    icon: Images,
+    testId: "taotools-tab-batchimages",
   },
 ];
 
@@ -274,6 +312,42 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
           className={activeTab === "metadata" ? "animate-card-bounce-in" : "hidden"}
         >
           <TaoMetadataSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+
+        <div
+          data-testid="taotools-panel-audiomute"
+          hidden={activeTab !== "audiomute"}
+          aria-hidden={activeTab !== "audiomute"}
+          className={activeTab === "audiomute" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoAudioMuteSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+
+        <div
+          data-testid="taotools-panel-presetsizer"
+          hidden={activeTab !== "presetsizer"}
+          aria-hidden={activeTab !== "presetsizer"}
+          className={activeTab === "presetsizer" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoPresetSizerSection
+            folderName={folderName}
+            onOpenFolderPicker={handleOpenFolderPicker}
+          />
+        </div>
+
+        <div
+          data-testid="taotools-panel-batchimages"
+          hidden={activeTab !== "batchimages"}
+          aria-hidden={activeTab !== "batchimages"}
+          className={activeTab === "batchimages" ? "animate-card-bounce-in" : "hidden"}
+        >
+          <TaoBatchImagesSection
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />

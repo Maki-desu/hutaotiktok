@@ -34,6 +34,9 @@ import {
 } from "@/lib/social-native";
 import { useToast } from "@/hooks/use-toast";
 import { isWebEdition } from "@/lib/web-edition";
+import { DownloadOptionsBar } from "@/components/download-options-bar";
+import { resolveDownloadFilename } from "@/lib/downloader-enhancements";
+import { emitMascotReaction } from "@/lib/companion-quotes";
 
 export type SocialSectionPlatform = SocialVideoPlatform | "reddit" | "threads";
 
@@ -374,7 +377,18 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
     else if (blob.type.includes("image/gif")) ext = "gif";
     else if (blob.type.includes("image/jpeg")) ext = "jpg";
 
-    const filename = `${safeTitle}.${ext}`;
+    const defaultFilename = `${safeTitle}.${ext}`;
+    const filename = resolveDownloadFilename(
+      defaultFilename,
+      {
+        title: info?.title || safeTitle,
+        creator: info?.channelName,
+        platform,
+        quality: isImage ? "Original" : info?.height ? `${info.height}p` : "HD",
+        id: info?.id,
+      },
+      ext,
+    );
     await saveBlobToDevice(blob, filename, targetFolder, setDownloadProgress, {
       startPercent: 88,
       endPercent: 100,
@@ -403,7 +417,18 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
         .trim()
         .slice(0, 60) || `${providerName} ${isImage ? "Image" : "Video"}`;
-    const initialFilename = `${safeTitle}.${isImage ? "jpg" : "mp4"}`;
+    const defaultInitialFilename = `${safeTitle}.${isImage ? "jpg" : "mp4"}`;
+    const initialFilename = resolveDownloadFilename(
+      defaultInitialFilename,
+      {
+        title: info.title || safeTitle,
+        creator: info.channelName,
+        platform,
+        quality: isImage ? "Original" : info.height ? `${info.height}p` : "HD",
+        id: info.id,
+      },
+      isImage ? "jpg" : "mp4",
+    );
 
     try {
       let savedFilename = initialFilename;
@@ -451,6 +476,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         platform,
       });
       setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder, kind: "media", blobUrl });
+      emitMascotReaction("download_complete");
       toast({
         title: `${providerName} Download Complete!`,
         description: webMode
@@ -491,7 +517,17 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
         .trim()
         .slice(0, 60) || "Pinterest GIF";
-    const filename = `${safeTitle}.gif`;
+    const filename = resolveDownloadFilename(
+      `${safeTitle}.gif`,
+      {
+        title: info.title || safeTitle,
+        creator: info.channelName,
+        platform: "pinterest",
+        quality: "GIF",
+        id: info.id,
+      },
+      "gif",
+    );
 
     try {
       let savedFilename = filename;
@@ -557,6 +593,7 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
         platform: "pinterest",
       });
       setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder, kind: "gif", blobUrl });
+      emitMascotReaction("download_complete");
       toast({
         title: "Pinterest GIF Saved!",
         description: webMode
@@ -739,6 +776,18 @@ export function SocialVideoSection({ platform, url, folderName, onOpenFolderPick
       )}
 
       <div className="px-4 pb-4 space-y-3">
+        <DownloadOptionsBar
+          platform={platform}
+          title={info.title}
+          creator={info.channelName}
+          thumbnailUrl={info.thumbnail || (isImage ? info.directUrl : null)}
+          sourceUrl={info.canonicalUrl || url}
+          mediaId={info.id}
+          durationSec={info.duration || undefined}
+          qualityLabel={isImage ? "Original" : info.height ? `${info.height}p` : "HD"}
+          extension={isImage ? "jpg" : "mp4"}
+          folderName={folderName}
+        />
         <div className="flex items-center justify-between rounded-xl bg-primary/5 border border-primary/20 p-3 text-xs">
           <span className="text-muted-foreground">Download quality</span>
           <span className="font-bold text-primary">

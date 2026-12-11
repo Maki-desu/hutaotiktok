@@ -28,6 +28,13 @@ import {
 } from "@/lib/youtube-native";
 import type { PlaylistFormatOption, PlaylistTrack } from "@/lib/playlist-downloader";
 import { isWebEdition, WebAdGateCancelledError } from "@/lib/web-edition";
+import { DownloadOptionsBar } from "@/components/download-options-bar";
+import {
+  resolveDownloadFilename,
+  validateClipTrimSelection,
+  type ClipTrimSelection,
+} from "@/lib/downloader-enhancements";
+import { emitMascotReaction } from "@/lib/companion-quotes";
 
 interface YTFormat {
   formatStr: string;
@@ -167,12 +174,18 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     openYouTubeUrl?: string;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [ytTrim, setYtTrim] = useState<ClipTrimSelection>({
+    enabled: false,
+    startInput: "",
+    endInput: "",
+  });
 
   const { toast } = useToast();
 
   // Sync default mode whenever the submitted URL changes
   useEffect(() => {
     setViewMode(isYouTubePurePlaylistUrl(url) ? "playlist" : "video");
+    setYtTrim({ enabled: false, startInput: "", endInput: "" });
   }, [url]);
 
   useEffect(() => {
@@ -407,8 +420,21 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       setSelected(overrideSelection);
     }
 
+    const trimCheck = validateClipTrimSelection(ytTrim, info.duration || undefined);
+    if (!trimCheck.valid) {
+      toast({
+        title: "Invalid trim timestamps",
+        description: trimCheck.error || "Check your start and end time.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setDownloading(true);
-    setDownloadProgress({ percent: 0, status: "Starting YouTube download…" });
+    setDownloadProgress({
+      percent: 0,
+      status: trimCheck.active ? "Trimming YouTube clip on server…" : "Starting YouTube download…",
+    });
     setDownloadSuccessInfo(null);
     setDownloadError(null);
 
@@ -418,7 +444,8 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     const safeTitle = info.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().substring(0, 60) || "YouTube Video";
 
     if (activeSelection.type === "audio") {
-      selectedLabel = nativeOnDevice ? "M4A" : "MP3";
+      const useNativeAudioExt = nativeOnDevice && !trimCheck.active;
+      selectedLabel = useNativeAudioExt ? "M4A" : "MP3";
       const audioParams = new URLSearchParams({
         url,
         audio: "true",
@@ -430,21 +457,56 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       if (info.duration > 0) {
         audioParams.set("duration", String(Math.round(info.duration)));
       }
+      if (trimCheck.active && trimCheck.startSec !== null) {
+        audioParams.set("startSec", String(trimCheck.startSec));
+        if (trimCheck.endSec !== null) audioParams.set("endSec", String(trimCheck.endSec));
+      }
       downloadUrl = apiUrl(`/api/youtube/download?${audioParams.toString()}`);
-      filename = `${safeTitle}.${nativeOnDevice ? "m4a" : "mp3"}`;
+      const ext = useNativeAudioExt ? "m4a" : "mp3";
+      filename = resolveDownloadFilename(
+        `${safeTitle}.${ext}`,
+        {
+          title: info.title,
+          creator: info.channelName,
+          platform: "youtube",
+          quality: selectedLabel,
+          id: info.id,
+        },
+        ext,
+      );
     } else {
       const fmt = info.formats.find((f) => f.formatStr === activeSelection.formatStr);
       const ql = fmt?.qualityLabel ?? "";
-      filename = `${safeTitle}${ql ? ` - ${ql}` : ""}.mp4`;
+      filename = resolveDownloadFilename(
+        `${safeTitle}${ql ? ` - ${ql}` : ""}.mp4`,
+        {
+          title: info.title,
+          creator: info.channelName,
+          platform: "youtube",
+          quality: ql || "MP4",
+          id: info.id,
+        },
+        "mp4",
+      );
       selectedLabel = `${ql || "MP4"} MP4`;
-      downloadUrl = apiUrl(`/api/youtube/download?url=${encodeURIComponent(url)}&formatStr=${encodeURIComponent(activeSelection.formatStr)}&title=${encodeURIComponent(safeTitle)}&quality=${encodeURIComponent(ql)}`);
+      const videoParams = new URLSearchParams({
+        url,
+        formatStr: activeSelection.formatStr,
+        title: safeTitle,
+        quality: ql,
+      });
+      if (trimCheck.active && trimCheck.startSec !== null) {
+        videoParams.set("startSec", String(trimCheck.startSec));
+        if (trimCheck.endSec !== null) videoParams.set("endSec", String(trimCheck.endSec));
+      }
+      downloadUrl = apiUrl(`/api/youtube/download?${videoParams.toString()}`);
     }
 
     const requestController = new AbortController();
     const timeoutId = window.setTimeout(() => requestController.abort(), 180_000);
 
     try {
-      if (nativeOnDevice) {
+      if (nativeOnDevice && !trimCheck.active) {
         try {
           await downloadYouTubeOnDevice(
             url,
@@ -464,6 +526,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             platform: "youtube",
           });
           setDownloadSuccessInfo({ filename, folder: targetFolder });
+          emitMascotReaction("download_complete");
           toast({
             title: "YouTube Download Complete!",
             description: `Your download is complete and saved to Documents/${targetFolder}/${filename}`,
@@ -528,6 +591,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       });
 
       setDownloadSuccessInfo({ filename, folder: targetFolder });
+      emitMascotReaction("download_complete");
       toast({
         title: "YouTube Download Complete!",
         description: webMode
@@ -739,6 +803,25 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             <Music className="w-3 h-3" />
             {nativeOnDevice ? "M4A Audio" : "MP3 Audio"}
           </button>
+        </div>
+
+        <div className="border-t border-border/50 pt-3">
+          <DownloadOptionsBar
+            platform="youtube"
+            title={info.title}
+            creator={info.channelName}
+            thumbnailUrl={info.thumbnail}
+            sourceUrl={url}
+            mediaId={info.id}
+            durationSec={info.duration || undefined}
+            qualityLabel={dlLabel || "HD"}
+            extension={isAudio ? (nativeOnDevice ? "m4a" : "mp3") : "mp4"}
+            allowTrim
+            trim={ytTrim}
+            onTrimChange={setYtTrim}
+            allowSubtitles
+            folderName={folderName}
+          />
         </div>
       </div>
 

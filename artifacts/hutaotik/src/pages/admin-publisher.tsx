@@ -37,6 +37,7 @@ import {
   Trash2,
   Upload,
   Users,
+  Vote,
   X,
   XCircle,
 } from "lucide-react";
@@ -61,6 +62,8 @@ import {
 import { DatabaseSettingsPanel } from "@/components/database-settings-panel";
 import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
 import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
+import { AdminPollsPanel } from "@/components/admin-polls-panel";
+import { AdminEventBannerPanel } from "@/components/admin-event-banner-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
@@ -2156,6 +2159,14 @@ export default function AdminPublisher() {
                     )}
                   </TabsTrigger>
                   <TabsTrigger
+                    value="polls-events"
+                    data-testid="admin-publisher-tab-polls-events"
+                    className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap"
+                  >
+                    <Vote className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>Polls &amp; Events</span>
+                  </TabsTrigger>
+                  <TabsTrigger
                     value="downloader-status"
                     data-testid="admin-tab-downloader-status"
                     className="gap-1.5 rounded-xl px-2.5 text-xs font-bold whitespace-nowrap"
@@ -2230,6 +2241,12 @@ export default function AdminPublisher() {
                   onSend={sendCloudBroadcast}
                   onDelete={deleteCloudBroadcast}
                 />
+              </TabsContent>
+
+              {/* ── TAB: LOBBY POLLS & SCHEDULED EVENT BANNER ─────────── */}
+              <TabsContent value="polls-events" className="mt-4 space-y-5">
+                <AdminPollsPanel adminToken={token} />
+                <AdminEventBannerPanel adminToken={token} />
               </TabsContent>
 
               {/* ── TAB: DOWNLOAD OPTIONS STATUS & NOTES ─────────────── */}

@@ -33,12 +33,14 @@ import { Badge } from "@/components/ui/badge";
 import {
   Loader2, ShieldAlert, Plus, Trash2, Link as LinkIcon, Settings2, Bell,
   MessageSquare, Upload, X, Pin, Clapperboard, ToggleLeft, Download,
-  Clock, LockKeyhole, Youtube, BarChart2
+  Clock, LockKeyhole, Youtube, BarChart2, Vote
 } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
 import { useToast } from "@/hooks/use-toast";
 import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status-panel";
 import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
+import { AdminPollsPanel } from "@/components/admin-polls-panel";
+import { AdminEventBannerPanel } from "@/components/admin-event-banner-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
@@ -277,7 +279,7 @@ export default function Admin() {
       </div>
 
       <Tabs defaultValue="branding" className="w-full">
-        <TabsList className="grid grid-cols-3 sm:grid-cols-6 bg-card border border-border rounded-xl p-1 mb-6 gap-1">
+        <TabsList className="grid grid-cols-3 sm:grid-cols-7 bg-card border border-border rounded-xl p-1 mb-6 gap-1">
           <TabsTrigger value="branding" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs">
             <Settings2 className="w-3.5 h-3.5 mr-1 hidden sm:block" />Branding
           </TabsTrigger>
@@ -286,6 +288,9 @@ export default function Admin() {
           </TabsTrigger>
           <TabsTrigger value="announcements" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs">
             <MessageSquare className="w-3.5 h-3.5 mr-1 hidden sm:block" />Broadcasts
+          </TabsTrigger>
+          <TabsTrigger value="polls" data-testid="admin-tab-polls" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs">
+            <Vote className="w-3.5 h-3.5 mr-1 hidden sm:block" />Polls &amp; Events
           </TabsTrigger>
           <TabsTrigger value="monitored" className="rounded-lg data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs">
             <Bell className="w-3.5 h-3.5 mr-1 hidden sm:block" />Monitored
@@ -301,6 +306,10 @@ export default function Admin() {
         <TabsContent value="branding"><BrandingTab /></TabsContent>
         <TabsContent value="social"><SocialTab /></TabsContent>
         <TabsContent value="announcements"><AnnouncementsTab /></TabsContent>
+        <TabsContent value="polls" className="space-y-6">
+          <AdminPollsPanel adminToken={localStorage.getItem("admin_token") || ""} />
+          <AdminEventBannerPanel adminToken={localStorage.getItem("admin_token") || ""} />
+        </TabsContent>
         <TabsContent value="monitored"><MonitoredTab /></TabsContent>
         <TabsContent value="showcase"><ShowcaseManagerTab /></TabsContent>
         <TabsContent value="features"><FeaturesTab /></TabsContent>
