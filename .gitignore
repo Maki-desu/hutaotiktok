@@ -48,6 +48,10 @@ Thumbs.db
 .cache/
 .local/
 *.apk
+*.exe
+artifacts/hutaotikpc/release/
+artifacts/hutaotikpc/app-dist/
+artifacts/hutaotikpc/bin/
 Admin-signing-credentials.txt
 .env
 .env.*

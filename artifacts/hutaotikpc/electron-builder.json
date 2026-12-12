@@ -1,0 +1,46 @@
+{
+  "appId": "com.hutaotik.pc",
+  "productName": "HutaoTikPC",
+  "executableName": "hutaotikpc",
+  "copyright": "Copyright © 2026 HutaoTik",
+  "asar": true,
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "files": [
+    "electron/**/*",
+    "app-dist/**/*",
+    "build/icon.png",
+    "build/icon.ico",
+    "package.json",
+    "!**/node_modules/**"
+  ],
+  "extraResources": [
+    {
+      "from": "bin",
+      "to": "bin",
+      "filter": [
+        "*.exe"
+      ]
+    }
+  ],
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "win": {
+    "icon": "build/icon.ico",
+    "signAndEditExecutable": true,
+    "target": [
+      {
+        "target": "portable",
+        "arch": [
+          "x64"
+        ]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "hutaotikpc.exe",
+    "unpackDirName": "HutaoTikPC"
+  }
+}

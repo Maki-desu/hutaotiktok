@@ -7,6 +7,7 @@
   "workspaces": [
     "artifacts/api-server",
     "artifacts/hutaotik",
+    "artifacts/hutaotikpc",
     "lib/api-client-react",
     "lib/api-zod",
     "lib/db"
@@ -15,9 +16,18 @@
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production tsx server.ts",
     "build": "npm run build --workspace=@workspace/hutaotik && npm run build --workspace=@workspace/api-server",
+    "pc:dev": "pnpm --filter @workspace/hutaotikpc run dev",
+    "pc:build": "pnpm --filter @workspace/hutaotikpc run dist",
     "lint": "npm run typecheck:libs && npm run typecheck --workspace=@workspace/hutaotik && npm run typecheck --workspace=@workspace/api-server",
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run lint"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "ffmpeg-static"
+    ]
   },
   "devDependencies": {
     "prettier": "^3.8.3",
