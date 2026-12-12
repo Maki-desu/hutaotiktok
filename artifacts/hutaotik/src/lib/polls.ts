@@ -90,11 +90,33 @@ export async function castLobbyPollVote(
   return data.poll;
 }
 
-export async function fetchAdminPolls(adminToken: string): Promise<LobbyPoll[]> {
+export type AdminAuthInput = string | Record<string, string>;
+
+export function buildAdminAuthHeaders(
+  auth: AdminAuthInput,
+  includeJson = false,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeJson) headers["Content-Type"] = "application/json";
+  if (typeof auth === "string") {
+    const trimmed = auth.trim();
+    if (trimmed) headers["x-admin-token"] = trimmed;
+  } else if (auth && typeof auth === "object") {
+    for (const [key, value] of Object.entries(auth)) {
+      if (typeof value === "string" && value.trim()) {
+        headers[key] = value.trim();
+      }
+    }
+  }
+  return headers;
+}
+
+export async function fetchAdminPolls(adminAuth: AdminAuthInput): Promise<LobbyPoll[]> {
   const res = await fetch(apiUrl("/api/admin/polls"), {
-    headers: { "x-admin-token": adminToken },
+    headers: buildAdminAuthHeaders(adminAuth, false),
+    cache: "no-store",
   });
-  const data = (await res.json()) as { polls?: LobbyPoll[]; error?: string };
+  const data = (await res.json().catch(() => ({}))) as { polls?: LobbyPoll[]; error?: string };
   if (!res.ok) throw new Error(data.error || "Could not load polls.");
   return Array.isArray(data.polls) ? data.polls : [];
 }
@@ -111,18 +133,15 @@ export interface CreateAdminPollInput {
 }
 
 export async function createAdminPoll(
-  adminToken: string,
+  adminAuth: AdminAuthInput,
   input: CreateAdminPollInput,
 ): Promise<{ poll: LobbyPoll; notifiedDevices: number }> {
   const res = await fetch(apiUrl("/api/admin/polls"), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-admin-token": adminToken,
-    },
+    headers: buildAdminAuthHeaders(adminAuth, true),
     body: JSON.stringify(input),
   });
-  const data = (await res.json()) as {
+  const data = (await res.json().catch(() => ({}))) as {
     poll?: LobbyPoll;
     push?: { deliveredCount?: number; deviceCount?: number };
     error?: string;
@@ -132,27 +151,24 @@ export async function createAdminPoll(
 }
 
 export async function updateAdminPoll(
-  adminToken: string,
+  adminAuth: AdminAuthInput,
   pollId: string,
   patch: Partial<CreateAdminPollInput>,
 ): Promise<LobbyPoll> {
   const res = await fetch(apiUrl(`/api/admin/polls/${encodeURIComponent(pollId)}`), {
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      "x-admin-token": adminToken,
-    },
+    headers: buildAdminAuthHeaders(adminAuth, true),
     body: JSON.stringify(patch),
   });
-  const data = (await res.json()) as { poll?: LobbyPoll; error?: string };
+  const data = (await res.json().catch(() => ({}))) as { poll?: LobbyPoll; error?: string };
   if (!res.ok || !data.poll) throw new Error(data.error || "Could not update poll.");
   return data.poll;
 }
 
-export async function deleteAdminPoll(adminToken: string, pollId: string): Promise<void> {
+export async function deleteAdminPoll(adminAuth: AdminAuthInput, pollId: string): Promise<void> {
   const res = await fetch(apiUrl(`/api/admin/polls/${encodeURIComponent(pollId)}`), {
     method: "DELETE",
-    headers: { "x-admin-token": adminToken },
+    headers: buildAdminAuthHeaders(adminAuth, false),
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -161,14 +177,14 @@ export async function deleteAdminPoll(adminToken: string, pollId: string): Promi
 }
 
 export async function notifyAdminPoll(
-  adminToken: string,
+  adminAuth: AdminAuthInput,
   pollId: string,
 ): Promise<{ notifiedDevices: number; failedDevices: number }> {
   const res = await fetch(apiUrl(`/api/admin/polls/${encodeURIComponent(pollId)}/notify`), {
     method: "POST",
-    headers: { "x-admin-token": adminToken },
+    headers: buildAdminAuthHeaders(adminAuth, false),
   });
-  const data = (await res.json()) as {
+  const data = (await res.json().catch(() => ({}))) as {
     push?: { deliveredCount?: number; deviceCount?: number };
     error?: string;
   };

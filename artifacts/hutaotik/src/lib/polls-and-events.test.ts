@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { calculateOptionPercent, getOrCreatePollVoterId, getPollStatusBadge } from "./polls";
+import {
+  buildAdminAuthHeaders,
+  calculateOptionPercent,
+  getOrCreatePollVoterId,
+  getPollStatusBadge,
+} from "./polls";
 import { formatCountdownLabel, isEventBannerActiveNow } from "./event-banner";
 import {
   hasCompletedOnboarding,
@@ -96,5 +101,16 @@ describe("polls, scheduled event banner, and onboarding logic", () => {
     resetOnboarding();
     expect(hasCompletedOnboarding()).toBe(false);
     unsub();
+  });
+
+  it("builds admin auth headers for both x-admin-token and embedded x-admin-key", () => {
+    expect(buildAdminAuthHeaders("tok_abc123", false)).toEqual({
+      "x-admin-token": "tok_abc123",
+    });
+    expect(buildAdminAuthHeaders({ "x-admin-key": "embedded-secret-key" }, true)).toEqual({
+      "Content-Type": "application/json",
+      "x-admin-key": "embedded-secret-key",
+    });
+    expect(buildAdminAuthHeaders("", false)).toEqual({});
   });
 });

@@ -23,11 +23,25 @@ function toLocalDatetimeInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function AdminEventBannerPanel({ adminToken }: { adminToken: string }) {
+export function AdminEventBannerPanel({
+  adminToken = "",
+  getAdminHeaders,
+}: {
+  adminToken?: string;
+  getAdminHeaders?: (includeJson?: boolean) => Record<string, string>;
+}) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [current, setCurrent] = useState<ScheduledEventBannerData | null>(null);
+
+  const resolveAuthHeaders = useCallback((): Record<string, string> => {
+    if (getAdminHeaders) {
+      return getAdminHeaders(false);
+    }
+    const trimmed = adminToken.trim();
+    return trimmed ? { "x-admin-token": trimmed } : {};
+  }, [adminToken, getAdminHeaders]);
 
   const [enabled, setEnabled] = useState(true);
   const [title, setTitle] = useState("");
@@ -41,7 +55,7 @@ export function AdminEventBannerPanel({ adminToken }: { adminToken: string }) {
   const loadCurrent = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchAdminEventBanner(adminToken);
+      const data = await fetchAdminEventBanner(resolveAuthHeaders());
       setCurrent(data);
       if (data) {
         setEnabled(data.enabled);
@@ -60,7 +74,7 @@ export function AdminEventBannerPanel({ adminToken }: { adminToken: string }) {
     } finally {
       setLoading(false);
     }
-  }, [adminToken, toast]);
+  }, [resolveAuthHeaders, toast]);
 
   useEffect(() => {
     void loadCurrent();
@@ -85,7 +99,7 @@ export function AdminEventBannerPanel({ adminToken }: { adminToken: string }) {
     const startParsed = startsAtLocal ? new Date(startsAtLocal) : null;
     setSaving(true);
     try {
-      const saved = await saveAdminEventBanner(adminToken, {
+      const saved = await saveAdminEventBanner(resolveAuthHeaders(), {
         enabled,
         title: title.trim(),
         message: message.trim(),
@@ -112,7 +126,7 @@ export function AdminEventBannerPanel({ adminToken }: { adminToken: string }) {
   const handleClear = async () => {
     setSaving(true);
     try {
-      await deleteAdminEventBanner(adminToken);
+      await deleteAdminEventBanner(resolveAuthHeaders());
       setCurrent(null);
       setTitle("");
       setMessage("");

@@ -2245,8 +2245,8 @@ export default function AdminPublisher() {
 
               {/* ── TAB: LOBBY POLLS & SCHEDULED EVENT BANNER ─────────── */}
               <TabsContent value="polls-events" className="mt-4 space-y-5">
-                <AdminPollsPanel adminToken={token} />
-                <AdminEventBannerPanel adminToken={token} />
+                <AdminPollsPanel adminToken={token} getAdminHeaders={getAdminHeaders} />
+                <AdminEventBannerPanel adminToken={token} getAdminHeaders={getAdminHeaders} />
               </TabsContent>
 
               {/* ── TAB: DOWNLOAD OPTIONS STATUS & NOTES ─────────────── */}

@@ -47,12 +47,26 @@ function toIsoOrNull(localDatetime: string): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
+export function AdminPollsPanel({
+  adminToken = "",
+  getAdminHeaders,
+}: {
+  adminToken?: string;
+  getAdminHeaders?: (includeJson?: boolean) => Record<string, string>;
+}) {
   const { toast } = useToast();
   const [polls, setPolls] = useState<LobbyPoll[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notifyingId, setNotifyingId] = useState<string | null>(null);
+
+  const resolveAuthHeaders = useCallback((): Record<string, string> => {
+    if (getAdminHeaders) {
+      return getAdminHeaders(false);
+    }
+    const trimmed = adminToken.trim();
+    return trimmed ? { "x-admin-token": trimmed } : {};
+  }, [adminToken, getAdminHeaders]);
 
   // Create form state
   const [title, setTitle] = useState("");
@@ -70,7 +84,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
   const loadPolls = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await fetchAdminPolls(adminToken);
+      const list = await fetchAdminPolls(resolveAuthHeaders());
       setPolls(list);
     } catch (err) {
       toast({
@@ -81,7 +95,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
     } finally {
       setLoading(false);
     }
-  }, [adminToken, toast]);
+  }, [resolveAuthHeaders, toast]);
 
   useEffect(() => {
     void loadPolls();
@@ -97,10 +111,10 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
       form.append("image", file);
       const res = await fetch(apiUrl("/api/admin/upload-image"), {
         method: "POST",
-        headers: { "x-admin-token": adminToken },
+        headers: resolveAuthHeaders(),
         body: form,
       });
-      const data = (await res.json()) as { url?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!res.ok || !data.url) {
         throw new Error(data.error || "Image upload failed.");
       }
@@ -139,7 +153,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
 
     setSaving(true);
     try {
-      const { poll, notifiedDevices } = await createAdminPoll(adminToken, {
+      const { poll, notifiedDevices } = await createAdminPoll(resolveAuthHeaders(), {
         title: cleanTitle,
         description: description.trim() || null,
         options: validOptions,
@@ -175,7 +189,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
 
   const handleToggleActive = async (poll: LobbyPoll, nextActive: boolean) => {
     try {
-      const updated = await updateAdminPoll(adminToken, poll.id, { isActive: nextActive });
+      const updated = await updateAdminPoll(resolveAuthHeaders(), poll.id, { isActive: nextActive });
       setPolls((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       toast({
         title: nextActive ? "Poll turned ON" : "Poll paused",
@@ -193,7 +207,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
   const handleNotifyPoll = async (poll: LobbyPoll) => {
     setNotifyingId(poll.id);
     try {
-      const res = await notifyAdminPoll(adminToken, poll.id);
+      const res = await notifyAdminPoll(resolveAuthHeaders(), poll.id);
       toast({
         title: "Poll Notification Sent",
         description: `Delivered to ${res.notifiedDevices} registered device(s).`,
@@ -211,7 +225,7 @@ export function AdminPollsPanel({ adminToken }: { adminToken: string }) {
 
   const handleDeletePoll = async (poll: LobbyPoll) => {
     try {
-      await deleteAdminPoll(adminToken, poll.id);
+      await deleteAdminPoll(resolveAuthHeaders(), poll.id);
       setPolls((prev) => prev.filter((p) => p.id !== poll.id));
       toast({ title: "Poll deleted" });
     } catch (err) {

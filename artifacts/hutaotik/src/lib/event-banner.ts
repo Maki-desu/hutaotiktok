@@ -1,4 +1,5 @@
 import { apiUrl } from "./api-url";
+import { buildAdminAuthHeaders, type AdminAuthInput } from "./polls";
 
 export type EventBannerTone = "maintenance" | "event" | "release";
 
@@ -49,18 +50,22 @@ export async function fetchActiveEventBanner(): Promise<ScheduledEventBannerData
 }
 
 export async function fetchAdminEventBanner(
-  adminToken: string,
+  adminAuth: AdminAuthInput,
 ): Promise<ScheduledEventBannerData | null> {
   const res = await fetch(apiUrl("/api/admin/event-banner"), {
-    headers: { "x-admin-token": adminToken },
+    headers: buildAdminAuthHeaders(adminAuth, false),
+    cache: "no-store",
   });
-  const data = (await res.json()) as { banner?: ScheduledEventBannerData | null; error?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    banner?: ScheduledEventBannerData | null;
+    error?: string;
+  };
   if (!res.ok) throw new Error(data.error || "Could not load scheduled banner.");
   return data.banner ?? null;
 }
 
 export async function saveAdminEventBanner(
-  adminToken: string,
+  adminAuth: AdminAuthInput,
   payload: {
     enabled: boolean;
     title: string;
@@ -72,21 +77,21 @@ export async function saveAdminEventBanner(
 ): Promise<ScheduledEventBannerData> {
   const res = await fetch(apiUrl("/api/admin/event-banner"), {
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      "x-admin-token": adminToken,
-    },
+    headers: buildAdminAuthHeaders(adminAuth, true),
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as { banner?: ScheduledEventBannerData; error?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    banner?: ScheduledEventBannerData;
+    error?: string;
+  };
   if (!res.ok || !data.banner) throw new Error(data.error || "Could not save scheduled banner.");
   return data.banner;
 }
 
-export async function deleteAdminEventBanner(adminToken: string): Promise<void> {
+export async function deleteAdminEventBanner(adminAuth: AdminAuthInput): Promise<void> {
   const res = await fetch(apiUrl("/api/admin/event-banner"), {
     method: "DELETE",
-    headers: { "x-admin-token": adminToken },
+    headers: buildAdminAuthHeaders(adminAuth, false),
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };

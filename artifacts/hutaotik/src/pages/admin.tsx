@@ -307,8 +307,20 @@ export default function Admin() {
         <TabsContent value="social"><SocialTab /></TabsContent>
         <TabsContent value="announcements"><AnnouncementsTab /></TabsContent>
         <TabsContent value="polls" className="space-y-6">
-          <AdminPollsPanel adminToken={localStorage.getItem("admin_token") || ""} />
-          <AdminEventBannerPanel adminToken={localStorage.getItem("admin_token") || ""} />
+          <AdminPollsPanel
+            adminToken={
+              localStorage.getItem("admin_token") ||
+              localStorage.getItem("hutaotik_release_admin_token") ||
+              ""
+            }
+          />
+          <AdminEventBannerPanel
+            adminToken={
+              localStorage.getItem("admin_token") ||
+              localStorage.getItem("hutaotik_release_admin_token") ||
+              ""
+            }
+          />
         </TabsContent>
         <TabsContent value="monitored"><MonitoredTab /></TabsContent>
         <TabsContent value="showcase"><ShowcaseManagerTab /></TabsContent>
