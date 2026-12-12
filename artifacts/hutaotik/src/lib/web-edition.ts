@@ -7,9 +7,67 @@ export const WEB_AD_MIN_ALLOWED_SECONDS = 10;
 export const WEB_AD_MAX_ALLOWED_SECONDS = 30;
 
 let webEditionTestOverride: boolean | null = null;
+let desktopPcTestOverride: boolean | null = null;
 
 export function setWebEditionOverrideForTests(value: boolean | null): void {
   webEditionTestOverride = value;
+}
+
+export function setDesktopPcEditionOverrideForTests(value: boolean | null): void {
+  desktopPcTestOverride = value;
+}
+
+export interface HutaoTikPCBridge {
+  platform?: string;
+  version?: string;
+  openDownloadsFolder?: () => void;
+}
+
+export function getHutaoTikPCBridge(): HutaoTikPCBridge | null {
+  if (typeof window === "undefined") return null;
+  const win = window as Window & { HutaoTikPC?: HutaoTikPCBridge };
+  return win.HutaoTikPC ?? null;
+}
+
+/**
+ * True when running inside the HutaoTik PC Windows Electron app (`hutaotikpc`),
+ * built with `VITE_APP_EDITION="pc"`, or previewed with `?edition=pc`.
+ */
+export function isDesktopPcEdition(): boolean {
+  if (desktopPcTestOverride !== null) {
+    return desktopPcTestOverride;
+  }
+  if (getHutaoTikPCBridge()) {
+    return true;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const params = new URLSearchParams(window.location?.search ?? "");
+      if (params.get("edition") === "pc") return true;
+      if (params.get("edition") === "mobile") return false;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (import.meta.env.VITE_APP_EDITION === "pc") {
+    return true;
+  }
+  return false;
+}
+
+export function canOpenPcDownloadsFolder(): boolean {
+  return typeof getHutaoTikPCBridge()?.openDownloadsFolder === "function";
+}
+
+export function openPcDownloadsFolder(): boolean {
+  const fn = getHutaoTikPCBridge()?.openDownloadsFolder;
+  if (typeof fn !== "function") return false;
+  try {
+    fn();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isNativeAndroidApp(): boolean {
@@ -36,7 +94,7 @@ export function isAdminAppMode(): boolean {
 
 /**
  * True when HutaoTik is running as the Render / browser Web Edition.
- * Always false inside the native Android APK (where TaoTools is enabled and ads are never shown).
+ * Always false inside the native Android APK and HutaoTik PC (where TaoTools is enabled and ads are never shown).
  */
 export function isWebEdition(): boolean {
   if (webEditionTestOverride !== null) {
@@ -44,6 +102,7 @@ export function isWebEdition(): boolean {
   }
   if (isAdminAppMode()) return false;
   if (isNativeAndroidApp()) return false;
+  if (isDesktopPcEdition()) return false;
   if (typeof window !== "undefined") {
     const win = window as Window & { __HUTAOTIK_WEB_EDITION__?: boolean };
     if (win.__HUTAOTIK_WEB_EDITION__ === true) {

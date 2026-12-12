@@ -41,6 +41,7 @@ const env = {
   BASE_PATH: "./",
   VITE_API_URL: apiUrl,
   VITE_APP_MODE: "user",
+  VITE_APP_EDITION: "pc",
   VITE_ADMIN_APP_KEY: "",
   VITE_APP_VERSION_CODE: versionCode,
   VITE_APP_VERSION_NAME: versionName,

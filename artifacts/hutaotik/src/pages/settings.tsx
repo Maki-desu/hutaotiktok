@@ -118,7 +118,7 @@ import {
 import { SettingsAccordion } from "@/components/settings-accordion";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { isWebEdition } from "@/lib/web-edition";
+import { isDesktopPcEdition, isWebEdition } from "@/lib/web-edition";
 import {
   loadBounceAnimationEnabled,
   saveBounceAnimationEnabled,
@@ -873,8 +873,10 @@ export default function Settings() {
         ? "Lite"
         : "High";
 
+  const pcMode = isDesktopPcEdition();
+
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className={pcMode ? "mx-auto max-w-2xl lg:max-w-none space-y-5" : "mx-auto max-w-2xl space-y-5"}>
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
           <Palette className="h-5 w-5 text-primary" />

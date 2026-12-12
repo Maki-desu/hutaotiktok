@@ -28,6 +28,7 @@ import {
   Package,
   FolderPlus,
   FolderCheck,
+  FolderOpen,
   HardDrive,
   Check,
   CheckCircle2,
@@ -154,7 +155,12 @@ import {
   updateLiveDownloadNotif,
 } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
-import { isWebEdition } from "@/lib/web-edition";
+import {
+  canOpenPcDownloadsFolder,
+  isDesktopPcEdition,
+  isWebEdition,
+  openPcDownloadsFolder,
+} from "@/lib/web-edition";
 
 const tiktokInfoCache = createTimedCache<Awaited<ReturnType<typeof fetchTiktokVideo>>>(300_000, 60);
 
@@ -222,6 +228,9 @@ export default function Home() {
   const [batchQueueItems, setBatchQueueItems] = useState<BatchQueueItem[]>([]);
 
   const webMode = isWebEdition();
+  const pcMode = isDesktopPcEdition();
+  const canOpenNativePcFolder = canOpenPcDownloadsFolder();
+  const storageRootLabel = pcMode ? "Downloads" : "Documents";
 
   // Download Folder Selection (Defaults to pre-created app folder on device storage)
   const [folderName, setFolderName] = useState<string | null>(getStoredFolderName() || "HutaoTik Downloads");
@@ -955,7 +964,7 @@ export default function Home() {
         title: "Download Complete!",
         description: webMode
           ? `Downloaded ${filename} to your browser downloads.`
-          : `Your download is complete and saved to Documents/${folderName}/${filename}`,
+          : `Your download is complete and saved to ${storageRootLabel}/${folderName}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Download failed";
@@ -1084,7 +1093,7 @@ export default function Home() {
         title: "ZIP Download Complete!",
         description: webMode
           ? `Downloaded ${filename} to your browser downloads.`
-          : `Your download is complete and saved to Documents/${folderName}/${filename}`,
+          : `Your download is complete and saved to ${storageRootLabel}/${folderName}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "ZIP creation failed";
@@ -1096,8 +1105,216 @@ export default function Home() {
     }
   };
 
+  const platformSelectorItems = [
+    {
+      id: "tiktok" as const,
+      label: "TikTok",
+      shortLabel: "TikTok",
+      subtitle: "HD no-watermark video, photos & MP3",
+      icon: <SiTiktok className="h-[18px] w-[18px] text-primary" />,
+      compactIcon: <SiTiktok className="h-3.5 w-3.5 text-primary shrink-0" />,
+    },
+    {
+      id: "facebook" as const,
+      label: "Facebook",
+      shortLabel: "Facebook",
+      subtitle: "Reels, Watch & public video posts",
+      icon: <SiFacebook className="h-[18px] w-[18px] text-blue-500" />,
+      compactIcon: <SiFacebook className="h-3.5 w-3.5 text-blue-500 shrink-0" />,
+    },
+    {
+      id: "youtube" as const,
+      label: "YouTube",
+      shortLabel: "YouTube",
+      subtitle: "Videos, Shorts, playlists & MP3 audio",
+      icon: <SiYoutube className="h-[18px] w-[18px] text-red-500" />,
+      compactIcon: <SiYoutube className="h-3.5 w-3.5 text-red-500 shrink-0" />,
+    },
+    {
+      id: "spotify" as const,
+      label: "Spotify",
+      shortLabel: "Spotify",
+      subtitle: webMode
+        ? "Tracks, albums & playlists (MP3 & ZIP)"
+        : "Tracks, albums & playlists (ZIP or folder)",
+      icon: <SiSpotify className="h-[18px] w-[18px] text-emerald-500" />,
+      compactIcon: <SiSpotify className="h-3.5 w-3.5 text-emerald-500 shrink-0" />,
+    },
+    {
+      id: "twitter" as const,
+      label: "X / Twitter",
+      shortLabel: "X / Twitter",
+      subtitle: "Post videos, GIFs & clips",
+      icon: <SiX className="h-4 w-4 text-foreground" />,
+      compactIcon: <SiX className="h-3.5 w-3.5 text-foreground shrink-0" />,
+    },
+    {
+      id: "pinterest" as const,
+      label: "Pinterest",
+      shortLabel: "Pinterest",
+      subtitle: "Video pins & idea boards",
+      icon: <SiPinterest className="h-[18px] w-[18px] text-red-600" />,
+      compactIcon: <SiPinterest className="h-3.5 w-3.5 text-red-600 shrink-0" />,
+    },
+    {
+      id: "instagram" as const,
+      label: "Instagram",
+      shortLabel: "Instagram",
+      subtitle: "Reels, clips & public posts",
+      icon: <SiInstagram className="h-[18px] w-[18px] text-pink-500" />,
+      compactIcon: <SiInstagram className="h-3.5 w-3.5 text-pink-500 shrink-0" />,
+    },
+    {
+      id: "reddit" as const,
+      label: "Reddit",
+      shortLabel: "Reddit",
+      subtitle: "Videos with audio, GIFs & images",
+      icon: <SiReddit className="h-[18px] w-[18px] text-orange-500" />,
+      compactIcon: <SiReddit className="h-3.5 w-3.5 text-orange-500 shrink-0" />,
+    },
+    {
+      id: "threads" as const,
+      label: "Threads",
+      shortLabel: "Threads",
+      subtitle: "Public videos & photo posts",
+      icon: <SiThreads className="h-[18px] w-[18px] text-foreground" />,
+      compactIcon: <SiThreads className="h-3.5 w-3.5 text-foreground shrink-0" />,
+    },
+    {
+      id: "terabox" as const,
+      label: "TeraBox",
+      shortLabel: "TeraBox",
+      subtitle: "Videos, APKs, ZIPs, PDFs & shared files",
+      icon: <HardDrive className="h-[18px] w-[18px] text-sky-500" />,
+      compactIcon: <HardDrive className="h-3.5 w-3.5 text-sky-500 shrink-0" />,
+    },
+  ] as const;
+
+  const downloadLocationCard = !webMode ? (
+    <div
+      data-testid="home-download-location-card"
+      className={`relative ${
+        pcMode ? "mt-8 lg:mt-0" : "!mt-12"
+      } animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5`}
+      style={{ "--stack-index": 1 } as CSSProperties}
+    >
+      <CompanionMascot
+        pose="thinking"
+        variant="card-top"
+        slot="home-folder"
+        className={pcMode ? "lg:hidden" : undefined}
+      />
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
+            <FolderCheck className="w-5 h-5 text-primary" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted-foreground font-medium">
+              Download Location · <span className="text-foreground/85 font-semibold">Active</span>
+            </p>
+            <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
+              <span className="truncate">{storageRootLabel}/{folderName || "HutaoTik Downloads"}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        {pcMode
+          ? "Downloaded videos, audio, and photos are saved straight to this folder on your PC."
+          : "Downloaded videos, audio, and photos are saved directly inside this folder on your device."}
+      </p>
+
+      <div className={canOpenNativePcFolder ? "grid grid-cols-2 gap-2" : undefined}>
+        <Button
+          type="button"
+          onClick={handleOpenFolderPicker}
+          variant="outline"
+          className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
+          <span className="min-w-0 truncate">
+            {canOpenNativePcFolder ? "Change Folder" : "Change Download Folder"}
+          </span>
+        </Button>
+        {canOpenNativePcFolder && (
+          <Button
+            type="button"
+            data-testid="home-open-pc-folder-btn"
+            onClick={() => openPcDownloadsFolder()}
+            variant="outline"
+            className="w-full max-w-full overflow-hidden h-10 px-3 rounded-xl border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <FolderOpen className="w-4 h-4 shrink-0" />
+            <span className="min-w-0 truncate">Open Folder</span>
+          </Button>
+        )}
+      </div>
+    </div>
+  ) : null;
+
+  const announcementsSection =
+    activeAnnouncements.length > 0 ? (
+      <div className={pcMode ? "space-y-3 pt-1" : "space-y-3 pt-2"}>
+        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground px-0.5">
+          Announcements
+        </p>
+        {activeAnnouncements.map((ann) => (
+          <div
+            key={ann.id}
+            className={`rounded-2xl border p-4 flex items-start gap-3 ${
+              ann.colorType === "info"
+                ? "bg-primary/8 border-primary/25"
+                : ann.colorType === "warning"
+                  ? "bg-destructive/8 border-destructive/25"
+                  : "bg-blue-500/8 border-blue-500/25"
+            }`}
+          >
+            <Info
+              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                ann.colorType === "info"
+                  ? "text-primary"
+                  : ann.colorType === "warning"
+                    ? "text-destructive"
+                    : "text-blue-400"
+              }`}
+            />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide mb-1 text-foreground/80">
+                Admin Announcement
+              </p>
+              <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
+                {ann.content.split(/(https:\/\/[^\s<>()]+)/g).map((part, index) => {
+                  if (!part.startsWith("https://")) return part;
+                  try {
+                    const parsed = new URL(part);
+                    if (parsed.protocol !== "https:") return part;
+                    return (
+                      <a
+                        key={index}
+                        href={parsed.toString()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="break-all underline underline-offset-2"
+                      >
+                        {part}
+                      </a>
+                    );
+                  } catch {
+                    return part;
+                  }
+                })}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : null;
+
   return (
-    <div className="space-y-5">
+    <div className={pcMode ? "grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 lg:items-start" : "space-y-5"}>
+      <div className={pcMode ? "lg:col-span-8 space-y-5 min-w-0" : "space-y-5"}>
 
       {/* ── LIVE LOBBY POLL BUTTON (auto-appears when an active poll is detected) ── */}
       <LobbyPollWidget />
@@ -1158,6 +1375,61 @@ export default function Home() {
           )}
         </p>
 
+        {/* Desktop 1-click platform switcher grid (HutaoTik PC only, lg+) */}
+        {pcMode && (
+        <div
+          data-testid="desktop-platform-grid"
+          role="tablist"
+          aria-label="Choose downloader platform"
+          className="hidden lg:grid lg:grid-cols-5 gap-1.5"
+        >
+          {platformSelectorItems.map((item) => {
+            const isSelected = platform === item.id;
+            const itemNotice = getUnavailableDownloaderNotice(
+              publicSettings?.unavailableDownloaders,
+              item.id,
+            );
+            const itemHasNote = Boolean(
+              getActiveDownloaderNote(publicSettings?.downloaderNotes, item.id),
+            );
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                data-testid={`desktop-platform-${item.id}`}
+                title={itemNotice ? `${item.label} (${itemNotice})` : item.subtitle}
+                onClick={() => selectPlatform(item.id)}
+                className={`relative flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap min-w-0 ${
+                  isSelected
+                    ? itemNotice
+                      ? "border-rose-500/55 bg-rose-500/15 text-foreground shadow-sm"
+                      : "border-primary/50 bg-primary/14 text-foreground shadow-sm"
+                    : itemNotice
+                      ? "border-rose-500/25 bg-rose-500/[0.06] text-muted-foreground hover:border-rose-500/45 hover:text-foreground"
+                      : "border-border/70 bg-secondary/40 text-muted-foreground hover:border-primary/35 hover:bg-secondary/75 hover:text-foreground"
+                }`}
+              >
+                {item.compactIcon}
+                <span className="truncate">{item.shortLabel}</span>
+                {itemNotice && (
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-rose-400" aria-hidden="true" />
+                )}
+                {!itemNotice && itemHasNote && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        )}
+
+        {/* Platform dropdown (always shown on Android & Web; < lg only on HutaoTik PC) */}
+        <div className={pcMode ? "lg:hidden" : undefined}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -1236,72 +1508,7 @@ export default function Home() {
             <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Choose downloader
             </DropdownMenuLabel>
-            {(
-              [
-                {
-                  id: "tiktok" as const,
-                  label: "TikTok",
-                  subtitle: "HD no-watermark video, photos & MP3",
-                  icon: <SiTiktok className="h-[18px] w-[18px] text-primary" />,
-                },
-                {
-                  id: "facebook" as const,
-                  label: "Facebook",
-                  subtitle: "Reels, Watch & public video posts",
-                  icon: <SiFacebook className="h-[18px] w-[18px] text-blue-500" />,
-                },
-                {
-                  id: "youtube" as const,
-                  label: "YouTube",
-                  subtitle: "Videos, Shorts, playlists & MP3 audio",
-                  icon: <SiYoutube className="h-[18px] w-[18px] text-red-500" />,
-                },
-                {
-                  id: "spotify" as const,
-                  label: "Spotify",
-                  subtitle: webMode
-                    ? "Tracks, albums & playlists (MP3 & ZIP)"
-                    : "Tracks, albums & playlists (ZIP or folder)",
-                  icon: <SiSpotify className="h-[18px] w-[18px] text-emerald-500" />,
-                },
-                {
-                  id: "twitter" as const,
-                  label: "X / Twitter",
-                  subtitle: "Post videos, GIFs & clips",
-                  icon: <SiX className="h-4 w-4 text-foreground" />,
-                },
-                {
-                  id: "pinterest" as const,
-                  label: "Pinterest",
-                  subtitle: "Video pins & idea boards",
-                  icon: <SiPinterest className="h-[18px] w-[18px] text-red-600" />,
-                },
-                {
-                  id: "instagram" as const,
-                  label: "Instagram",
-                  subtitle: "Reels, clips & public posts",
-                  icon: <SiInstagram className="h-[18px] w-[18px] text-pink-500" />,
-                },
-                {
-                  id: "reddit" as const,
-                  label: "Reddit",
-                  subtitle: "Videos with audio, GIFs & images",
-                  icon: <SiReddit className="h-[18px] w-[18px] text-orange-500" />,
-                },
-                {
-                  id: "threads" as const,
-                  label: "Threads",
-                  subtitle: "Public videos & photo posts",
-                  icon: <SiThreads className="h-[18px] w-[18px] text-foreground" />,
-                },
-                {
-                  id: "terabox" as const,
-                  label: "TeraBox",
-                  subtitle: "Videos, APKs, ZIPs, PDFs & shared files",
-                  icon: <HardDrive className="h-[18px] w-[18px] text-sky-500" />,
-                },
-              ]
-            ).map((item, idx) => {
+            {platformSelectorItems.map((item, idx) => {
               const isSelected = platform === item.id;
               const itemNotice = getUnavailableDownloaderNotice(
                 publicSettings?.unavailableDownloaders,
@@ -1373,6 +1580,7 @@ export default function Home() {
             })}
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
 
         {selectedPlatformNotice && (
           <div
@@ -1588,45 +1796,8 @@ export default function Home() {
         </Suspense>
       )}
 
-      {/* ── DOWNLOAD LOCATION CARD (Android APK only — browsers save to Downloads automatically) ── */}
-      {!webMode && (
-        <div
-          data-testid="home-download-location-card"
-          className="relative !mt-12 animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5"
-          style={{ "--stack-index": 1 } as CSSProperties}
-        >
-          <CompanionMascot pose="thinking" variant="card-top" slot="home-folder" />
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
-                <FolderCheck className="w-5 h-5 text-primary" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground font-medium">
-                  Download Location · <span className="text-foreground/85 font-semibold">Active</span>
-                </p>
-                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
-                  <span className="truncate">Documents/{folderName || "HutaoTik Downloads"}</span>
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Downloaded videos, audio, and photos are saved directly inside this folder on your device.
-          </p>
-
-          <Button
-            type="button"
-            onClick={handleOpenFolderPicker}
-            variant="outline"
-            className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
-            <span className="min-w-0 truncate">Change Download Folder</span>
-          </Button>
-        </div>
-      )}
+      {/* Download Location Card sits in its original spot on HutaoTik Android (moved to right rail on HutaoTik PC) */}
+      {!pcMode && downloadLocationCard}
 
       {/* ── Feature section renderer (mounted sections stay alive across platform switches) ── */}
       {/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
@@ -2160,7 +2331,7 @@ export default function Home() {
                       <p className="text-[11px] text-foreground font-medium truncate mt-0.5">
                         {webMode
                           ? `Downloaded ${downloadSuccessInfo.filename} to your browser downloads.`
-                          : `Your download is complete and saved to Documents/${downloadSuccessInfo.folder}/${downloadSuccessInfo.filename}`}
+                          : `Your download is complete and saved to ${storageRootLabel}/${downloadSuccessInfo.folder}/${downloadSuccessInfo.filename}`}
                       </p>
                     </div>
                   </div>
@@ -2233,63 +2404,47 @@ export default function Home() {
           )}
         </>
       </div>
+      </div>
 
-      {/* ── Announcements ────────────────────────────── */}
-      {activeAnnouncements.length > 0 && (
-        <div className="space-y-3 pt-2">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground px-0.5">
-            Announcements
-          </p>
-          {activeAnnouncements.map((ann) => (
-            <div
-              key={ann.id}
-              className={`rounded-2xl border p-4 flex items-start gap-3 ${
-                ann.colorType === "info"
-                  ? "bg-primary/8 border-primary/25"
-                  : ann.colorType === "warning"
-                  ? "bg-destructive/8 border-destructive/25"
-                  : "bg-blue-500/8 border-blue-500/25"
-              }`}
-            >
-              <Info
-                className={`w-4 h-4 mt-0.5 shrink-0 ${
-                  ann.colorType === "info"
-                    ? "text-primary"
-                    : ann.colorType === "warning"
-                    ? "text-destructive"
-                    : "text-blue-400"
-                }`}
-              />
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide mb-1 text-foreground/80">
-                  Admin Announcement
-                </p>
-                <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-wrap">
-                  {ann.content.split(/(https:\/\/[^\s<>()]+)/g).map((part, index) => {
-                    if (!part.startsWith("https://")) return part;
-                    try {
-                      const url = new URL(part);
-                      if (url.protocol !== "https:") return part;
-                      return (
-                        <a
-                          key={index}
-                          href={url.toString()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="break-all underline underline-offset-2"
-                        >
-                          {part}
-                        </a>
-                      );
-                    } catch {
-                      return part;
-                    }
-                  })}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
+      {/* ── RIGHT UTILITY RAIL (HutaoTik PC only) / Original Announcements (Android & Web) ── */}
+      {pcMode ? (
+        <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-5 min-w-0">
+          {downloadLocationCard}
+
+          {/* ── Desktop Quick Workflow Card (HutaoTik PC only, lg+) ── */}
+          <div
+            data-testid="desktop-quick-guide-card"
+            className="hidden lg:block bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3"
+          >
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Quick Workflow
+            </p>
+            <ol className="space-y-2.5 text-xs text-muted-foreground leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/14 text-[11px] font-bold text-primary tabular-nums">
+                  1
+                </span>
+                <span>Paste any link — HutaoTik auto-detects the platform and switches tabs for you.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/14 text-[11px] font-bold text-primary tabular-nums">
+                  2
+                </span>
+                <span>Queue multiple URLs in Batch Queue, or trim clips and rename files before saving.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/14 text-[11px] font-bold text-primary tabular-nums">
+                  3
+                </span>
+                <span>Use Taotools from the left sidebar to convert, crop, compress, or batch-resize locally.</span>
+              </li>
+            </ol>
+          </div>
+
+          {announcementsSection}
+        </aside>
+      ) : (
+        announcementsSection
       )}
 
       {video && previewModalOpen && (

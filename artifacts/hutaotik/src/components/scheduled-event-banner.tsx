@@ -6,6 +6,7 @@ import {
   isEventBannerActiveNow,
   type ScheduledEventBannerData,
 } from "@/lib/event-banner";
+import { isDesktopPcEdition } from "@/lib/web-edition";
 
 const DISMISSED_BANNER_SESSION_KEY = "hutaotik-dismissed-event-banner-id";
 
@@ -86,11 +87,17 @@ export function ScheduledEventBanner() {
     }
   };
 
+  const pcMode = isDesktopPcEdition();
+
   return (
     <div
       data-testid="scheduled-event-banner"
       role="status"
-      className="mx-auto w-full max-w-2xl px-4 pt-3"
+      className={
+        pcMode
+          ? "mx-auto w-full max-w-2xl lg:max-w-6xl px-4 lg:px-6 pt-3"
+          : "mx-auto w-full max-w-2xl px-4 pt-3"
+      }
     >
       <div
         className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 shadow-sm backdrop-blur-md ${toneStyles.wrap}`}

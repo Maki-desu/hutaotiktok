@@ -3,14 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   RENDER_WEB_ORIGIN,
+  canOpenPcDownloadsFolder,
   clampWebAdDuration,
+  isDesktopPcEdition,
   isWebEdition,
+  openPcDownloadsFolder,
   pickRandomAdDuration,
   pickWebDownloadAdSlot,
   registerWebAdGateHandler,
   requestWebDownloadAdGate,
   resolveWebAppDownloadTarget,
   sanitizeWebUrl,
+  setDesktopPcEditionOverrideForTests,
   setWebEditionOverrideForTests,
 } from "@/lib/web-edition";
 import {
@@ -22,6 +26,7 @@ import type { AvailableRelease } from "@/lib/app-updates";
 
 afterEach(() => {
   setWebEditionOverrideForTests(null);
+  setDesktopPcEditionOverrideForTests(null);
   registerWebAdGateHandler(null);
 });
 
@@ -290,6 +295,10 @@ describe("web-edition utilities", () => {
     expect(webLayoutHtml).not.toContain("home-download-location-card");
     expect(webLayoutHtml).not.toContain("Change Download Folder");
     expect(webLayoutHtml).not.toContain("opt-cloud-trigger");
+    expect(webLayoutHtml).not.toContain("desktop-sidebar");
+    expect(webLayoutHtml).not.toContain("desktop-framed-header");
+    expect(webLayoutHtml).not.toContain("desktop-platform-grid");
+    expect(webLayoutHtml).not.toContain("desktop-quick-guide-card");
 
     const webSettingsHtml = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
@@ -302,14 +311,71 @@ describe("web-edition utilities", () => {
     expect(webSettingsHtml).not.toContain("Launcher Icon");
     expect(webSettingsHtml).not.toContain("companion-external-identity-switch");
 
-    // Native APK mode still keeps Download Location card and Android settings intact
+    // Native APK mode still keeps Download Location card and Android layout untouched (no PC chrome)
     setWebEditionOverrideForTests(false);
-    const apkHomeHtml = renderToStaticMarkup(
+    setDesktopPcEditionOverrideForTests(false);
+    const apkLayoutHtml = renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <Home />
+        <Layout>
+          <Home />
+        </Layout>
       </QueryClientProvider>,
     );
-    expect(apkHomeHtml).toContain("home-download-location-card");
-    expect(apkHomeHtml).toContain("Change Download Folder");
+    expect(apkLayoutHtml).toContain("home-download-location-card");
+    expect(apkLayoutHtml).toContain("Change Download Folder");
+    expect(apkLayoutHtml).toContain("Documents/");
+    expect(apkLayoutHtml).not.toContain("desktop-sidebar");
+    expect(apkLayoutHtml).not.toContain("desktop-framed-header");
+    expect(apkLayoutHtml).not.toContain("desktop-platform-grid");
+    expect(apkLayoutHtml).not.toContain("desktop-quick-guide-card");
+  });
+
+  it("detects HutaoTik PC via window.HutaoTikPC or ?edition=pc and renders PC studio controls", async () => {
+    const openSpy = vi.fn();
+    const fakeWin: {
+      HutaoTikPC?: { platform: string; version: string; openDownloadsFolder: () => void };
+      location?: { hostname: string; search: string; hash: string };
+    } = {
+      location: { hostname: "localhost", search: "?edition=pc", hash: "" },
+    };
+    vi.stubGlobal("window", fakeWin);
+
+    try {
+      expect(isDesktopPcEdition()).toBe(true);
+      expect(isWebEdition()).toBe(false);
+      expect(canOpenPcDownloadsFolder()).toBe(false);
+      expect(openPcDownloadsFolder()).toBe(false);
+
+      fakeWin.location = { hostname: "localhost", search: "", hash: "" };
+      fakeWin.HutaoTikPC = {
+        platform: "win32",
+        version: "1.3.4",
+        openDownloadsFolder: openSpy,
+      };
+      expect(isDesktopPcEdition()).toBe(true);
+      expect(canOpenPcDownloadsFolder()).toBe(true);
+      expect(openPcDownloadsFolder()).toBe(true);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+
+      const { default: Home } = await import("@/pages/home");
+      const { Layout } = await import("@/components/layout");
+      const qc = new QueryClient();
+
+      const pcHtml = renderToStaticMarkup(
+        <QueryClientProvider client={qc}>
+          <Layout>
+            <Home />
+          </Layout>
+        </QueryClientProvider>,
+      );
+      expect(pcHtml).toContain("desktop-sidebar");
+      expect(pcHtml).toContain("desktop-framed-header");
+      expect(pcHtml).toContain("desktop-platform-grid");
+      expect(pcHtml).toContain("desktop-open-downloads-folder");
+      expect(pcHtml).toContain("home-open-pc-folder-btn");
+      expect(pcHtml).toContain("Downloads/");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

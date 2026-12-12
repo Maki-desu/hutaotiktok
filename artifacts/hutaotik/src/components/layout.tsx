@@ -11,6 +11,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FolderOpen,
   History as HistoryIcon,
   Home as HomeIcon,
   Lightbulb,
@@ -70,7 +71,12 @@ import {
 } from "@/components/web-app-download-banner";
 import { ScheduledEventBanner } from "@/components/scheduled-event-banner";
 import { FirstTimeOnboarding } from "@/components/first-time-onboarding";
-import { isWebEdition } from "@/lib/web-edition";
+import {
+  canOpenPcDownloadsFolder,
+  isDesktopPcEdition,
+  isWebEdition,
+  openPcDownloadsFolder,
+} from "@/lib/web-edition";
 import {
   applyExternalAppIdentity,
   onExternalIdentityChanged,
@@ -416,6 +422,8 @@ export function Layout({ children }: { children: ReactNode }) {
     companionBranding.bannerSrc || brandingImages.banner || publicSettings?.bannerUrl || bannerFallback;
 
   const webMode = isWebEdition();
+  const pcMode = isDesktopPcEdition();
+  const canOpenNativePcFolder = canOpenPcDownloadsFolder();
 
   useEffect(() => {
     const syncIdentity = () => {
@@ -520,8 +528,23 @@ export function Layout({ children }: { children: ReactNode }) {
       : navItems.find((item) => item.path !== "/" && item.path === location);
   const ActiveTriggerIcon = activeSubItem ? activeSubItem.icon : Menu;
 
+  const desktopSectionTitle =
+    location === "/"
+      ? "Media Downloader"
+      : location === "/taotools"
+        ? "Taotools Studio"
+        : activeSubItem?.label || brandTitle;
+  const desktopSectionSubtitle =
+    location === "/"
+      ? "Paste any supported link for fast HD video, photo & audio downloads"
+      : activeSubItem?.description || "Download videos, audio & photos";
+
   return (
-    <div className="app-shell relative min-h-[100dvh] flex flex-col bg-background text-foreground">
+    <div
+      className={`app-shell relative min-h-[100dvh] flex flex-col bg-background text-foreground ${
+        pcMode ? "lg:flex-row" : ""
+      }`}
+    >
       <div aria-hidden="true" className="liquid-glass-backdrop pointer-events-none">
         <img
           src={bannerSrc}
@@ -535,8 +558,144 @@ export function Layout({ children }: { children: ReactNode }) {
         <span className="liquid-glass-orb liquid-glass-orb--warm" />
       </div>
 
-      {/* ── Hero / Banner ──────────────────────────────── */}
-      <div className="relative w-full min-h-[13.75rem]" style={{ overflow: "visible" }}>
+      {/* ── Desktop Studio Left Sidebar (HutaoTik PC only) ── */}
+      {pcMode && (
+      <aside
+        data-testid="desktop-sidebar"
+        className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-[100dvh] border-r border-border/75 bg-card/85 backdrop-blur-xl z-20"
+      >
+        {/* Brand Lockup */}
+        <div className="px-4 pt-5 pb-4 border-b border-border/60">
+          <button
+            type="button"
+            onClick={() => navigateTo("/")}
+            className="w-full flex items-center gap-3 group bg-transparent border-none cursor-pointer text-left"
+          >
+            <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
+            <div className="min-w-0 flex-1">
+              <span className="block text-foreground font-bold text-base font-syne tracking-tight leading-tight truncate transition-colors duration-200 group-hover:text-primary">
+                {brandTitle}
+              </span>
+              <span className="block text-[11px] font-medium text-muted-foreground leading-tight mt-0.5 truncate">
+                {webMode ? "Web Edition" : pcMode ? "PC Edition" : "Desktop Studio"}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* Navigation Links */}
+        <nav aria-label="Desktop navigation" className="flex-1 overflow-y-auto px-3 py-3.5 space-y-1">
+          <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground/75">
+            Workspace
+          </p>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = location === item.path;
+            return (
+              <button
+                key={item.path}
+                type="button"
+                data-testid={`desktop-${item.testId}`}
+                aria-current={isActive ? "page" : undefined}
+                onMouseEnter={() => prefetchRouteChunk(item.path)}
+                onFocus={() => prefetchRouteChunk(item.path)}
+                onClick={() => navigateTo(item.path)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer border text-left ${
+                  isActive
+                    ? "bg-primary/14 text-foreground border-primary/35 shadow-sm"
+                    : "border-transparent text-muted-foreground hover:bg-secondary/65 hover:text-foreground"
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isActive ? "text-primary" : "text-muted-foreground"
+                  }`}
+                />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.path === "/suggestions" && <SuggestionsUnreadBadge />}
+              </button>
+            );
+          })}
+
+          <div className="my-2.5 border-t border-border/60" />
+
+          <button
+            type="button"
+            data-testid={`desktop-${settingsNavItem.testId}`}
+            aria-current={location === settingsNavItem.path ? "page" : undefined}
+            onMouseEnter={() => prefetchRouteChunk(settingsNavItem.path)}
+            onFocus={() => prefetchRouteChunk(settingsNavItem.path)}
+            onClick={() => navigateTo(settingsNavItem.path)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer border text-left ${
+              location === settingsNavItem.path
+                ? "bg-primary/14 text-foreground border-primary/35 shadow-sm"
+                : "border-transparent text-muted-foreground hover:bg-secondary/65 hover:text-foreground"
+            }`}
+          >
+            <SettingsIcon
+              className={`h-4 w-4 shrink-0 ${
+                location === settingsNavItem.path ? "text-primary" : "text-muted-foreground"
+              }`}
+            />
+            <span className="min-w-0 flex-1 truncate">{settingsNavItem.label}</span>
+          </button>
+
+          {webMode && (
+            <button
+              type="button"
+              data-testid="desktop-nav-download-full-app"
+              onClick={() => openAppDownload()}
+              className="mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-primary/12 text-primary border border-primary/30 hover:bg-primary/20 transition-colors cursor-pointer text-left"
+            >
+              <Smartphone className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">Full App (No Ads)</span>
+              <Download className="h-3.5 w-3.5 shrink-0" />
+            </button>
+          )}
+        </nav>
+
+        {/* Sidebar Footer Actions */}
+        <div className="px-3 py-3 border-t border-border/60 space-y-1.5">
+          {!webMode && canOpenNativePcFolder && (
+            <button
+              type="button"
+              data-testid="desktop-open-downloads-folder"
+              onClick={() => openPcDownloadsFolder()}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-foreground bg-secondary/65 hover:bg-secondary border border-border/75 hover:border-primary/40 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FolderOpen className="h-4 w-4 shrink-0 text-primary" />
+              <span className="truncate">Open Downloads Folder</span>
+            </button>
+          )}
+
+          <Dialog>
+            <DialogTrigger asChild>
+              <button
+                type="button"
+                data-testid="desktop-coffee-btn"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Coffee className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate">Buy me a coffee</span>
+              </button>
+            </DialogTrigger>
+            <CoffeeSupportDialogContent onCopy={handleCopyGcashNumber} />
+          </Dialog>
+
+          <p className="px-3 pt-1 text-[11px] text-muted-foreground/75 truncate">
+            {publicSettings?.footerText || "Powered by Makisensei"}
+          </p>
+        </div>
+      </aside>
+      )}
+
+      {/* ── Main Right Column (PC Desktop) / Full Column (HutaoTik Android & Web) ── */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* ── Hero / Banner (always shown on Android & Web; hidden on lg+ in PC mode) ── */}
+        <div
+          className={`${pcMode ? "lg:hidden " : ""}relative w-full min-h-[13.75rem]`}
+          style={{ overflow: "visible" }}
+        >
         <div className="hero-banner-frame absolute inset-0 overflow-hidden">
           <img
             src={bannerSrc}
@@ -725,9 +884,86 @@ export function Layout({ children }: { children: ReactNode }) {
         <CompanionMascot pose="peek" variant="hero" slot="hero" />
       </div>
 
-      {/* Slim utility row below the hero banner (keeps banner artwork 100% unobstructed) */}
+      {/* ── Desktop Framed Companion Header (HutaoTik PC only, lg+) ─────── */}
+      {pcMode && (
+      <div
+        data-testid="desktop-framed-header"
+        className="hidden lg:block w-full max-w-6xl mx-auto px-6 pt-5 pb-1"
+      >
+        <div className="relative h-36 rounded-2xl border border-border/75 shadow-sm overflow-visible">
+          <div className="absolute inset-0 overflow-hidden rounded-2xl">
+            <img
+              src={bannerSrc}
+              alt=""
+              loading="eager"
+              decoding="async"
+              className="w-full h-full object-cover object-center"
+            />
+            <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/25"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25"
+            />
+          </div>
+
+          <div className="relative z-10 h-full flex flex-col justify-between p-5">
+            {/* Top-right utility actions */}
+            <div className="flex items-center justify-end gap-2">
+              {profileUrl && publicSettings?.tiktokAvatarUrl && (
+                <a
+                  href={profileRedirectUrl}
+                  onClick={handleProfileClick}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white/95 backdrop-blur-md hover:border-primary/60 hover:bg-black/70 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <img
+                    src={publicSettings.tiktokAvatarUrl}
+                    alt="admin"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-5 h-5 rounded-full border border-primary/50 object-cover shrink-0"
+                  />
+                  <span>{publicSettings?.adminName || "Follow Us"}</span>
+                  <ExternalLink className="w-3 h-3 text-white/75 shrink-0" />
+                </a>
+              )}
+              <ReplyNotificationsMenu onNavigate={navigateTo} />
+              {!webMode && <OptCloudMenu />}
+            </div>
+
+            {/* Bottom-left active view heading */}
+            <div className="max-w-[74%] pr-16">
+              <p className="font-syne text-2xl font-bold tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] leading-tight truncate">
+                {desktopSectionTitle}
+              </p>
+              <p className="mt-1 text-xs font-medium text-white/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] truncate">
+                {desktopSectionSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <CompanionMascot
+            pose="peek"
+            variant="hero"
+            slot="hero-desktop"
+            className="max-w-none pr-4"
+          />
+        </div>
+      </div>
+      )}
+
+      {/* Slim utility row below the hero banner (always shown on Android & Web; hidden on lg+ in PC mode) */}
       {(!webMode || (profileUrl && publicSettings?.tiktokAvatarUrl)) && (
-        <div className="w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div
+          className={`${
+            pcMode ? "lg:hidden " : ""
+          }w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5`}
+        >
           {profileUrl && publicSettings?.tiktokAvatarUrl ? (
             <a
               href={profileRedirectUrl}
@@ -765,7 +1001,13 @@ export function Layout({ children }: { children: ReactNode }) {
       <ScheduledEventBanner />
 
       {/* ── Main Content ──────────────────────────────── */}
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5">
+      <main
+        className={
+          pcMode
+            ? "flex-1 w-full max-w-2xl lg:max-w-6xl mx-auto px-4 sm:px-5 lg:px-6 pt-3 lg:pt-4 pb-24 lg:pb-12 space-y-5"
+            : "flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5"
+        }
+      >
         <WebAppDownloadBanner currentPath={location} />
         {!webMode && <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />}
         {children}
@@ -774,11 +1016,14 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* ── First-Time 3-Step Welcome Onboarding ──────── */}
       <FirstTimeOnboarding />
 
+      {/* Floating coffee button (hidden on lg+ in PC mode where it lives in the sidebar footer) */}
       <Dialog>
         <DialogTrigger asChild>
           <button
             type="button"
-            className="coffee-fab animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border/80 bg-card/90 px-4 py-2.5 text-xs font-semibold text-muted-foreground shadow-md backdrop-blur-md hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+            className={`coffee-fab ${
+              pcMode ? "lg:hidden " : ""
+            }animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border/80 bg-card/90 px-4 py-2.5 text-xs font-semibold text-muted-foreground shadow-md backdrop-blur-md hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors`}
             style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", animationDelay: "220ms" }}
           >
             <Coffee className="fab-icon-motion h-4 w-4 shrink-0 text-primary" />
@@ -788,8 +1033,8 @@ export function Layout({ children }: { children: ReactNode }) {
         <CoffeeSupportDialogContent onCopy={handleCopyGcashNumber} />
       </Dialog>
 
-      {/* ── Footer ───────────────────────────────────── */}
-      <footer className="relative py-6 border-t border-border space-y-5">
+      {/* ── Footer (always shown on Android & Web; hidden on lg+ in PC mode) ── */}
+      <footer className={`${pcMode ? "lg:hidden " : ""}relative py-6 border-t border-border space-y-5`}>
         <CompanionFooterPair />
         <div className="max-w-2xl mx-auto px-4 text-center">
           <Dialog>
@@ -811,6 +1056,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </p>
         </div>
       </footer>
+      </div>
     </div>
   );
 }

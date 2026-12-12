@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Crop,
   FolderCheck,
+  FolderOpen,
   Images,
   Maximize2,
   Rewind,
@@ -36,6 +37,11 @@ import {
   openDeviceStorageFolderPicker,
 } from "@/lib/download-folder";
 import { useToast } from "@/hooks/use-toast";
+import {
+  canOpenPcDownloadsFolder,
+  isDesktopPcEdition,
+  openPcDownloadsFolder,
+} from "@/lib/web-edition";
 
 export type TaotoolsTab =
   | "converter"
@@ -143,10 +149,12 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
   const currentTool =
     TAOTOOLS_OPTIONS.find((item) => item.id === activeTab) ?? TAOTOOLS_OPTIONS[0];
   const CurrentIcon = currentTool.icon;
+  const pcMode = isDesktopPcEdition();
+  const canOpenNativePcFolder = canOpenPcDownloadsFolder();
 
   return (
-    <div className="space-y-4 max-w-4xl mx-auto">
-      {/* Unified Studio Header & Single-Row Tool Rail */}
+    <div className={pcMode ? "space-y-4 w-full" : "space-y-4 max-w-4xl mx-auto"}>
+      {/* Unified Studio Header & Unclipped Desktop Tool Rail */}
       <div className="animate-card-bounce-in bg-card rounded-3xl border border-border/75 p-4 sm:p-5 space-y-3.5 shadow-sm">
         {/* Top Row: Studio Title + Folder + Quick Menu */}
         <div className="flex items-start justify-between gap-3">
@@ -170,12 +178,25 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
             <button
               type="button"
               onClick={() => void handleOpenFolderPicker()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/70 bg-background/60 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors max-w-[140px] sm:max-w-[200px] cursor-pointer"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/70 bg-background/60 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors max-w-[140px] sm:max-w-[220px] cursor-pointer"
               title={`Save folder: ${folderName || "HutaoTik Downloads"}`}
             >
               <FolderCheck className="w-4 h-4 text-primary shrink-0" />
               <span className="truncate">{folderName || "HutaoTik Downloads"}</span>
             </button>
+
+            {canOpenNativePcFolder && (
+              <button
+                type="button"
+                data-testid="taotools-open-pc-folder-btn"
+                onClick={() => openPcDownloadsFolder()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                title="Open downloads folder in Explorer"
+              >
+                <FolderOpen className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Open Folder</span>
+              </button>
+            )}
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -223,11 +244,13 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
           </div>
         </div>
 
-        {/* Single-Row Scrollable Tool Tab Bar (never squishes on mobile) */}
+        {/* Tool Tab Bar: horizontally scrollable on mobile/Android; unclipped 4/8-col grid on HutaoTik PC */}
         <div
           role="tablist"
           aria-label="TaoTools switcher"
-          className="flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted/45 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted/45 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            pcMode ? "lg:grid lg:grid-cols-4 xl:grid-cols-8 lg:overflow-visible" : ""
+          }`}
         >
           {TAOTOOLS_OPTIONS.map((tool) => {
             const Icon = tool.icon;
@@ -241,6 +264,8 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
                 data-testid={`taotools-quick-${tool.id}`}
                 onClick={() => setActiveTab(tool.id)}
                 className={`inline-flex min-h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  pcMode ? "lg:flex-none lg:px-2.5" : ""
+                } ${
                   isSelected
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
@@ -255,7 +280,7 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
       </div>
 
       {/* Keep all tool panels mounted so active conversions, crops, reverses & compressions never abort */}
-      <div className="relative mt-9">
+      <div className={pcMode ? "relative !mt-14" : "relative mt-9"}>
         <CompanionMascot pose="thinking" variant="card-top" slot="taotools" />
         <div
           data-testid="taotools-panel-converter"

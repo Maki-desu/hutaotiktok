@@ -122,7 +122,7 @@ function getPrefsFilePath() {
 function loadPrefs() {
   if (prefsCache) return prefsCache;
   const defaults = {
-    windowBounds: { width: 1200, height: 840 },
+    windowBounds: { width: 1320, height: 860 },
     customFolders: {},
     activeCustomFolderName: "",
     activeCustomFolderPath: "",
@@ -1848,12 +1848,12 @@ function configureDesktopSessionHeaders() {
 
 function createMainWindow() {
   const prefs = loadPrefs();
-  const bounds = prefs.windowBounds || { width: 1200, height: 840 };
+  const bounds = prefs.windowBounds || { width: 1320, height: 860 };
   const iconPath = getBuildIconPath();
 
   mainWindow = new BrowserWindow({
-    width: Math.max(420, bounds.width || 1200),
-    height: Math.max(640, bounds.height || 840),
+    width: Math.max(420, bounds.width || 1320),
+    height: Math.max(640, bounds.height || 860),
     x: typeof bounds.x === "number" ? bounds.x : undefined,
     y: typeof bounds.y === "number" ? bounds.y : undefined,
     minWidth: 420,
