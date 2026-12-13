@@ -194,9 +194,12 @@ describe("TaoConverter Smart Header Detection & Target Matrix", () => {
 
     const suiteHtml = renderToStaticMarkup(<TaotoolsPage />);
     expect(suiteHtml).toContain("Taotools");
-    expect(suiteHtml).toContain('data-testid="taotools-tool-dropdown"');
+    expect(suiteHtml).not.toContain('data-testid="taotools-tool-dropdown"');
+    expect(suiteHtml).toContain('data-testid="taotools-quick-converter"');
     expect(suiteHtml).toContain('data-testid="taotools-panel-converter"');
     expect(suiteHtml).toContain('data-testid="taotools-panel-compressor"');
+    expect(suiteHtml).toContain('data-testid="tao-compressor-mode-presets"');
+    expect(suiteHtml).toContain('data-testid="tao-compressor-mode-batch"');
     expect(suiteHtml).toContain("TaoConverter");
 
     const animDetected = inspectMediaBytes(buildAnimatedWebpBytes(4, 50), "loop.webp");

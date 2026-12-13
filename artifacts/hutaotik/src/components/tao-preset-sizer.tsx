@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 interface Props {
   folderName: string | null;
   onOpenFolderPicker: () => void;
+  embedded?: boolean;
 }
 
 function loadImageFromFile(file: File): Promise<HTMLImageElement> {
@@ -53,7 +54,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality?: number)
   });
 }
 
-export function TaoPresetSizerSection({ folderName }: Props) {
+export function TaoPresetSizerSection({ folderName, embedded = false }: Props) {
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -288,17 +289,14 @@ export function TaoPresetSizerSection({ folderName }: Props) {
   };
 
   return (
-    <div className="bg-card rounded-2xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm">
-      <div>
-        <h2 className="text-sm sm:text-base font-bold text-foreground">
-          Discord, TikTok &amp; Avatar Preset Sizer
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          One-tap compress or resize photos &amp; videos for Discord 10 MB / 50 MB, 1:1 PFPs, 16:9 / 9:16 wallpapers, or 512×512 stickers.
-        </p>
-      </div>
-
-      {/* 6 One-Tap Preset Cards */}
+    <div
+      className={
+        embedded
+          ? "space-y-5"
+          : "bg-card rounded-3xl border border-border/75 p-4 sm:p-6 space-y-5 shadow-sm"
+      }
+    >
+      {/* Compact 6 One-Tap Presets */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {PRESET_SIZER_OPTIONS.map((preset) => {
           const active = selectedPresetId === preset.id;
@@ -307,21 +305,19 @@ export function TaoPresetSizerSection({ folderName }: Props) {
               key={preset.id}
               type="button"
               data-testid={`preset-card-${preset.id}`}
+              title={preset.summary}
               onClick={() => setSelectedPresetId(preset.id)}
-              className={`rounded-xl border p-3 text-left transition-all cursor-pointer space-y-1 ${
+              className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                 active
-                  ? "border-primary bg-primary/12 shadow-sm"
-                  : "border-border/80 bg-secondary/35 hover:border-primary/45"
+                  ? "border-primary bg-primary/10"
+                  : "border-border/65 bg-background/40 hover:border-primary/40 hover:bg-muted/40"
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold text-foreground leading-tight">{preset.label}</span>
-              </div>
-              <span className="inline-block rounded-md bg-background/80 border border-border/70 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-primary">
+              <p className="text-xs font-semibold text-foreground leading-tight truncate">
+                {preset.label}
+              </p>
+              <p className="mt-1 text-[11px] font-mono tabular-nums text-muted-foreground">
                 {preset.badge}
-              </span>
-              <p className="text-[10.5px] text-muted-foreground leading-snug line-clamp-2">
-                {preset.summary}
               </p>
             </button>
           );
@@ -345,27 +341,29 @@ export function TaoPresetSizerSection({ folderName }: Props) {
             e.preventDefault();
             handleFilePick(e.dataTransfer.files?.[0] ?? null);
           }}
-          className="w-full rounded-2xl border-2 border-dashed border-border hover:border-primary/60 bg-secondary/25 hover:bg-secondary/45 transition-colors p-7 text-center flex flex-col items-center justify-center gap-2 cursor-pointer"
+          className="w-full min-h-[180px] rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] hover:bg-primary/[0.08] hover:border-primary/60 transition-all px-6 py-9 text-center flex flex-col items-center justify-center gap-3 cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
             <Upload className="w-5 h-5" />
           </div>
-          <p className="text-sm font-bold text-foreground">Drop a photo or video to size</p>
-          <p className="text-xs text-muted-foreground">
-            Active preset: <span className="text-primary font-semibold">{activePreset.label} ({activePreset.badge})</span>
-          </p>
+          <div className="space-y-1">
+            <p className="text-base font-bold text-foreground">Select a photo or video</p>
+            <p className="text-xs text-muted-foreground">
+              {activePreset.label} · <span className="font-mono tabular-nums">{activePreset.badge}</span>
+            </p>
+          </div>
         </button>
       ) : (
-        <div className="rounded-xl border border-border/80 bg-secondary/25 p-3 space-y-3">
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-border/60">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
                 {isVideoFile ? <Video className="w-4 h-4" /> : <ImageIcon className="w-4 h-4" />}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">{file.name}</p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
-                  Original: {formatBytesCompact(file.size)}
+                <p className="text-sm font-semibold text-foreground truncate">{file.name}</p>
+                <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                  {formatBytesCompact(file.size)}
                 </p>
               </div>
             </div>
@@ -374,17 +372,17 @@ export function TaoPresetSizerSection({ folderName }: Props) {
               variant="outline"
               size="sm"
               onClick={() => inputRef.current?.click()}
-              className="h-8 text-xs rounded-lg cursor-pointer shrink-0"
+              className="h-9 text-xs rounded-xl cursor-pointer shrink-0"
             >
-              Swap File
+              Change
             </Button>
           </div>
 
           {previewUrl &&
             (isVideoFile ? (
-              <video src={previewUrl} controls className="w-full max-h-52 rounded-xl bg-black/80 object-contain" />
+              <video src={previewUrl} controls className="w-full max-h-52 rounded-2xl bg-black/80 object-contain" />
             ) : (
-              <img src={previewUrl} alt="Selected preview" className="w-full max-h-52 rounded-xl bg-black/40 object-contain" />
+              <img src={previewUrl} alt="Selected preview" className="w-full max-h-52 rounded-2xl bg-black/40 object-contain" />
             ))}
 
           {processing && (
@@ -394,21 +392,21 @@ export function TaoPresetSizerSection({ folderName }: Props) {
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
                   Applying {activePreset.label}…
                 </span>
-                <span className="font-bold text-primary tabular-nums">{progressPct}%</span>
+                <span className="font-mono font-semibold text-primary tabular-nums">{progressPct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-secondary overflow-hidden">
+              <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div className="h-full bg-primary transition-all duration-200" style={{ width: `${progressPct}%` }} />
               </div>
             </div>
           )}
 
           {result && !processing && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-emerald-300 truncate">{result.filename}</p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                  <p className="text-xs font-semibold text-emerald-300 truncate">{result.filename}</p>
+                  <p className="text-[11px] text-muted-foreground font-mono tabular-nums">
                     {formatBytesCompact(file.size)} → <strong className="text-emerald-300">{formatBytesCompact(result.size)}</strong>
                   </p>
                 </div>
@@ -430,7 +428,7 @@ export function TaoPresetSizerSection({ folderName }: Props) {
             type="button"
             disabled={processing}
             onClick={() => void handleApplyPreset()}
-            className="w-full h-11 rounded-xl font-bold text-sm gap-2 cursor-pointer"
+            className="w-full h-11 rounded-xl font-semibold text-sm gap-2 cursor-pointer"
           >
             {processing ? (
               <>
@@ -440,7 +438,7 @@ export function TaoPresetSizerSection({ folderName }: Props) {
             ) : (
               <>
                 <Maximize2 className="w-4 h-4" />
-                <span>Export {activePreset.label} ({activePreset.badge})</span>
+                <span>Export {activePreset.label}</span>
               </>
             )}
           </Button>

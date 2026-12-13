@@ -202,7 +202,7 @@ export function AppUpdateChecker() {
         triggerUpdateNotification(latest);
       }
     } catch (error) {
-      console.error("Could not check for Hutaotik updates.", error);
+      console.warn("Could not check for Hutaotik updates.", error);
     }
   }, []);
 

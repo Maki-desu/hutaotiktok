@@ -341,7 +341,8 @@ export async function syncCloudBroadcastsFromServer(options?: {
       const response = await fetch(apiUrl("/api/cloud-broadcasts/feed"), {
         cache: "no-store",
       });
-      if (!response.ok) {
+      const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+      if (!response.ok || (contentType && !contentType.includes("json"))) {
         const offlineState: CloudVaultState = {
           ...current,
           lastSyncStatus: "offline",

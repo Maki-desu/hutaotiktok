@@ -214,14 +214,29 @@ async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
 }
 
 async function parseJsonResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  const contentType = res.headers?.get?.("content-type")?.toLowerCase() ?? "";
+  let data: { error?: string } & Partial<T> = {};
+  if (!contentType || contentType.includes("json")) {
+    const raw = await res.text().catch(() => "");
+    const trimmed = raw.trim();
+    if (trimmed && !trimmed.startsWith("<")) {
+      try {
+        data = JSON.parse(trimmed) as { error?: string } & Partial<T>;
+      } catch {
+        data = {};
+      }
+    }
+  }
   if (!res.ok) {
     if (res.status === 401) {
       memoryDbAdminToken = null;
     }
     throw new Error(formatDatabaseHttpError(res.status, data.error));
   }
-  return data;
+  if (contentType && !contentType.includes("json")) {
+    throw new Error("Could not reach the API server. Running in offline standalone mode.");
+  }
+  return data as T;
 }
 
 export async function fetchDatabaseStatus(options?: {

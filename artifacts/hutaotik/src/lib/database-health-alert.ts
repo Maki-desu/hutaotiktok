@@ -119,6 +119,38 @@ export function evaluateStatusResponseActive(status: DatabaseStatusResponse): {
   };
 }
 
+/**
+ * Quiet offline/fallback gate: when no live database server is connected
+ * (standalone, offline, or fallback mode), suppress intrusive global warning banners.
+ */
+export function shouldDisplayDatabaseInactiveBanner(
+  state: DatabaseHealthAlertState,
+  currentPath: string,
+): boolean {
+  if (
+    state.status !== "inactive" ||
+    state.dismissedBanner ||
+    currentPath === "/admin"
+  ) {
+    return false;
+  }
+  // Quiet offline fallback: never show global warning banners when no live database is configured or reachable.
+  if (state.reason === "fallback" || state.reason === "unreachable" || state.reason === null) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Quiet OPT menu warning gate: keep the OPT trigger neutral in offline/fallback mode.
+ */
+export function shouldShowOptDatabaseWarning(
+  state: DatabaseHealthAlertState,
+): boolean {
+  if (state.status !== "inactive") return false;
+  return state.reason === "removed";
+}
+
 export function reportDatabaseHealth(input: {
   active: boolean;
   reason?: DatabaseInactiveReason | null;
@@ -148,7 +180,8 @@ export function reportDatabaseHealth(input: {
 
   const transitionedFromActive = prevMeta.lastStatus === "active";
   const dismissedBanner = transitionedFromActive ? false : prevMeta.dismissed;
-  const shouldNotify = input.notify !== false;
+  const isQuietFallback = input.reason === "fallback";
+  const shouldNotify = input.notify !== false && !isQuietFallback;
   const cooldownExpired =
     prevMeta.lastPushAt === null || nowMs - prevMeta.lastPushAt >= PUSH_COOLDOWN_MS;
 

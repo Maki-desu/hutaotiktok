@@ -21,6 +21,7 @@ export interface HutaoTikPCBridge {
   platform?: string;
   version?: string;
   openDownloadsFolder?: () => void;
+  openTaoMotionWindow?: () => void;
 }
 
 export function getHutaoTikPCBridge(): HutaoTikPCBridge | null {
@@ -68,6 +69,61 @@ export function openPcDownloadsFolder(): boolean {
   } catch {
     return false;
   }
+}
+
+export function buildTaoMotionWindowUrl(currentHref?: string): string {
+  const fallback = "#/taomotion?window=1";
+  const href =
+    currentHref ?? (typeof window !== "undefined" ? window.location?.href ?? "" : "");
+  if (!href) return fallback;
+  try {
+    const parsed = new URL(href);
+    parsed.hash = "#/taomotion?window=1";
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
+export function openTaoMotionStudioWindow(): "electron" | "popup" | "inline" {
+  const pcBridge = getHutaoTikPCBridge();
+  if (typeof pcBridge?.openTaoMotionWindow === "function") {
+    try {
+      pcBridge.openTaoMotionWindow();
+      return "electron";
+    } catch {
+      /* fall through to browser window */
+    }
+  }
+
+  if (typeof window === "undefined") return "inline";
+
+  if (isNativeAndroidApp() && !isDesktopPcEdition()) {
+    window.location.hash = "#/taomotion";
+    return "inline";
+  }
+
+  const targetUrl = buildTaoMotionWindowUrl(window.location.href);
+  try {
+    const popup = window.open(
+      targetUrl,
+      "taomotion_studio",
+      "popup=yes,width=980,height=700,resizable=yes,scrollbars=yes",
+    );
+    if (popup && !popup.closed) {
+      try {
+        popup.focus();
+      } catch {
+        /* ignore */
+      }
+      return "popup";
+    }
+  } catch {
+    /* popup blocked or restricted */
+  }
+
+  window.location.hash = "#/taomotion";
+  return "inline";
 }
 
 export function isNativeAndroidApp(): boolean {

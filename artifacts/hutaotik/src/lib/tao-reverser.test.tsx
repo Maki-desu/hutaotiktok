@@ -44,7 +44,7 @@ describe("TaoReverser helpers & UI", () => {
 
   it("renders TaoReverser inside TaotoolsPage alongside all other tools", () => {
     const html = renderToStaticMarkup(<TaotoolsPage initialTab="reverser" />);
-    expect(html).toContain('data-testid="taotools-tool-dropdown"');
+    expect(html).not.toContain('data-testid="taotools-tool-dropdown"');
     expect(html).toContain('data-testid="taotools-quick-reverser"');
     expect(html).toContain('data-testid="taotools-panel-reverser"');
     expect(html).toContain('data-testid="tao-reverser-section"');

@@ -1,13 +1,12 @@
 {
   "name": "workspace",
-  "version": "0.0.0",
+  "version": "1.3.4",
   "license": "MIT",
   "type": "module",
   "private": true,
   "workspaces": [
     "artifacts/api-server",
     "artifacts/hutaotik",
-    "artifacts/hutaotikpc",
     "lib/api-client-react",
     "lib/api-zod",
     "lib/db"
@@ -16,8 +15,8 @@
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production tsx server.ts",
     "build": "npm run build --workspace=@workspace/hutaotik && npm run build --workspace=@workspace/api-server",
-    "pc:dev": "pnpm --filter @workspace/hutaotikpc run dev",
-    "pc:build": "pnpm --filter @workspace/hutaotikpc run dist",
+    "pc:dev": "npm --prefix artifacts/hutaotikpc run dev",
+    "pc:build": "npm --prefix artifacts/hutaotikpc run dist",
     "lint": "npm run typecheck:libs && npm run typecheck --workspace=@workspace/hutaotik && npm run typecheck --workspace=@workspace/api-server",
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run lint"

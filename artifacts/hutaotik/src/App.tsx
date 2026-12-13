@@ -25,6 +25,7 @@ const Suggestions = lazy(() => import("@/pages/suggestions"));
 const Settings = lazy(() => import("@/pages/settings"));
 const DatabaseConnection = lazy(() => import("@/pages/database-connection"));
 const TaotoolsPage = lazy(() => import("@/pages/taotools"));
+const TaoMotionPage = lazy(() => import("@/pages/taomotion"));
 const Admin = lazy(() => import("@/pages/admin"));
 const Showcase = lazy(() => import("@/pages/showcase"));
 const Analyze = lazy(() => import("@/pages/analyze"));
@@ -279,18 +280,20 @@ export function Router() {
 }
 
 function App() {
-  const [publishPreview, setPublishPreview] = useState(
-    () => window.location.hash.replace("#", "").split("?")[0] === "/publish-preview",
+  const [standaloneRoute, setStandaloneRoute] = useState<string>(() =>
+    normalizeCleanRoute(window.location.hash),
   );
 
   useEffect(() => {
     const handleHashChange = () => {
-      setPublishPreview(window.location.hash.replace("#", "").split("?")[0] === "/publish-preview");
+      setStandaloneRoute(normalizeCleanRoute(window.location.hash));
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
+  const publishPreview = standaloneRoute === "/publish-preview";
+  const taoMotionWindow = standaloneRoute === "/taomotion";
   const adminApp = import.meta.env.VITE_APP_MODE === "admin";
   const webMode = isWebEdition();
 
@@ -305,6 +308,14 @@ function App() {
                   <Suspense fallback={<RouteFallback />}>
                     <PublishPreview />
                   </Suspense>
+                ) : taoMotionWindow ? (
+                  webMode ? (
+                    <WebTaoToolsExclusiveScreen />
+                  ) : (
+                    <Suspense fallback={<RouteFallback />}>
+                      <TaoMotionPage />
+                    </Suspense>
+                  )
                 ) : adminApp ? (
                   <Suspense fallback={<RouteFallback />}>
                     <AdminPublisher />

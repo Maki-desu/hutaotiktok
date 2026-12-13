@@ -6,6 +6,7 @@ import {
   dismissDatabaseInactiveBanner,
   getDatabaseHealthAlertState,
   onDatabaseHealthChanged,
+  shouldDisplayDatabaseInactiveBanner,
   type DatabaseHealthAlertState,
 } from "@/lib/database-health-alert";
 import type { DatabaseInactiveReason } from "@/lib/database-connection";
@@ -126,11 +127,7 @@ export const DatabaseInactiveBanner = memo(function DatabaseInactiveBanner({
     });
   }, []);
 
-  if (
-    health.status !== "inactive" ||
-    health.dismissedBanner ||
-    currentPath === "/admin"
-  ) {
+  if (!shouldDisplayDatabaseInactiveBanner(health, currentPath)) {
     return null;
   }
 

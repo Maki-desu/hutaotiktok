@@ -379,4 +379,5 @@ contextBridge.exposeInMainWorld("HutaoTikPC", {
   platform: "win32",
   version: "1.3.4",
   openDownloadsFolder: () => ipcRenderer.send("hutaotik:openDownloadsFolder"),
+  openTaoMotionWindow: () => ipcRenderer.send("hutaotik:openTaoMotionWindow"),
 });

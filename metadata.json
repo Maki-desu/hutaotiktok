@@ -1,6 +1,6 @@
 {
   "name": "HutaoTik",
-  "description": "Fast video, audio, and photo downloader for TikTok, YouTube, Facebook, X, Pinterest, and Instagram.",
+  "description": "Fast video, audio, and photo downloader with Batch Queue, TaoTools compressor & utilities, and TaoMotion Studio for Web, Android, and PC.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

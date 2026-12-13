@@ -288,42 +288,33 @@ export function TaoAudioMuteSection({ folderName }: Props) {
   };
 
   return (
-    <div className="bg-card rounded-2xl border border-border/80 p-4 sm:p-5 space-y-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm sm:text-base font-bold text-foreground">Video-to-Audio &amp; Mute Video</h2>
-          <p className="text-xs text-muted-foreground">
-            Extract crisp WAV / compressed audio from a local video, or strip audio to create silent edit clips.
-          </p>
-        </div>
-      </div>
-
+    <div className="bg-card rounded-3xl border border-border/75 p-4 sm:p-6 space-y-5 shadow-sm">
       {/* Mode toggle */}
-      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-secondary/60 border border-border/70">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted/45">
         <button
           type="button"
           data-testid="audiomute-mode-extract"
           onClick={() => setMode("extract-audio")}
-          className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
             mode === "extract-audio"
               ? "bg-primary text-primary-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Music className="w-4 h-4" />
+          <Music className="w-3.5 h-3.5" />
           <span>Extract Audio</span>
         </button>
         <button
           type="button"
           data-testid="audiomute-mode-mute"
           onClick={() => setMode("mute-video")}
-          className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
             mode === "mute-video"
               ? "bg-primary text-primary-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <VolumeX className="w-4 h-4" />
+          <VolumeX className="w-3.5 h-3.5" />
           <span>Mute Video</span>
         </button>
       </div>
@@ -346,24 +337,28 @@ export function TaoAudioMuteSection({ folderName }: Props) {
             e.preventDefault();
             handleSelectFile(e.dataTransfer.files?.[0] ?? null);
           }}
-          className="w-full rounded-2xl border-2 border-dashed border-border hover:border-primary/60 bg-secondary/25 hover:bg-secondary/45 transition-colors p-8 text-center flex flex-col items-center justify-center gap-2 cursor-pointer"
+          className="w-full min-h-[195px] rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] hover:bg-primary/[0.08] hover:border-primary/60 transition-all px-6 py-10 text-center flex flex-col items-center justify-center gap-3 cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
             <Upload className="w-5 h-5" />
           </div>
-          <p className="text-sm font-bold text-foreground">Drop a local video or tap to browse</p>
-          <p className="text-xs text-muted-foreground">MP4, MOV, WebM, MKV · processed privately on your device</p>
+          <div className="space-y-1">
+            <p className="text-base font-bold text-foreground">
+              {mode === "extract-audio" ? "Select a video to extract audio" : "Select a video to mute"}
+            </p>
+            <p className="text-xs text-muted-foreground">MP4, MOV, WebM, or MKV</p>
+          </div>
         </button>
       ) : (
-        <div className="rounded-xl border border-border/80 bg-secondary/25 p-3 space-y-3">
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-border/60">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
                 <Film className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">{file.name}</p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
+                <p className="text-sm font-semibold text-foreground truncate">{file.name}</p>
+                <p className="text-xs text-muted-foreground font-mono tabular-nums">
                   {formatBytesCompact(file.size)}
                   {durationSec > 0 ? ` · ${Math.round(durationSec)}s` : ""}
                 </p>
@@ -374,9 +369,9 @@ export function TaoAudioMuteSection({ folderName }: Props) {
               variant="outline"
               size="sm"
               onClick={() => inputRef.current?.click()}
-              className="h-8 text-xs rounded-lg cursor-pointer shrink-0"
+              className="h-9 text-xs rounded-xl cursor-pointer shrink-0"
             >
-              Change Video
+              Change
             </Button>
           </div>
 
@@ -386,35 +381,37 @@ export function TaoAudioMuteSection({ folderName }: Props) {
               controls
               muted={mode === "mute-video"}
               onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
-              className="w-full max-h-56 rounded-xl bg-black/80 object-contain"
+              className="w-full max-h-56 rounded-2xl bg-black/80 object-contain"
             />
           )}
 
           {mode === "extract-audio" && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Format:</span>
-              <button
-                type="button"
-                onClick={() => setAudioFormat("wav")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  audioFormat === "wav"
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-background/60 text-muted-foreground"
-                }`}
-              >
-                WAV (Lossless Studio · Instant)
-              </button>
-              <button
-                type="button"
-                onClick={() => setAudioFormat("mp3")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  audioFormat === "mp3"
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-background/60 text-muted-foreground"
-                }`}
-              >
-                Compact Audio (M4A / Opus)
-              </button>
+              <span className="text-xs font-medium text-muted-foreground">Format</span>
+              <div className="inline-flex items-center gap-1 rounded-xl bg-muted/45 p-1">
+                <button
+                  type="button"
+                  onClick={() => setAudioFormat("wav")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    audioFormat === "wav"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  WAV (Lossless)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAudioFormat("mp3")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    audioFormat === "mp3"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Compact (M4A / Opus)
+                </button>
+              </div>
             </div>
           )}
 
@@ -425,9 +422,9 @@ export function TaoAudioMuteSection({ folderName }: Props) {
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
                   {statusText || "Processing…"}
                 </span>
-                <span className="font-bold tabular-nums text-primary">{progressPct}%</span>
+                <span className="font-mono font-semibold tabular-nums text-primary">{progressPct}%</span>
               </div>
-              <div className="h-2 rounded-full bg-secondary overflow-hidden">
+              <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
                   className="h-full bg-primary transition-all duration-200"
                   style={{ width: `${progressPct}%` }}
@@ -437,12 +434,12 @@ export function TaoAudioMuteSection({ folderName }: Props) {
           )}
 
           {outputInfo && !processing && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-emerald-300 truncate">{outputInfo.filename}</p>
-                  <p className="text-[11px] text-muted-foreground">{formatBytesCompact(outputInfo.size)} saved</p>
+                  <p className="text-xs font-semibold text-emerald-300 truncate">{outputInfo.filename}</p>
+                  <p className="text-[11px] text-muted-foreground tabular-nums">{formatBytesCompact(outputInfo.size)} saved</p>
                 </div>
               </div>
               <Button
@@ -464,22 +461,22 @@ export function TaoAudioMuteSection({ folderName }: Props) {
             type="button"
             disabled={processing}
             onClick={() => void handleRun()}
-            className="w-full h-11 rounded-xl font-bold text-sm gap-2 cursor-pointer"
+            className="w-full h-11 rounded-xl font-semibold text-sm gap-2 cursor-pointer"
           >
             {processing ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{mode === "extract-audio" ? "Extracting Audio…" : "Muting Video…"}</span>
+                <span>{mode === "extract-audio" ? "Extracting…" : "Muting…"}</span>
               </>
             ) : mode === "extract-audio" ? (
               <>
                 <FileAudio className="w-4 h-4" />
-                <span>Extract {audioFormat === "wav" ? "Lossless WAV Audio" : "Compact Audio"}</span>
+                <span>Extract {audioFormat === "wav" ? "WAV Audio" : "Compact Audio"}</span>
               </>
             ) : (
               <>
                 <VolumeX className="w-4 h-4" />
-                <span>Create Silent Muted Video</span>
+                <span>Create Muted Video</span>
               </>
             )}
           </Button>

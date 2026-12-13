@@ -631,6 +631,32 @@ export async function requestNewUpdate(payload: {
   }
 }
 
+async function readJsonResponseSafely(
+  response: Response,
+): Promise<{ ok: true; data: unknown } | { ok: false }> {
+  const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+  if (contentType && !contentType.includes("json")) {
+    return { ok: false };
+  }
+  if (typeof response.text === "function") {
+    const raw = await response.text();
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("<")) {
+      return { ok: false };
+    }
+    try {
+      return { ok: true, data: JSON.parse(trimmed) };
+    } catch {
+      return { ok: false };
+    }
+  }
+  try {
+    return { ok: true, data: await response.json() };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function fetchLatestRelease(): Promise<AvailableRelease | null> {
   const native = getNativeInstalledAppInfo({ refresh: true });
   const { versionCode, versionName } = getInstalledAppVersion();
@@ -647,9 +673,13 @@ export async function fetchLatestRelease(): Promise<AvailableRelease | null> {
   );
   if (response.status === 404) return null;
   if (!response.ok) {
+    const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+    if (contentType.includes("html")) return null;
     throw new Error(`Update check failed with HTTP ${response.status}.`);
   }
-  const payload: unknown = await response.json();
+  const parsed = await readJsonResponseSafely(response);
+  if (!parsed.ok) return null;
+  const payload: unknown = parsed.data;
   if (!isAvailableRelease(payload)) {
     throw new Error("The update service returned invalid release metadata.");
   }
@@ -664,9 +694,13 @@ export async function fetchReleaseHistory(): Promise<AvailableRelease[]> {
   const response = await fetch(apiUrl("/api/app-updates/history"), { cache: "no-store" });
   if (response.status === 404) return [];
   if (!response.ok) {
+    const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+    if (contentType.includes("html")) return [];
     throw new Error(`Could not load release history (HTTP ${response.status}).`);
   }
-  const payload = (await response.json()) as { releases?: unknown[] };
+  const parsed = await readJsonResponseSafely(response);
+  if (!parsed.ok || !parsed.data || typeof parsed.data !== "object") return [];
+  const payload = parsed.data as { releases?: unknown[] };
   if (!Array.isArray(payload.releases)) return [];
   return payload.releases
     .filter(isAvailableRelease)

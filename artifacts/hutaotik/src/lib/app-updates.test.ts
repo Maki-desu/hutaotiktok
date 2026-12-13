@@ -5,6 +5,7 @@ import {
   canRequestNewUpdate,
   compareVersionNames,
   fetchLatestRelease,
+  fetchReleaseHistory,
   getInstalledAppVersion,
   getReleaseExpirationStatus,
   isAvailableRelease,
@@ -423,5 +424,23 @@ describe("app-updates client utilities", () => {
     expect(afterRelease).not.toBeNull();
     expect(isReleaseInstalledOnDevice(afterRelease!)).toBe(true);
     expect(getInstalledAppVersion().versionCode).toBe(62);
+  });
+
+  it("returns null/empty gracefully instead of throwing SyntaxError when update endpoints return HTML", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+        text: async () => "<!doctype html><html><body>SPA fallback</body></html>",
+        json: async () => {
+          throw new SyntaxError('Unexpected token \'<\'');
+        },
+      }),
+    );
+
+    await expect(fetchLatestRelease()).resolves.toBeNull();
+    await expect(fetchReleaseHistory()).resolves.toEqual([]);
   });
 });

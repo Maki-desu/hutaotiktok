@@ -336,6 +336,8 @@ export async function checkCustomPushNotifications(): Promise<CustomPushPayload 
   try {
     const response = await fetch(apiUrl("/api/push-notifications/latest"), { cache: "no-store" });
     if (!response.ok) return null;
+    const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) return null;
     const data = (await response.json()) as {
       notification?: CustomPushPayload | null;
       serverTime?: string;

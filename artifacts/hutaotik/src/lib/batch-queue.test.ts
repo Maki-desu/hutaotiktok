@@ -2,7 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   detectBatchPlatform,
   extractBatchLinks,
+  formatFriendlyBatchError,
   formatShortUrl,
+  normalizePersistedBatchQueue,
+  retryFailedBatchItems,
+  type BatchQueueItem,
 } from "./batch-queue";
 import {
   filterAndSortHistoryRecords,
@@ -64,6 +68,84 @@ describe("batch-queue link extraction & platform detection", () => {
     expect(
       formatShortUrl("https://www.tiktok.com/@creator/video/7123456789012345678"),
     ).toBe("tiktok.com/@creator/video/7123456789012345678");
+  });
+  it("normalizes persisted batch queue items, recovers interrupted downloads, and deduplicates", () => {
+    const normalized = normalizePersistedBatchQueue([
+      {
+        id: "q1",
+        url: "https://www.tiktok.com/@creator/video/7123456789012345678",
+        platform: "tiktok",
+        platformLabel: "TikTok",
+        status: "downloading",
+        progress: 45,
+      },
+      {
+        id: "q1-dup",
+        url: "https://www.tiktok.com/@creator/video/7123456789012345678",
+        platform: "tiktok",
+        platformLabel: "TikTok",
+        status: "queued",
+      },
+      {
+        id: "q2",
+        url: "https://youtu.be/dQw4w9WgXcQ",
+        platform: "youtube",
+        platformLabel: "YouTube",
+        status: "done",
+        filename: "clip.mp4",
+      },
+      {
+        id: "q3",
+        url: "https://example.com/not-supported",
+        platform: "tiktok",
+        platformLabel: "TikTok",
+        status: "queued",
+      },
+    ]);
+
+    expect(normalized).toHaveLength(2);
+    expect(normalized[0]?.status).toBe("queued");
+    expect(normalized[0]?.progress).toBeUndefined();
+    expect(normalized[1]?.status).toBe("done");
+    expect(normalized[1]?.progress).toBe(100);
+    expect(normalized[1]?.statusText).toBe("Saved");
+  });
+
+  it("re-queues only failed items and formats raw HTML/network errors cleanly", () => {
+    const items: BatchQueueItem[] = [
+      {
+        id: "a",
+        url: "https://youtu.be/111",
+        platform: "youtube",
+        platformLabel: "YouTube",
+        status: "done",
+        progress: 100,
+        statusText: "Saved",
+      },
+      {
+        id: "b",
+        url: "https://youtu.be/222",
+        platform: "youtube",
+        platformLabel: "YouTube",
+        status: "error",
+        error: "Unexpected token '<', \"<!doctype \"... is not valid JSON",
+      },
+    ];
+
+    const retried = retryFailedBatchItems(items);
+    expect(retried[0]?.status).toBe("done");
+    expect(retried[1]?.status).toBe("queued");
+    expect(retried[1]?.error).toBeUndefined();
+
+    expect(
+      formatFriendlyBatchError(
+        new Error(`Unexpected token '<', "<!doctype "... is not valid JSON`),
+      ),
+    ).toContain("Download service unavailable");
+    expect(formatFriendlyBatchError(new Error("TypeError: Failed to fetch"))).toContain(
+      "Could not reach the download service",
+    );
+    expect(formatFriendlyBatchError("Private video")).toBe("Private video");
   });
 });
 

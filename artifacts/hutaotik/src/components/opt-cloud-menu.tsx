@@ -36,6 +36,7 @@ import {
   getDatabaseHealthAlertState,
   onDatabaseHealthChanged,
   reportDatabaseHealth,
+  shouldShowOptDatabaseWarning,
   type DatabaseHealthAlertState,
 } from "@/lib/database-health-alert";
 
@@ -196,7 +197,7 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
 
   const visibleList = activeTab === "update" ? updates : announcements;
   const isOffline = vault.lastSyncStatus === "offline";
-  const isDbInactive = dbHealth.status === "inactive";
+  const isDbInactive = shouldShowOptDatabaseWarning(dbHealth);
 
   return (
     <DropdownMenu open={open} onOpenChange={handleOpenChange}>

@@ -23,7 +23,6 @@ import {
   Video,
   Loader2,
   CloudDownload,
-  Copy,
   ExternalLink,
   Package,
   FolderPlus,
@@ -39,7 +38,11 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import type { BatchQueueItem } from "@/lib/batch-queue";
+import {
+  loadPersistedBatchQueue,
+  savePersistedBatchQueue,
+  type BatchQueueItem,
+} from "@/lib/batch-queue";
 import {
   SiTiktok,
   SiFacebook,
@@ -55,6 +58,7 @@ import { CompanionMascot } from "@/components/companion-mascot";
 import { DownloadOptionsBar } from "@/components/download-options-bar";
 import { DuplicateDownloadBadge } from "@/components/duplicate-download-badge";
 import { LobbyPollWidget } from "@/components/lobby-poll-widget";
+import { GooeyPlusReveal } from "@/components/gooey-plus-reveal";
 import {
   resolveDownloadFilename,
   validateClipTrimSelection,
@@ -225,7 +229,13 @@ export default function Home() {
   const [quality, setQuality] = useState<"hd" | "normal" | "low" | "audio">("hd");
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [batchQueueOpen, setBatchQueueOpen] = useState(false);
-  const [batchQueueItems, setBatchQueueItems] = useState<BatchQueueItem[]>([]);
+  const [batchQueueItems, setBatchQueueItems] = useState<BatchQueueItem[]>(() =>
+    loadPersistedBatchQueue(),
+  );
+
+  useEffect(() => {
+    savePersistedBatchQueue(batchQueueItems);
+  }, [batchQueueItems]);
 
   const webMode = isWebEdition();
   const pcMode = isDesktopPcEdition();
@@ -1190,24 +1200,15 @@ export default function Home() {
     },
   ] as const;
 
-  const downloadLocationCard = !webMode ? (
+  const downloadLocationInnerCard = !webMode ? (
     <div
       data-testid="home-download-location-card"
-      className={`relative ${
-        pcMode ? "mt-8 lg:mt-0" : "!mt-12"
-      } animate-card-stack-in bg-card rounded-2xl border border-border/80 p-5 shadow-sm space-y-3.5`}
-      style={{ "--stack-index": 1 } as CSSProperties}
+      className="relative bg-card rounded-2xl border border-border/80 p-4 shadow-sm space-y-3"
     >
-      <CompanionMascot
-        pose="thinking"
-        variant="card-top"
-        slot="home-folder"
-        className={pcMode ? "lg:hidden" : undefined}
-      />
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-10 h-10 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
-            <FolderCheck className="w-5 h-5 text-primary" />
+          <div className="w-9 h-9 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
+            <FolderCheck className="w-4 h-4 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground font-medium">
@@ -1218,6 +1219,12 @@ export default function Home() {
             </p>
           </div>
         </div>
+        <CompanionMascot
+          pose="thinking"
+          variant="inline"
+          slot="home-folder"
+          className="shrink-0"
+        />
       </div>
 
       <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1256,8 +1263,8 @@ export default function Home() {
 
   const announcementsSection =
     activeAnnouncements.length > 0 ? (
-      <div className={pcMode ? "space-y-3 pt-1" : "space-y-3 pt-2"}>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground px-0.5">
+      <div data-testid="home-announcements-section" className="space-y-2.5">
+        <p className="text-xs font-semibold text-muted-foreground px-0.5">
           Announcements
         </p>
         {activeAnnouncements.map((ann) => (
@@ -1310,6 +1317,25 @@ export default function Home() {
           </div>
         ))}
       </div>
+    ) : null;
+
+  const lobbyGooeyReveal =
+    downloadLocationInnerCard || announcementsSection ? (
+      <GooeyPlusReveal
+        ariaLabel={
+          downloadLocationInnerCard && announcementsSection
+            ? "Download Location and Announcements"
+            : downloadLocationInnerCard
+              ? "Download Location"
+              : "Announcements"
+        }
+        testId="gooey-download-location"
+      >
+        <div className="space-y-3">
+          {downloadLocationInnerCard}
+          {announcementsSection}
+        </div>
+      </GooeyPlusReveal>
     ) : null;
 
   return (
@@ -1744,7 +1770,7 @@ export default function Home() {
             variant={batchQueueOpen ? "default" : "outline"}
             size="sm"
             onClick={() => setBatchQueueOpen((prev) => !prev)}
-            className={`h-8 rounded-lg px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[40px] sm:h-9 rounded-xl px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
               batchQueueOpen
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/50 hover:text-foreground"
@@ -1765,7 +1791,7 @@ export default function Home() {
             size="sm"
             onClick={handleResetLink}
             disabled={!url && !submittedUrl && !error && !(platform === "tiktok" && video)}
-            className="h-8 rounded-lg border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] sm:h-9 rounded-xl border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Link</span>
@@ -1796,8 +1822,8 @@ export default function Home() {
         </Suspense>
       )}
 
-      {/* Download Location Card sits in its original spot on HutaoTik Android (moved to right rail on HutaoTik PC) */}
-      {!pcMode && downloadLocationCard}
+      {/* Right-aligned circular Gooey Plus Reveal containing Download Location & Announcements */}
+      {!pcMode && lobbyGooeyReveal}
 
       {/* ── Feature section renderer (mounted sections stay alive across platform switches) ── */}
       {/(facebook\.com|fb\.watch)/i.test(submittedByPlatform.facebook) && (
@@ -2086,20 +2112,6 @@ export default function Home() {
         className={platform === "tiktok" ? "space-y-4" : "hidden"}
       >
         <>
-          {/* How-to hint */}
-          {!video && !isLoading && (
-            <div key="tt-hint" className="animate-bounce-pop bg-card rounded-2xl border border-border p-4 flex items-center gap-3 shadow-sm" style={{ animationDelay: "140ms" }}>
-              <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0">
-                <Copy className="w-4 h-4 text-primary" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-foreground leading-tight">Copy TikTok Link</p>
-                <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">Grab any video or photo carousel URL from TikTok, paste it above, or share directly to HutaoTik.</p>
-              </div>
-              <CompanionMascot pose="curious" variant="inline" slot="home-hint" className="shrink-0 self-end -mb-1" />
-            </div>
-          )}
-
           {/* Loading skeleton */}
           {isLoading && (
             <div className="bg-card rounded-2xl border border-border p-4 space-y-3">
@@ -2406,10 +2418,10 @@ export default function Home() {
       </div>
       </div>
 
-      {/* ── RIGHT UTILITY RAIL (HutaoTik PC only) / Original Announcements (Android & Web) ── */}
+      {/* ── RIGHT UTILITY RAIL (HutaoTik PC only) ── */}
       {pcMode ? (
         <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-5 min-w-0">
-          {downloadLocationCard}
+          {lobbyGooeyReveal}
 
           {/* ── Desktop Quick Workflow Card (HutaoTik PC only, lg+) ── */}
           <div
@@ -2440,12 +2452,8 @@ export default function Home() {
               </li>
             </ol>
           </div>
-
-          {announcementsSection}
         </aside>
-      ) : (
-        announcementsSection
-      )}
+      ) : null}
 
       {video && previewModalOpen && (
         <Suspense fallback={null}>

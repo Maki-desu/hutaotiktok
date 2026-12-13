@@ -15,6 +15,8 @@ import {
   FileVideo,
   ArrowRight,
   X,
+  Maximize2,
+  Images,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -35,6 +37,8 @@ import { DownloadProgressCard } from "@/components/download-progress-card";
 import { CustomVideoPreview } from "@/components/custom-media-preview";
 import { useToast } from "@/hooks/use-toast";
 import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
+import { TaoPresetSizerSection } from "@/components/tao-preset-sizer";
+import { TaoBatchImagesSection } from "@/components/tao-batch-images";
 
 function formatBytes(bytes: number, decimals = 2) {
   if (bytes === 0) return "0 Bytes";
@@ -85,13 +89,21 @@ const mediaAudioCache = new WeakMap<
   { ctx: AudioContext; dest: MediaStreamAudioDestinationNode; speakerGain: GainNode }
 >();
 
+export type CompressorSubMode = "video" | "presets" | "batch";
+
 export function TaoCompressorSection({
   folderName,
   onOpenFolderPicker,
+  initialSubMode = "video",
 }: {
   folderName?: string | null;
   onOpenFolderPicker?: () => void;
+  initialSubMode?: CompressorSubMode;
 }) {
+  const [subMode, setSubMode] = useState<CompressorSubMode>(initialSubMode);
+  useEffect(() => {
+    setSubMode(initialSubMode);
+  }, [initialSubMode]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [originalSize, setOriginalSize] = useState<number>(0);
@@ -150,9 +162,8 @@ export function TaoCompressorSection({
   };
 
   const markSettingsDirty = () => {
-    if (hasCompressed) {
-      setHasCompressed(false);
-      setDownloadSuccessInfo(null);
+    if (hasCompressed || compressedUrl) {
+      clearCompressedOutput();
     }
   };
 
@@ -531,6 +542,65 @@ export function TaoCompressorSection({
 
   return (
     <div className="bg-card rounded-3xl border border-border/75 overflow-hidden shadow-sm p-4 sm:p-6 space-y-5">
+      {/* Sub-mode Switcher: Video Compressor / Presets / Batch Images */}
+      <div
+        role="tablist"
+        aria-label="Compressor mode"
+        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-muted/45"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subMode === "video"}
+          data-testid="tao-compressor-mode-video"
+          onClick={() => setSubMode("video")}
+          className={`flex min-h-[42px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            subMode === "video"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Archive className="w-3.5 h-3.5 shrink-0" />
+          <span>Video</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subMode === "presets"}
+          data-testid="tao-compressor-mode-presets"
+          onClick={() => setSubMode("presets")}
+          className={`flex min-h-[42px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            subMode === "presets"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Presets</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subMode === "batch"}
+          data-testid="tao-compressor-mode-batch"
+          onClick={() => setSubMode("batch")}
+          className={`flex min-h-[42px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            subMode === "batch"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Images className="w-3.5 h-3.5 shrink-0" />
+          <span>Batch</span>
+        </button>
+      </div>
+
+      <div
+        data-testid="tao-compressor-panel-video"
+        hidden={subMode !== "video"}
+        aria-hidden={subMode !== "video"}
+        className={subMode === "video" ? "space-y-5" : "hidden"}
+      >
       <canvas ref={canvasRef} className="hidden" />
       <input
         type="file"
@@ -840,6 +910,33 @@ export function TaoCompressorSection({
           )}
         </div>
       )}
+      </div>
+
+      <div
+        data-testid="taotools-panel-presetsizer"
+        hidden={subMode !== "presets"}
+        aria-hidden={subMode !== "presets"}
+        className={subMode === "presets" ? "" : "hidden"}
+      >
+        <TaoPresetSizerSection
+          embedded
+          folderName={folderName ?? null}
+          onOpenFolderPicker={onOpenFolderPicker ?? (() => {})}
+        />
+      </div>
+
+      <div
+        data-testid="taotools-panel-batchimages"
+        hidden={subMode !== "batch"}
+        aria-hidden={subMode !== "batch"}
+        className={subMode === "batch" ? "" : "hidden"}
+      >
+        <TaoBatchImagesSection
+          embedded
+          folderName={folderName ?? null}
+          onOpenFolderPicker={onOpenFolderPicker ?? (() => {})}
+        />
+      </div>
     </div>
   );
 }

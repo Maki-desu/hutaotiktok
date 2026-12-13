@@ -7,6 +7,8 @@ import {
   getDatabaseHealthAlertState,
   reportDatabaseHealth,
   resetDatabaseHealthAlertForTests,
+  shouldDisplayDatabaseInactiveBanner,
+  shouldShowOptDatabaseWarning,
 } from "./database-health-alert";
 import { DatabaseInactiveBannerContent } from "@/components/database-inactive-banner";
 import type { DatabaseStatusResponse } from "./database-connection";
@@ -143,5 +145,35 @@ describe("database-health-alert", () => {
     expect(html).toContain("Join Discord for New DB");
     expect(html).toContain("Connect New Database");
     expect(html).toContain("updates and announcements from the admin");
+  });
+
+  it("keeps offline fallback and unreachable states quiet on global banners and OPT menu", () => {
+    const fallbackState = reportDatabaseHealth({
+      active: false,
+      reason: "fallback",
+      nowMs: 1_700_000_500_000,
+    });
+    expect(fallbackState.pushedNotification).toBe(false);
+    expect(shouldDisplayDatabaseInactiveBanner(fallbackState.state, "/")).toBe(false);
+    expect(shouldShowOptDatabaseWarning(fallbackState.state)).toBe(false);
+
+    const unreachableState = {
+      status: "inactive" as const,
+      reason: "unreachable" as const,
+      checkedAt: "2026-12-12T00:00:00.000Z",
+      dismissedBanner: false,
+    };
+    expect(shouldDisplayDatabaseInactiveBanner(unreachableState, "/")).toBe(false);
+    expect(shouldShowOptDatabaseWarning(unreachableState)).toBe(false);
+
+    const removedState = {
+      status: "inactive" as const,
+      reason: "removed" as const,
+      checkedAt: "2026-12-12T00:00:00.000Z",
+      dismissedBanner: false,
+    };
+    expect(shouldDisplayDatabaseInactiveBanner(removedState, "/")).toBe(true);
+    expect(shouldDisplayDatabaseInactiveBanner(removedState, "/admin")).toBe(false);
+    expect(shouldShowOptDatabaseWarning(removedState)).toBe(true);
   });
 });

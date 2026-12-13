@@ -1,34 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  Activity,
   Archive,
   ArrowRightLeft,
-  Check,
-  ChevronDown,
   Crop,
+  ExternalLink,
   FolderCheck,
   FolderOpen,
-  Images,
-  Maximize2,
   Rewind,
   Tags,
   VolumeX,
-  Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { TaoAudioMuteSection } from "@/components/tao-audio-mute";
-import { TaoBatchImagesSection } from "@/components/tao-batch-images";
-import { TaoCompressorSection } from "@/components/tao-compressor";
+import { TaoCompressorSection, type CompressorSubMode } from "@/components/tao-compressor";
 import { TaoConverterSection } from "@/components/tao-converter";
 import { TaoCropperSection } from "@/components/tao-cropper";
 import { TaoMetadataSection } from "@/components/tao-metadata";
-import { TaoPresetSizerSection } from "@/components/tao-preset-sizer";
 import { TaoReverserSection } from "@/components/tao-reverser";
 import { CompanionMascot } from "@/components/companion-mascot";
 import {
@@ -41,6 +29,7 @@ import {
   canOpenPcDownloadsFolder,
   isDesktopPcEdition,
   openPcDownloadsFolder,
+  openTaoMotionStudioWindow,
 } from "@/lib/web-edition";
 
 export type TaotoolsTab =
@@ -53,13 +42,20 @@ export type TaotoolsTab =
   | "presetsizer"
   | "batchimages";
 
+type PrimaryTaotoolsTab =
+  | "converter"
+  | "cropper"
+  | "compressor"
+  | "reverser"
+  | "metadata"
+  | "audiomute";
+
 const TAOTOOLS_OPTIONS: Array<{
-  id: TaotoolsTab;
+  id: PrimaryTaotoolsTab;
   label: string;
   shortLabel: string;
   summary: string;
   icon: typeof ArrowRightLeft;
-  testId: string;
 }> = [
   {
     id: "converter",
@@ -67,7 +63,6 @@ const TAOTOOLS_OPTIONS: Array<{
     shortLabel: "Convert",
     summary: "Convert video, audio, GIF, WebP & images",
     icon: ArrowRightLeft,
-    testId: "taotools-tab-converter",
   },
   {
     id: "cropper",
@@ -75,15 +70,13 @@ const TAOTOOLS_OPTIONS: Array<{
     shortLabel: "Crop",
     summary: "Crop videos, GIFs, WebPs & images",
     icon: Crop,
-    testId: "taotools-tab-cropper",
   },
   {
     id: "compressor",
     label: "TaoCompressor",
     shortLabel: "Compress",
-    summary: "Shrink video file size (H.264 MP4)",
+    summary: "Shrink videos, apply size presets & batch compress photos",
     icon: Archive,
-    testId: "taotools-tab-compressor",
   },
   {
     id: "reverser",
@@ -91,7 +84,6 @@ const TAOTOOLS_OPTIONS: Array<{
     shortLabel: "Reverse",
     summary: "Reverse video & audio or build boomerangs",
     icon: Rewind,
-    testId: "taotools-tab-reverser",
   },
   {
     id: "metadata",
@@ -99,40 +91,45 @@ const TAOTOOLS_OPTIONS: Array<{
     shortLabel: "Metadata",
     summary: "Metadata viewer & lossless audio tag changer",
     icon: Tags,
-    testId: "taotools-tab-metadata",
   },
   {
     id: "audiomute",
     label: "Audio / Mute",
-    shortLabel: "Audio/Mute",
-    summary: "Extract WAV/audio or strip sound for silent clips",
+    shortLabel: "Audio",
+    summary: "Extract audio or mute a video",
     icon: VolumeX,
-    testId: "taotools-tab-audiomute",
-  },
-  {
-    id: "presetsizer",
-    label: "Preset Sizer",
-    shortLabel: "Presets",
-    summary: "Discord 10/50MB, 1:1 PFP, 16:9 & 9:16, 512px sticker",
-    icon: Maximize2,
-    testId: "taotools-tab-presetsizer",
-  },
-  {
-    id: "batchimages",
-    label: "Batch Images",
-    shortLabel: "Batch Img",
-    summary: "Convert & shrink up to 20 photos at once (ZIP)",
-    icon: Images,
-    testId: "taotools-tab-batchimages",
   },
 ];
 
+function normalizeInitialTab(tab: TaotoolsTab): {
+  primaryTab: PrimaryTaotoolsTab;
+  compressorSubMode: CompressorSubMode;
+} {
+  if (tab === "presetsizer") {
+    return { primaryTab: "compressor", compressorSubMode: "presets" };
+  }
+  if (tab === "batchimages") {
+    return { primaryTab: "compressor", compressorSubMode: "batch" };
+  }
+  return { primaryTab: tab, compressorSubMode: "video" };
+}
+
 export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?: TaotoolsTab } = {}) {
-  const [activeTab, setActiveTab] = useState<TaotoolsTab>(initialTab);
+  const initial = normalizeInitialTab(initialTab);
+  const [activeTab, setActiveTab] = useState<PrimaryTaotoolsTab>(initial.primaryTab);
+  const [compressorSubMode, setCompressorSubMode] = useState<CompressorSubMode>(
+    initial.compressorSubMode,
+  );
   const [folderName, setFolderName] = useState<string | null>(
     () => getStoredFolderName() || "HutaoTik Downloads",
   );
   const { toast } = useToast();
+
+  useEffect(() => {
+    const next = normalizeInitialTab(initialTab);
+    setActiveTab(next.primaryTab);
+    setCompressorSubMode(next.compressorSubMode);
+  }, [initialTab]);
 
   const handleOpenFolderPicker = async () => {
     const selected = await openDeviceStorageFolderPicker();
@@ -154,22 +151,20 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
 
   return (
     <div className={pcMode ? "space-y-4 w-full" : "space-y-4 max-w-4xl mx-auto"}>
-      {/* Unified Studio Header & Unclipped Desktop Tool Rail */}
-      <div className="animate-card-bounce-in bg-card rounded-3xl border border-border/75 p-4 sm:p-5 space-y-3.5 shadow-sm">
-        {/* Top Row: Studio Title + Folder + Quick Menu */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/12 text-primary shrink-0">
-              <Wand2 className="w-5 h-5" />
+      {/* Clean Header: Static Active Tool Title + Quiet Save Folder */}
+      <div className="space-y-3">
+        <h1 className="sr-only">Taotools</h1>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/12 text-primary shrink-0">
+              <CurrentIcon className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground leading-tight">
-                Taotools
-              </h1>
-              <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                <span className="font-semibold text-foreground/85">{currentTool.label}</span>
-                <span aria-hidden="true" className="mx-1.5 opacity-50">·</span>
-                <span>{currentTool.summary}</span>
+              <p className="text-base sm:text-lg font-bold tracking-tight text-foreground leading-tight truncate">
+                {currentTool.label}
+              </p>
+              <p className="text-xs text-muted-foreground truncate">
+                {currentTool.summary}
               </p>
             </div>
           </div>
@@ -178,79 +173,35 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
             <button
               type="button"
               onClick={() => void handleOpenFolderPicker()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/70 bg-background/60 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors max-w-[140px] sm:max-w-[220px] cursor-pointer"
+              className="inline-flex min-h-[40px] sm:h-9 items-center gap-1.5 rounded-xl border border-border/65 bg-card/80 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors max-w-[132px] sm:max-w-[200px] cursor-pointer whitespace-nowrap"
               title={`Save folder: ${folderName || "HutaoTik Downloads"}`}
             >
-              <FolderCheck className="w-4 h-4 text-primary shrink-0" />
+              <FolderCheck className="w-3.5 h-3.5 text-primary shrink-0" />
               <span className="truncate">{folderName || "HutaoTik Downloads"}</span>
             </button>
 
             {canOpenNativePcFolder && (
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 data-testid="taotools-open-pc-folder-btn"
                 onClick={() => openPcDownloadsFolder()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/20 transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+                className="h-9 rounded-xl border-border/65 bg-card/80 px-2.5 sm:px-3 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
                 title="Open downloads folder in Explorer"
               >
-                <FolderOpen className="w-4 h-4 shrink-0" />
+                <FolderOpen className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span className="hidden sm:inline">Open Folder</span>
-              </button>
+              </Button>
             )}
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="taotools-tool-dropdown"
-                  aria-label={`Selected tool: ${currentTool.label}. Choose another tool`}
-                  className="group h-10 rounded-xl border-border/70 bg-background/60 px-2.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <CurrentIcon className="h-4 w-4 text-primary shrink-0" />
-                  <span className="hidden sm:inline">Tools</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform duration-200 group-data-[state=open]:rotate-180 group-data-[state=open]:text-primary" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-72">
-                <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
-                  Switch tool
-                </DropdownMenuLabel>
-                {TAOTOOLS_OPTIONS.map((tool) => {
-                  const Icon = tool.icon;
-                  const isSelected = activeTab === tool.id;
-                  return (
-                    <DropdownMenuItem
-                      key={tool.id}
-                      data-testid={tool.testId}
-                      aria-selected={isSelected}
-                      onSelect={() => setActiveTab(tool.id)}
-                      className="flex items-center justify-between gap-2.5 py-2.5 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon className="h-4 w-4 text-primary shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold leading-tight">{tool.label}</p>
-                          <p className="text-[11px] text-muted-foreground truncate">{tool.summary}</p>
-                        </div>
-                      </div>
-                      {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
         </div>
 
-        {/* Tool Tab Bar: horizontally scrollable on mobile/Android; unclipped 4/8-col grid on HutaoTik PC */}
+        {/* Clean 6-Tool Grid: 3x2 on mobile, single 6-col bar on tablet/desktop */}
         <div
           role="tablist"
           aria-label="TaoTools switcher"
-          className={`flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted/45 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-            pcMode ? "lg:grid lg:grid-cols-4 xl:grid-cols-8 lg:overflow-visible" : ""
-          }`}
+          className="grid grid-cols-3 sm:grid-cols-6 gap-1 rounded-2xl border border-border/65 bg-card/75 p-1"
         >
           {TAOTOOLS_OPTIONS.map((tool) => {
             const Icon = tool.icon;
@@ -263,24 +214,56 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
                 aria-selected={isSelected}
                 data-testid={`taotools-quick-${tool.id}`}
                 onClick={() => setActiveTab(tool.id)}
-                className={`inline-flex min-h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                  pcMode ? "lg:flex-none lg:px-2.5" : ""
-                } ${
+                className={`inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-xs leading-tight whitespace-nowrap transition-colors cursor-pointer ${
                   isSelected
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                    ? "bg-primary text-primary-foreground font-semibold shadow-sm"
+                    : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{tool.shortLabel}</span>
               </button>
             );
           })}
         </div>
+
+        {/* Dedicated TaoMotion Studio New-Window Launcher */}
+        <button
+          type="button"
+          data-testid="taotools-open-taomotion"
+          onClick={() => {
+            const mode = openTaoMotionStudioWindow();
+            if (mode === "popup" || mode === "electron") {
+              toast({
+                title: "TaoMotion Studio",
+                description: "Opened in a new window.",
+              });
+            }
+          }}
+          className="w-full min-h-[54px] flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/[0.06] hover:bg-primary/[0.11] hover:border-primary/50 px-3.5 py-2.5 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary shrink-0">
+              <Activity className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-foreground leading-tight truncate">
+                TaoMotion
+              </p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                Velocity speed graph, song sync &amp; beat marks
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary shrink-0 whitespace-nowrap">
+            <span>New Window</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </span>
+        </button>
       </div>
 
       {/* Keep all tool panels mounted so active conversions, crops, reverses & compressions never abort */}
-      <div className={pcMode ? "relative !mt-14" : "relative mt-9"}>
+      <div className="relative !mt-16">
         <CompanionMascot pose="thinking" variant="card-top" slot="taotools" />
         <div
           data-testid="taotools-panel-converter"
@@ -315,6 +298,7 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
           <TaoCompressorSection
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
+            initialSubMode={compressorSubMode}
           />
         </div>
 
@@ -349,30 +333,6 @@ export default function TaotoolsPage({ initialTab = "converter" }: { initialTab?
           className={activeTab === "audiomute" ? "animate-card-bounce-in" : "hidden"}
         >
           <TaoAudioMuteSection
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
-        </div>
-
-        <div
-          data-testid="taotools-panel-presetsizer"
-          hidden={activeTab !== "presetsizer"}
-          aria-hidden={activeTab !== "presetsizer"}
-          className={activeTab === "presetsizer" ? "animate-card-bounce-in" : "hidden"}
-        >
-          <TaoPresetSizerSection
-            folderName={folderName}
-            onOpenFolderPicker={handleOpenFolderPicker}
-          />
-        </div>
-
-        <div
-          data-testid="taotools-panel-batchimages"
-          hidden={activeTab !== "batchimages"}
-          aria-hidden={activeTab !== "batchimages"}
-          className={activeTab === "batchimages" ? "animate-card-bounce-in" : "hidden"}
-        >
-          <TaoBatchImagesSection
             folderName={folderName}
             onOpenFolderPicker={handleOpenFolderPicker}
           />

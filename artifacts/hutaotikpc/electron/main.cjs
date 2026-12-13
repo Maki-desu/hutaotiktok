@@ -53,6 +53,7 @@ if (process.platform === "win32") {
 // ---------------------------------------------------------------------------
 
 let mainWindow = null;
+let taoMotionWindow = null;
 let pendingSharedText = "";
 let pendingNotificationRoute = "";
 let pendingBackgroundFetchRaw = "";
@@ -225,10 +226,13 @@ function recordPendingBackgroundFetch(requestId, platform, url, data) {
 // ---------------------------------------------------------------------------
 
 function evalMainWorldCallback(fnName, args = []) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
   const serializedArgs = args.map((a) => JSON.stringify(a)).join(", ");
   const script = `try { if (typeof window[${JSON.stringify(fnName)}] === "function") { window[${JSON.stringify(fnName)}](${serializedArgs}); } } catch (e) { console.error(e); }`;
-  mainWindow.webContents.executeJavaScript(script, true).catch(() => {});
+  for (const win of [mainWindow, taoMotionWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.executeJavaScript(script, true).catch(() => {});
+    }
+  }
 }
 
 function updateTaskbarProgress(percent) {
@@ -593,6 +597,10 @@ function registerIpcHandlers() {
   ipcMain.on("hutaotik:openDownloadsFolder", () => {
     const target = resolveTargetFolder("HutaoTik Downloads");
     shell.openPath(target).catch(() => {});
+  });
+
+  ipcMain.on("hutaotik:openTaoMotionWindow", () => {
+    openTaoMotionWindow();
   });
 
   ipcMain.on("hutaotik:installAppUpdate", (event, rawUrl, expectedSha256) => {
@@ -2024,6 +2032,61 @@ function createMainWindow() {
         }
       }, 1500);
     });
+  }
+}
+
+function openTaoMotionWindow() {
+  if (taoMotionWindow && !taoMotionWindow.isDestroyed()) {
+    if (taoMotionWindow.isMinimized()) taoMotionWindow.restore();
+    taoMotionWindow.show();
+    taoMotionWindow.focus();
+    return;
+  }
+
+  const iconPath = getBuildIconPath();
+  taoMotionWindow = new BrowserWindow({
+    width: 980,
+    height: 700,
+    minWidth: 380,
+    minHeight: 520,
+    title: "TaoMotion Studio",
+    backgroundColor: "#0a0a0a",
+    autoHideMenuBar: true,
+    show: false,
+    ...(iconPath ? { icon: iconPath } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webSecurity: true,
+      spellcheck: true,
+    },
+  });
+
+  taoMotionWindow.once("ready-to-show", () => {
+    if (taoMotionWindow && !taoMotionWindow.isDestroyed()) {
+      taoMotionWindow.show();
+    }
+  });
+
+  taoMotionWindow.on("closed", () => {
+    taoMotionWindow = null;
+  });
+
+  taoMotionWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: "deny" };
+  });
+
+  const indexPath = path.join(getAppDistDir(), "index.html");
+  if (process.env.HUTAOTIKPC_DEV_URL) {
+    const base = process.env.HUTAOTIKPC_DEV_URL.replace(/#.*$/, "");
+    taoMotionWindow.loadURL(`${base}#/taomotion?window=1`);
+  } else {
+    taoMotionWindow.loadFile(indexPath, { hash: "/taomotion?window=1" });
   }
 }
 

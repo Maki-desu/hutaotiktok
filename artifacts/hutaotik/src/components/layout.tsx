@@ -503,7 +503,7 @@ export function Layout({ children }: { children: ReactNode }) {
   };
 
   const { target: webAppTarget, openAppDownload } = useResolvedWebAppDownload();
-  const navItems = webMode
+  const navItems: ReadonlyArray<(typeof USER_NAV_ITEMS)[number]> = webMode
     ? USER_NAV_ITEMS.filter(
         (item) =>
           item.path !== "/taotools" &&
@@ -525,19 +525,25 @@ export function Layout({ children }: { children: ReactNode }) {
   const activeSubItem =
     location === "/settings"
       ? settingsNavItem
-      : navItems.find((item) => item.path !== "/" && item.path === location);
+      : location === "/taomotion"
+        ? navItems.find((item) => item.path === "/taotools")
+        : navItems.find((item) => item.path !== "/" && item.path === location);
   const ActiveTriggerIcon = activeSubItem ? activeSubItem.icon : Menu;
 
   const desktopSectionTitle =
     location === "/"
       ? "Media Downloader"
-      : location === "/taotools"
-        ? "Taotools Studio"
-        : activeSubItem?.label || brandTitle;
+      : location === "/taomotion"
+        ? "TaoMotion Studio"
+        : location === "/taotools"
+          ? "Taotools Studio"
+          : activeSubItem?.label || brandTitle;
   const desktopSectionSubtitle =
     location === "/"
       ? "Paste any supported link for fast HD video, photo & audio downloads"
-      : activeSubItem?.description || "Download videos, audio & photos";
+      : location === "/taomotion"
+        ? "Velocity graph, song sync & beat marks"
+        : activeSubItem?.description || "Download videos, audio & photos";
 
   return (
     <div
@@ -716,16 +722,16 @@ export function Layout({ children }: { children: ReactNode }) {
           className="relative z-10 flex items-center justify-between px-4 pb-2 gap-2.5 transition-[padding] duration-200"
           style={{ paddingTop: "var(--top-bar-offset, 16px)" }}
         >
-          <div className="relative shrink-0">
+          <div className="relative min-w-0">
             <button
               type="button"
               onClick={() => navigateTo("/")}
-              className="flex items-center gap-3 group bg-transparent border-none cursor-pointer text-left shrink-0"
+              className="flex items-center gap-2.5 sm:gap-3 group bg-transparent border-none cursor-pointer text-left min-w-0"
             >
               <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
               <span
                 data-testid="app-brand-title"
-                className="hero-text-shadow text-white font-bold text-lg font-syne tracking-tight leading-none transition-colors duration-200 group-hover:text-primary"
+                className="hero-text-shadow text-white font-bold text-base sm:text-lg font-syne tracking-tight leading-none truncate transition-colors duration-200 group-hover:text-primary"
               >
                 {brandTitle}
               </span>
@@ -734,7 +740,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <LobbyHintPill location={location} onNavigate={navigateTo} />
           </div>
 
-          <nav className="nav-pill-group flex items-center justify-end gap-2">
+          <nav className="nav-pill-group flex items-center justify-end gap-2 shrink-0">
             <ReplyNotificationsMenu onNavigate={navigateTo} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -742,7 +748,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   type="button"
                   data-testid="nav-menu-trigger"
                   aria-label="Open navigation menu"
-                  className={`nav-pill-btn group relative flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 ${
+                  className={`nav-pill-btn group relative flex min-h-[40px] items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 ${
                     activeSubItem
                       ? "nav-pill-active text-white border-primary/55 bg-black/65 shadow-md"
                       : "text-white/95 border-white/20 bg-black/50 hover:bg-black/65 shadow-sm"

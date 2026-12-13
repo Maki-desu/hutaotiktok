@@ -166,9 +166,10 @@
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
-  --spring-bounce: cubic-bezier(0.22, 1.16, 0.36, 1);
-  --spring-snappy: cubic-bezier(0.22, 1.10, 0.36, 1);
-  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-bounce: cubic-bezier(0.22, 1.05, 0.36, 1);
+  --spring-snappy: cubic-bezier(0.2, 1.03, 0.32, 1);
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
 
   --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
   --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
@@ -342,10 +343,12 @@ html.theme-transition::after {
 .app-shell main [role="button"],
 .app-shell main [role="combobox"] {
   transition:
-    transform 240ms var(--spring-bounce),
-    background-color 180ms ease,
-    border-color 180ms ease,
-    color 160ms ease;
+    transform 260ms var(--ease-smooth),
+    box-shadow 240ms var(--ease-smooth),
+    background-color 200ms var(--ease-smooth),
+    border-color 200ms var(--ease-smooth),
+    color 180ms ease,
+    opacity 180ms ease;
 }
 
 /* ── Subtle Tactile Press Sheen (Zero-allocation GPU highlight) ── */
@@ -1013,53 +1016,54 @@ html.theme-transition::after {
 }
 
 .dropdown-motion[data-state="open"] {
-  animation: dropdown-liquid-expand-in var(--dropdown-open-duration, 380ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-liquid-expand-in var(--dropdown-open-duration, 320ms) var(--ease-smooth) backwards;
+  will-change: transform, opacity;
 }
 
 .dropdown-motion[data-state="closed"] {
-  animation: dropdown-liquid-expand-out var(--dropdown-close-duration, 160ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-liquid-expand-out var(--dropdown-close-duration, 170ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="smooth"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-smooth-in var(--dropdown-open-duration, 260ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: dropdown-smooth-in var(--dropdown-open-duration, 280ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="smooth"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-smooth-out var(--dropdown-close-duration, 130ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-smooth-out var(--dropdown-close-duration, 160ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="bounce"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-bounce-in var(--dropdown-open-duration, 260ms) var(--spring-bounce) backwards;
+  animation: dropdown-bounce-in var(--dropdown-open-duration, 300ms) var(--spring-bounce) backwards;
 }
 
 :root[data-dropdown-animation="bounce"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-bounce-out var(--dropdown-close-duration, 120ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-bounce-out var(--dropdown-close-duration, 160ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="liquid"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-liquid-in var(--dropdown-open-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-liquid-in var(--dropdown-open-duration, 340ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="liquid"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-glass-out var(--dropdown-close-duration, 150ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-glass-out var(--dropdown-close-duration, 170ms) var(--ease-exit) both;
 }
 
-/* Liquid Horizontal Expand (pill unfold + horizontal icon glide) */
+/* Liquid Horizontal Expand (fluid glass unfold + gentle glide) */
 :root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-liquid-expand-in var(--dropdown-open-duration, 380ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-liquid-expand-in var(--dropdown-open-duration, 320ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-liquid-expand-out var(--dropdown-close-duration, 160ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-liquid-expand-out var(--dropdown-close-duration, 170ms) var(--ease-exit) both;
 }
 
-/* Floating Stack Menu (spring-up staggered menu out of trigger) */
+/* Floating Stack Menu (silky spring-up staggered menu out of trigger) */
 :root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-fab-spring-in var(--dropdown-open-duration, 360ms) var(--spring-bounce) backwards;
+  animation: dropdown-fab-spring-in var(--dropdown-open-duration, 340ms) var(--spring-bounce) backwards;
 }
 
 :root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-fab-spring-out var(--dropdown-close-duration, 150ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-fab-spring-out var(--dropdown-close-duration, 170ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="pop-cascade"] .dropdown-motion[data-state="open"] {
@@ -1067,31 +1071,31 @@ html.theme-transition::after {
 }
 
 :root[data-dropdown-animation="pop-cascade"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-bounce-out var(--dropdown-close-duration, 140ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-bounce-out var(--dropdown-close-duration, 160ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="flip-3d"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-flip-in var(--dropdown-open-duration, 360ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-flip-in var(--dropdown-open-duration, 340ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="flip-3d"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-flip-out var(--dropdown-close-duration, 150ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-flip-out var(--dropdown-close-duration, 170ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="slide"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-slide-in var(--dropdown-open-duration, 300ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: dropdown-slide-in var(--dropdown-open-duration, 300ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="slide"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-slide-out var(--dropdown-close-duration, 140ms) cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dropdown-slide-out var(--dropdown-close-duration, 160ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="fade"] .dropdown-motion[data-state="open"] {
-  animation: dropdown-fade-in var(--dropdown-open-duration, 240ms) ease-out backwards;
+  animation: dropdown-fade-in var(--dropdown-open-duration, 240ms) var(--ease-smooth) backwards;
 }
 
 :root[data-dropdown-animation="fade"] .dropdown-motion[data-state="closed"] {
-  animation: dropdown-fade-out var(--dropdown-close-duration, 130ms) ease-in both;
+  animation: dropdown-fade-out var(--dropdown-close-duration, 150ms) var(--ease-exit) both;
 }
 
 :root[data-dropdown-animation="none"] .dropdown-motion {
@@ -1101,38 +1105,38 @@ html.theme-transition::after {
 :root[data-dropdown-animation="smooth"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]),
 :root[data-dropdown-animation="slide"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]),
 :root[data-dropdown-animation="flip-3d"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-item-drop var(--dropdown-item-duration, 240ms) var(--ease-smooth) backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 18ms));
+  animation: dropdown-item-drop var(--dropdown-item-duration, 260ms) var(--ease-smooth) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 16ms));
 }
 
 :root[data-dropdown-animation="liquid"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-item-liquid var(--dropdown-item-duration, 260ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 18ms));
+  animation: dropdown-item-liquid var(--dropdown-item-duration, 280ms) var(--ease-smooth) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 16ms));
 }
 
 .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]),
 :root[data-dropdown-animation="liquid-expand"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-item-liquid-expand var(--dropdown-item-duration, 300ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 26ms));
+  animation: dropdown-item-liquid-expand var(--dropdown-item-duration, 280ms) var(--ease-smooth) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 18ms));
 }
 
 :root[data-dropdown-animation="fab-spring"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-item-fab-spring var(--dropdown-item-duration, 320ms) var(--spring-bounce) backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 28ms));
+  animation: dropdown-item-fab-spring var(--dropdown-item-duration, 300ms) var(--spring-bounce) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 20ms));
 }
 
 :root[data-dropdown-animation="pop-cascade"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
   animation: dropdown-item-cascade var(--dropdown-item-duration, 280ms) var(--ease-smooth) backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 24ms));
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 18ms));
 }
 
 :root[data-dropdown-animation="fade"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-fade-in var(--dropdown-item-duration, 200ms) ease-out backwards;
-  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 14ms));
+  animation: dropdown-fade-in var(--dropdown-item-duration, 220ms) var(--ease-smooth) backwards;
+  animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 12ms));
 }
 
 :root[data-dropdown-animation="bounce"] .dropdown-motion[data-state="open"] :is([role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  animation: dropdown-item-bounce var(--dropdown-item-duration, 220ms) var(--ease-smooth) backwards;
+  animation: dropdown-item-bounce var(--dropdown-item-duration, 240ms) var(--ease-smooth) backwards;
   animation-delay: calc(var(--dropdown-item-index, 0) * var(--dropdown-item-stagger, 14ms));
 }
 
@@ -1154,90 +1158,84 @@ html.theme-transition::after {
 }
 
 @keyframes dropdown-smooth-in {
-  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-smooth-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  to { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.975); }
+  to { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
 }
 
 @keyframes dropdown-glass-in {
-  0% { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.94); }
-  45% { opacity: 1; }
+  0% { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.96); }
+  50% { opacity: 1; }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-glass-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  to { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.965); }
+  to { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.975); }
 }
 
 @keyframes dropdown-liquid-in {
-  0%   { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.76, 0.68); }
-  58%  { opacity: 1; transform: translate3d(0, 2px, 0) scale(1.025, 1.03); }
+  0%   { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.92, 0.90); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1); }
 }
 
 @keyframes dropdown-liquid-expand-in {
-  0%   { opacity: 0; transform: translate3d(10px, -2px, 0) scaleX(0.32) scaleY(0.86); }
-  58%  { opacity: 1; transform: translate3d(-1.5px, 0, 0) scaleX(1.032) scaleY(1.008); }
-  82%  { opacity: 1; transform: translate3d(0.5px, 0, 0) scaleX(0.996) scaleY(1); }
+  0%   { opacity: 0; transform: translate3d(6px, -4px, 0) scaleX(0.92) scaleY(0.94); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
 }
 
 @keyframes dropdown-liquid-expand-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
-  to   { opacity: 0; transform: translate3d(8px, -2px, 0) scaleX(0.42) scaleY(0.9); }
+  to   { opacity: 0; transform: translate3d(4px, -3px, 0) scaleX(0.95) scaleY(0.96); }
 }
 
 @keyframes dropdown-fab-spring-in {
-  0%   { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.82); }
-  64%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.02); }
+  0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.92); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-fab-spring-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  to   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.86); }
+  to   { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.94); }
 }
 
 @keyframes dropdown-cascade-in {
-  0%   { opacity: 0; transform: translate3d(0, -12px, 0) scale(0.92); }
-  65%  { opacity: 1; transform: translate3d(0, 2px, 0) scale(1.015); }
+  0%   { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.96); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-flip-in {
-  0%   { opacity: 0; transform: perspective(820px) rotateX(-18deg) translate3d(0, -8px, 0) scale(0.95); }
-  65%  { opacity: 1; transform: perspective(820px) rotateX(3deg) translate3d(0, 1px, 0) scale(1.01); }
-  100% { opacity: 1; transform: perspective(820px) rotateX(0deg) translate3d(0, 0, 0) scale(1); }
+  0%   { opacity: 0; transform: perspective(900px) rotateX(-11deg) translate3d(0, -6px, 0) scale(0.97); }
+  100% { opacity: 1; transform: perspective(900px) rotateX(0deg) translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-flip-out {
-  from { opacity: 1; transform: perspective(820px) rotateX(0deg) scale(1); }
-  to   { opacity: 0; transform: perspective(820px) rotateX(-12deg) translate3d(0, -6px, 0) scale(0.96); }
+  from { opacity: 1; transform: perspective(900px) rotateX(0deg) scale(1); }
+  to   { opacity: 0; transform: perspective(900px) rotateX(-8deg) translate3d(0, -4px, 0) scale(0.975); }
 }
 
 @keyframes dropdown-bounce-in {
-  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.965); }
+  from { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.97); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-bounce-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  to   { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.975); }
+  to   { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
 }
 
 @keyframes dropdown-slide-in {
-  from { opacity: 0; transform: translate3d(0, -12px, 0); }
+  from { opacity: 0; transform: translate3d(0, -10px, 0); }
   to   { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes dropdown-slide-out {
   from { opacity: 1; transform: translate3d(0, 0, 0); }
-  to   { opacity: 0; transform: translate3d(0, -8px, 0); }
+  to   { opacity: 0; transform: translate3d(0, -6px, 0); }
 }
 
 @keyframes dropdown-fade-in {
@@ -1253,7 +1251,7 @@ html.theme-transition::after {
 @keyframes dropdown-item-drop {
   from {
     opacity: 0;
-    transform: translate3d(0, -7px, 0);
+    transform: translate3d(0, -5px, 0);
   }
   to {
     opacity: 1;
@@ -1262,25 +1260,22 @@ html.theme-transition::after {
 }
 
 @keyframes dropdown-item-liquid {
-  0%   { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.96); }
+  0%   { opacity: 0; transform: translate3d(0, 5px, 0) scale(0.975); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-item-liquid-expand {
-  0%   { opacity: 0; transform: translate3d(-16px, 0, 0) scale(0.84); }
-  66%  { opacity: 1; transform: translate3d(2px, 0, 0) scale(1.015); }
+  0%   { opacity: 0; transform: translate3d(-8px, 0, 0) scale(0.96); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-item-fab-spring {
-  0%   { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.68); }
-  68%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.025); }
+  0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.92); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dropdown-item-cascade {
-  0%   { opacity: 0; transform: translate3d(-10px, -4px, 0) scale(0.95); }
-  65%  { opacity: 1; transform: translate3d(2px, 0, 0) scale(1.015); }
+  0%   { opacity: 0; transform: translate3d(-6px, -2px, 0) scale(0.975); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -1408,9 +1403,9 @@ button.settings-accordion-trigger svg {
   opacity: 0;
   visibility: hidden;
   transition:
-    grid-template-rows 300ms var(--ease-smooth),
-    opacity 220ms var(--ease-smooth),
-    visibility 0ms linear 300ms;
+    grid-template-rows 340ms var(--ease-smooth),
+    opacity 240ms var(--ease-smooth),
+    visibility 0ms linear 340ms;
 }
 
 .settings-disclosure[data-open="true"] .settings-accordion-panel {
@@ -1418,8 +1413,8 @@ button.settings-accordion-trigger svg {
   opacity: 1;
   visibility: visible;
   transition:
-    grid-template-rows 300ms var(--ease-smooth),
-    opacity 240ms var(--ease-smooth),
+    grid-template-rows 340ms var(--ease-smooth),
+    opacity 260ms var(--ease-smooth),
     visibility 0ms linear 0ms;
 }
 
@@ -1429,8 +1424,8 @@ button.settings-accordion-trigger svg {
 }
 
 .settings-accordion-content {
-  transform: translate3d(0, -6px, 0);
-  transition: transform 300ms var(--ease-smooth);
+  transform: translate3d(0, -5px, 0);
+  transition: transform 340ms var(--ease-smooth);
 }
 
 .settings-disclosure[data-open="true"] .settings-accordion-content {
@@ -1439,15 +1434,15 @@ button.settings-accordion-trigger svg {
 
 /* Top nav dropdown trigger icon subtle smooth tilt when menu opens */
 .nav-menu-trigger-icon {
-  transition: transform 240ms var(--ease-smooth) !important;
+  transition: transform 280ms var(--ease-smooth) !important;
 }
 
 .nav-pill-btn[data-state="open"] .nav-menu-trigger-icon {
-  transform: rotate(-12deg) scale(1.08);
+  transform: rotate(-10deg) scale(1.06);
 }
 
 .nav-menu-trigger-chevron {
-  transition: transform 240ms var(--ease-smooth) !important;
+  transition: transform 280ms var(--ease-smooth) !important;
 }
 
 .nav-pill-btn[data-state="open"] .nav-menu-trigger-chevron {
@@ -1460,61 +1455,62 @@ button.settings-accordion-trigger svg {
 
 .screen-transition {
   min-height: 100%;
-  animation-duration: 300ms;
+  animation-duration: 340ms;
   animation-timing-function: var(--ease-smooth);
   animation-fill-mode: backwards;
+  will-change: transform, opacity;
 }
 
 .screen-transition--fade {
   animation-name: screen-fade-in;
-  animation-duration: 240ms;
+  animation-duration: 280ms;
 }
 
 .screen-transition--slide {
   animation-name: screen-slide-in;
-  animation-duration: 280ms;
+  animation-duration: 340ms;
 }
 
 .screen-transition--zoom {
   animation-name: screen-zoom-in;
-  animation-duration: 280ms;
+  animation-duration: 320ms;
 }
 
 .screen-transition--bounce {
   animation-name: screen-bounce-in;
-  animation-duration: 320ms;
+  animation-duration: 360ms;
   animation-timing-function: var(--spring-bounce);
 }
 
 .screen-transition--liquid-rise {
   animation-name: screen-liquid-rise-in;
-  animation-duration: 300ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-smooth);
 }
 
 .screen-transition--swoosh {
   animation-name: screen-swoosh-in;
-  animation-duration: 300ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-duration: 340ms;
+  animation-timing-function: var(--ease-smooth);
 }
 
 .screen-transition--elastic {
   animation-name: screen-elastic-in;
-  animation-duration: 340ms;
+  animation-duration: 380ms;
   animation-timing-function: var(--spring-bounce);
 }
 
 .screen-transition--flip {
   animation-name: screen-flip-in;
-  animation-duration: 360ms;
-  animation-timing-function: var(--spring-bounce);
+  animation-duration: 380ms;
+  animation-timing-function: var(--ease-smooth);
   transform-origin: center center;
   backface-visibility: hidden;
 }
 
 .screen-transition--blur {
   animation-name: screen-blur-in;
-  animation-duration: 300ms;
+  animation-duration: 320ms;
 }
 
 :root[data-ui-style="liquid-glass"] .screen-transition--blur {
@@ -1527,42 +1523,42 @@ button.settings-accordion-trigger svg {
 }
 
 @keyframes screen-slide-in {
-  from { opacity: 0; transform: translate3d(24px, 0, 0); }
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
   to   { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes screen-zoom-in {
-  from { opacity: 0; transform: scale(0.96); }
+  from { opacity: 0; transform: scale(0.975); }
   to   { opacity: 1; transform: scale(1); }
 }
 
 @keyframes screen-liquid-rise-in {
-  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.985); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.99); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes screen-swoosh-in {
-  from { opacity: 0; transform: translate3d(16px, 10px, 0) scale(0.975); }
+  from { opacity: 0; transform: translate3d(12px, 8px, 0) scale(0.985); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes screen-bounce-in {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes screen-elastic-in {
-  from { opacity: 0; transform: translate3d(16px, 0, 0) scale(0.975); }
+  from { opacity: 0; transform: translate3d(12px, 0, 0) scale(0.985); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes screen-flip-in {
-  from { opacity: 0; transform: perspective(1100px) rotateY(-20deg) translate3d(14px, 0, 0) scale(0.96); }
+  from { opacity: 0; transform: perspective(1100px) rotateY(-12deg) translate3d(10px, 0, 0) scale(0.975); }
   to   { opacity: 1; transform: perspective(1100px) rotateY(0deg) translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes screen-blur-in {
-  from { opacity: 0; filter: blur(8px); transform: scale(1.025); }
+  from { opacity: 0; filter: blur(4px); transform: scale(1.015); }
   to   { opacity: 1; filter: none; transform: scale(1); }
 }
 
@@ -1671,16 +1667,18 @@ button, a {
 /* ── Smooth, Tactile Spring Button Animations (GPU Composited) ─── */
 button, [role="button"], .interactive-element {
   transition:
-    transform 220ms var(--spring-snappy),
-    border-color 180ms ease,
-    background-color 180ms ease,
-    color 160ms ease;
+    transform 260ms var(--ease-smooth),
+    box-shadow 240ms var(--ease-smooth),
+    border-color 200ms var(--ease-smooth),
+    background-color 200ms var(--ease-smooth),
+    color 180ms ease,
+    opacity 180ms ease;
 }
 
 button svg,
 [role="button"] svg,
 .interactive-element svg {
-  transition: transform 200ms var(--spring-snappy);
+  transition: transform 240ms var(--ease-smooth), color 180ms ease;
 }
 
 .app-shell main button.bg-primary:not(:disabled) {
@@ -1694,11 +1692,11 @@ button svg,
   button:not(:disabled):hover,
   [role="button"]:not([aria-disabled="true"]):hover,
   .interactive-element:hover {
-    transform: translate3d(0, -1px, 0) scale(1.008);
+    transform: translate3d(0, -1px, 0) scale(1.006);
   }
 
   .nav-pill-btn:not(:disabled):hover {
-    transform: translate3d(0, -1px, 0) scale(1.015);
+    transform: translate3d(0, -1px, 0) scale(1.012);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
       0 8px 20px -4px rgba(0, 0, 0, 0.68),
@@ -1706,7 +1704,7 @@ button svg,
   }
 
   .app-shell main button.bg-primary:not(:disabled):hover {
-    transform: translate3d(0, -1px, 0) scale(1.01);
+    transform: translate3d(0, -1px, 0) scale(1.008);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
       0 10px 24px -4px hsl(var(--primary) / 0.58),
@@ -1715,37 +1713,37 @@ button svg,
 
   button:not(:disabled):hover > svg,
   .nav-pill-btn:not(:disabled):hover > svg {
-    transform: scale(1.04);
+    transform: scale(1.03);
   }
 }
 
 button:not(:disabled):active,
 [role="button"]:not([aria-disabled="true"]):active,
 .interactive-element:active {
-  transition-duration: 90ms;
+  transition-duration: 115ms;
   transition-timing-function: var(--ease-smooth);
-  transform: translate3d(0, 1px, 0) scale(0.975);
+  transform: translate3d(0, 0.5px, 0) scale(0.98);
 }
 
 button:not(:disabled):active > svg,
 .nav-pill-btn:not(:disabled):active > svg {
-  transition-duration: 90ms;
-  transform: scale(0.95);
+  transition-duration: 115ms;
+  transform: scale(0.96);
 }
 
 .nav-pill-btn:not(:disabled):active {
-  transform: translate3d(0, 1px, 0) scale(0.965);
+  transform: translate3d(0, 0.5px, 0) scale(0.975);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.32),
     0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 .btn-tap-bouncing {
-  animation: btn-tap-bounce 260ms var(--spring-bounce) !important;
+  animation: btn-tap-bounce 280ms var(--ease-smooth) !important;
 }
 
 @keyframes btn-tap-bounce {
-  from { transform: translate3d(0, 1px, 0) scale(0.975); }
+  from { transform: translate3d(0, 0.5px, 0) scale(0.98); }
   to   { transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -1776,39 +1774,41 @@ summary:active {
 }
 
 .dialog-bounce-content[data-state="open"] {
-  animation: dialog-bounce-in 280ms var(--spring-bounce) backwards;
+  animation: dialog-bounce-in 320ms var(--ease-smooth) backwards;
+  will-change: transform, opacity;
 }
 
 .dialog-bounce-content[data-state="closed"] {
-  animation: dialog-bounce-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: dialog-bounce-out 180ms var(--ease-exit) both;
 }
 
 .toast-bounce[data-state="open"] {
-  animation: toast-bounce-in 280ms var(--spring-bounce) backwards;
+  animation: toast-bounce-in 320ms var(--ease-smooth) backwards;
+  will-change: transform, opacity;
 }
 
 .toast-bounce[data-state="closed"] {
-  animation: toast-bounce-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: toast-bounce-out 190ms var(--ease-exit) both;
 }
 
 @keyframes dialog-bounce-in {
-  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes dialog-bounce-out {
   from { opacity: 1; transform: scale(1); }
-  to   { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.975); }
 }
 
 @keyframes toast-bounce-in {
-  from { opacity: 0; transform: translate3d(0, -12px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.97); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes toast-bounce-out {
   from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-  to   { opacity: 0; transform: translate3d(12px, 0, 0) scale(0.97); }
+  to   { opacity: 0; transform: translate3d(10px, 0, 0) scale(0.98); }
 }
 
 /* ── Ghost orbit animations (GPU-composited transform-only) ─── */
@@ -1838,15 +1838,17 @@ summary:active {
 
 /* ── Reusable Smooth Spring Utilities ───────────────────────── */
 .animate-bounce-pop {
-  animation: bounce-pop-in 300ms var(--spring-bounce) backwards;
+  animation: bounce-pop-in 320ms var(--ease-smooth) backwards;
+  will-change: transform, opacity;
 }
 
 .animate-card-bounce-in {
-  animation: card-bounce-in 320ms var(--spring-bounce) backwards;
+  animation: card-bounce-in 340ms var(--ease-smooth) backwards;
+  will-change: transform, opacity;
 }
 
 .animate-success-pop {
-  animation: success-rubber-pop 300ms var(--spring-bounce) backwards;
+  animation: success-rubber-pop 320ms var(--spring-bounce) backwards;
 }
 
 .animate-error-shake {
@@ -1854,15 +1856,15 @@ summary:active {
 }
 
 .animate-splash-logo {
-  animation: splash-logo-bounce 420ms var(--spring-bounce) backwards;
+  animation: splash-logo-bounce 460ms var(--ease-smooth) backwards;
 }
 
 .animate-pill-pop {
-  animation: pill-pop 240ms var(--spring-bounce) backwards;
+  animation: pill-pop 260ms var(--ease-smooth) backwards;
 }
 
 .animate-float-gentle {
-  animation: float-up-down 2.8s ease-in-out infinite;
+  animation: float-up-down 3.2s ease-in-out infinite;
 }
 
 /* ── General UI animations ──────────────────────────────────── */
@@ -1872,22 +1874,22 @@ summary:active {
 }
 
 @keyframes pop-in {
-  from { transform: scale(0.95); opacity: 0; }
+  from { transform: scale(0.965); opacity: 0; }
   to   { transform: scale(1); opacity: 1; }
 }
 
 @keyframes bounce-pop-in {
-  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.975); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes card-bounce-in {
-  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.99); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes success-rubber-pop {
-  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.95); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.965); }
   to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -2269,11 +2271,11 @@ summary:active {
   }
 }
 
-/* ── Bidirectional Scroll Reveal (Scale + Fade, Compositor-Only) ── */
+/* ── Bidirectional Scroll Reveal (Silky Scale + Fade, Compositor-Only) ── */
 @keyframes scroll-reveal-enter-up {
   0% {
-    opacity: 0.08;
-    transform: translate3d(0, 18px, 0) scale(0.76);
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.975);
   }
   100% {
     opacity: 1;
@@ -2283,8 +2285,8 @@ summary:active {
 
 @keyframes scroll-reveal-enter-down {
   0% {
-    opacity: 0.08;
-    transform: translate3d(0, -18px, 0) scale(0.76);
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.975);
   }
   100% {
     opacity: 1;
@@ -2293,14 +2295,14 @@ summary:active {
 }
 
 :root:not([data-scroll-reveal="off"]) .scroll-reveal-from-bottom {
-  animation: scroll-reveal-enter-up 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
+  animation: scroll-reveal-enter-up 480ms var(--ease-smooth) backwards !important;
   animation-delay: 0ms !important;
   transform-origin: center center;
   will-change: transform, opacity;
 }
 
 :root:not([data-scroll-reveal="off"]) .scroll-reveal-from-top {
-  animation: scroll-reveal-enter-down 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
+  animation: scroll-reveal-enter-down 480ms var(--ease-smooth) backwards !important;
   animation-delay: 0ms !important;
   transform-origin: center center;
   will-change: transform, opacity;
@@ -2315,138 +2317,378 @@ summary:active {
   transform-origin: center center !important;
 }
 
-/* ── Elastic Stretch-and-Snap Toggle Switch Motion ─────────────── */
+/* ── Smooth Elastic Toggle Switch Motion ───────────────────────── */
 .switch-track-motion {
   transition:
-    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms ease;
+    background-color 260ms var(--ease-smooth),
+    transform 160ms var(--ease-smooth),
+    box-shadow 220ms ease;
 }
 
 .switch-track-motion:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .switch-thumb-motion {
   transform-origin: center center;
   transition:
-    transform 260ms var(--spring-bounce),
+    transform 280ms var(--spring-bounce),
     box-shadow 220ms ease;
 }
 
 @keyframes switch-thumb-stretch-on {
   0%   { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
-  38%  { transform: translate3d(7px, 0, 0) scaleX(1.32) scaleY(0.86); }
-  74%  { transform: translate3d(17px, 0, 0) scaleX(0.93) scaleY(1.04); }
+  45%  { transform: translate3d(9px, 0, 0) scaleX(1.16) scaleY(0.92); }
   100% { transform: translate3d(16px, 0, 0) scaleX(1) scaleY(1); }
 }
 
 @keyframes switch-thumb-stretch-off {
   0%   { transform: translate3d(16px, 0, 0) scaleX(1) scaleY(1); }
-  38%  { transform: translate3d(9px, 0, 0) scaleX(1.32) scaleY(0.86); }
-  74%  { transform: translate3d(-1px, 0, 0) scaleX(0.93) scaleY(1.04); }
+  45%  { transform: translate3d(7px, 0, 0) scaleX(1.16) scaleY(0.92); }
   100% { transform: translate3d(0, 0, 0) scaleX(1) scaleY(1); }
 }
 
 .switch-track-motion[data-animated="true"] .switch-thumb-motion[data-state="checked"] {
-  animation: switch-thumb-stretch-on 310ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: switch-thumb-stretch-on 300ms var(--ease-smooth) backwards;
 }
 
 .switch-track-motion[data-animated="true"] .switch-thumb-motion[data-state="unchecked"] {
-  animation: switch-thumb-stretch-off 310ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: switch-thumb-stretch-off 300ms var(--ease-smooth) backwards;
 }
 
 :root[data-bounce-animation="off"] .switch-track-motion[data-animated="true"] .switch-thumb-motion {
   animation: none !important;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 240ms var(--ease-smooth);
 }
 
 /* ── Navigation Bar Active Icon Glide & Focus Pop ──────────────── */
 @keyframes nav-active-icon-pop {
-  0%   { opacity: 0.25; transform: translate3d(-6px, 0, 0) scale(0.68); }
-  62%  { opacity: 1; transform: translate3d(1px, 0, 0) scale(1.12); }
+  0%   { opacity: 0; transform: translate3d(-4px, 0, 0) scale(0.86); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes nav-active-label-glide {
-  0%   { opacity: 0; transform: translate3d(8px, 0, 0); }
+  0%   { opacity: 0; transform: translate3d(6px, 0, 0); }
   100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .nav-active-icon-swap {
-  animation: nav-active-icon-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: nav-active-icon-pop 300ms var(--ease-smooth) backwards;
 }
 
 .nav-active-label-swap {
-  animation: nav-active-label-glide 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: nav-active-label-glide 280ms var(--ease-smooth) backwards;
 }
 
 .nav-item-icon-badge {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease;
+  transition: transform 260ms var(--ease-smooth), border-color 200ms ease, background-color 200ms ease;
 }
 
 [role="menuitem"][data-highlighted] .nav-item-icon-badge,
 [role="menuitem"]:focus .nav-item-icon-badge {
-  transform: scale(1.1) translate3d(0, -1px, 0);
+  transform: scale(1.06) translate3d(0, -1px, 0);
 }
 
 /* ── Social Media Icons Coordinated Domino Cascade ─────────────── */
 @keyframes social-icon-domino-in {
-  0%   { opacity: 0; transform: translate3d(-10px, 0, 0) scale(0.35); }
-  65%  { opacity: 1; transform: translate3d(1.5px, 0, 0) scale(1.14); }
+  0%   { opacity: 0; transform: translate3d(-6px, 0, 0) scale(0.82); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes social-icon-select-pop {
-  0%   { opacity: 0.2; transform: scale(0.45) rotate(-14deg); }
-  66%  { opacity: 1; transform: scale(1.14) rotate(3deg); }
+  0%   { opacity: 0.25; transform: scale(0.82) rotate(-6deg); }
   100% { opacity: 1; transform: scale(1) rotate(0deg); }
 }
 
 .dropdown-motion[data-state="open"] .social-icon-cascade {
-  animation: social-icon-domino-in 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--social-index, 0) * 34ms + 40ms);
+  animation: social-icon-domino-in 300ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--social-index, 0) * 24ms + 25ms);
 }
 
 .social-icon-select-pop {
   display: inline-flex;
-  animation: social-icon-select-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: social-icon-select-pop 280ms var(--ease-smooth) backwards;
 }
 
-/* ── Stacked Card Conveyor Entrance (Banking App Card Flow) ────── */
+/* ── Stacked Card Conveyor Entrance (Smooth Flow) ──────────────── */
 @keyframes card-stack-conveyor-in {
-  0%   { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.92); }
-  68%  { opacity: 1; transform: translate3d(0, -1.5px, 0) scale(1.006); }
+  0%   { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.975); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 .animate-card-stack-in {
-  animation: card-stack-conveyor-in 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--stack-index, 0) * 52ms);
+  animation: card-stack-conveyor-in 420ms var(--ease-smooth) backwards;
+  animation-delay: calc(var(--stack-index, 0) * 38ms);
   transform-origin: center top;
+  will-change: transform, opacity;
 }
 
 /* ── Floating Action Button Micro-Spin & Spring Reveal ─────────── */
 .coffee-fab .fab-icon-motion {
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 300ms var(--ease-smooth);
 }
 
 @media (hover: hover) {
   .coffee-fab:hover .fab-icon-motion {
-    transform: rotate(-14deg) scale(1.14);
+    transform: rotate(-10deg) scale(1.08);
   }
 }
 
 .coffee-fab[data-state="open"] .fab-icon-motion {
-  transform: rotate(18deg) scale(1.12);
+  transform: rotate(14deg) scale(1.08);
+}
+
+/* ── Chibi Companion Reveal (Soft Squishy Squeeze + Fluid Liquid Drawer) ──── */
+@keyframes chibi-fluid-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(1.02) scaleY(0.98) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) scaleX(0.98) scaleY(1.025) rotate(-0.8deg);
+  }
+}
+
+@keyframes chibi-bubble-fluid-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+@keyframes chibi-jelly-squeeze-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(0, 2px, 0) scale(1.12, 0.89) rotate(1.5deg);
+  }
+  64% {
+    transform: translate3d(0, -2px, 0) scale(0.97, 1.04) rotate(-1.2deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes chibi-jelly-squeeze-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(0, 2px, 0) scale(1.12, 0.89) rotate(-1.5deg);
+  }
+  64% {
+    transform: translate3d(0, -2px, 0) scale(0.97, 1.04) rotate(1.2deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes chibi-bubble-squeeze-a {
+  0% {
+    transform: scale(1, 1) translate3d(0, 0, 0);
+  }
+  30% {
+    transform: scale(1.05, 0.95) translate3d(0, 1px, 0);
+  }
+  68% {
+    transform: scale(0.985, 1.018) translate3d(0, -1px, 0);
+  }
+  100% {
+    transform: scale(1, 1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes chibi-bubble-squeeze-b {
+  0% {
+    transform: scale(1, 1) translate3d(0, 0, 0);
+  }
+  30% {
+    transform: scale(1.05, 0.95) translate3d(0, 1px, 0);
+  }
+  68% {
+    transform: scale(0.985, 1.018) translate3d(0, -1px, 0);
+  }
+  100% {
+    transform: scale(1, 1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes chibi-phrase-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.96, 1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes fluid-drawer-squeeze-open {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, -10px, 0) scale(0.92, 0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(1, 1.008);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+.chibi-reveal-trigger {
+  transform-origin: bottom center;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.chibi-reveal-trigger:active {
+  transform: translate3d(0, 1.5px, 0) scale(1.08, 0.92);
+}
+
+.chibi-bubble-float-layer {
+  transform-origin: bottom right;
+  animation: chibi-bubble-fluid-float 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) 180ms infinite;
+  will-change: transform;
+}
+
+.chibi-speech-bubble {
+  transform-origin: bottom right;
+  transition:
+    border-color 280ms ease,
+    color 280ms ease,
+    background-color 280ms ease,
+    box-shadow 280ms ease;
+  will-change: transform;
+}
+
+.chibi-speech-origin-left {
+  transform-origin: bottom left;
+}
+
+.chibi-bubble-squeeze-a {
+  animation: chibi-bubble-squeeze-a 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chibi-bubble-squeeze-b {
+  animation: chibi-bubble-squeeze-b 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chibi-reveal-trigger:hover .chibi-speech-bubble {
+  border-color: hsl(var(--primary) / 0.75);
+}
+
+.chibi-speech-phrase {
+  animation: chibi-phrase-in 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
+
+.chibi-reveal-float {
+  transform-origin: bottom center;
+  animation: chibi-fluid-breathe 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
+}
+
+.chibi-breathe-delay-1 {
+  animation-delay: -0.6s;
+}
+
+.chibi-breathe-delay-2 {
+  animation-delay: -1.4s;
+}
+
+.chibi-breathe-delay-3 {
+  animation-delay: -2.2s;
+}
+
+.chibi-jelly-layer {
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+.chibi-jelly-squeeze-a {
+  animation: chibi-jelly-squeeze-a 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chibi-jelly-squeeze-b {
+  animation: chibi-jelly-squeeze-b 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chibi-reveal-sprite {
+  transform-origin: bottom center;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (hover: hover) {
+  .chibi-reveal-trigger:hover .chibi-reveal-sprite {
+    transform: translate3d(0, -2px, 0) scale(0.97, 1.04) rotate(-1.5deg);
+  }
+}
+
+.chibi-reveal-sprite-open {
+  transform: translate3d(0, -0.5px, 0) scale(1.03, 0.98) rotate(-2deg);
+}
+
+.gooey-reveal-shell {
+  transition:
+    grid-template-rows 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: grid-template-rows, opacity;
+}
+
+.gooey-reveal-shell-closed {
+  transition:
+    grid-template-rows 360ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 240ms cubic-bezier(0.4, 0, 0.2, 1),
+    margin-top 340ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.gooey-reveal-inner {
+  transform-origin: top right;
+  will-change: transform, opacity;
+}
+
+.gooey-reveal-inner-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1, 1);
+  animation: fluid-drawer-squeeze-open 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.gooey-reveal-inner-closed {
+  opacity: 0;
+  transform: translate3d(14px, -12px, 0) scale(0.86, 0.74);
+  transition:
+    transform 340ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 240ms ease;
 }
 
 :root[data-bounce-animation="off"] .animate-card-stack-in,
 :root[data-bounce-animation="off"] .social-icon-cascade,
 :root[data-bounce-animation="off"] .social-icon-select-pop,
 :root[data-bounce-animation="off"] .nav-active-icon-swap,
-:root[data-bounce-animation="off"] .nav-active-label-swap {
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+:root[data-bounce-animation="off"] .nav-active-label-swap,
+:root[data-bounce-animation="off"] .chibi-reveal-trigger,
+:root[data-bounce-animation="off"] .chibi-bubble-float-layer,
+:root[data-bounce-animation="off"] .chibi-speech-bubble,
+:root[data-bounce-animation="off"] .chibi-speech-phrase,
+:root[data-bounce-animation="off"] .chibi-reveal-float,
+:root[data-bounce-animation="off"] .chibi-jelly-layer,
+:root[data-bounce-animation="off"] .chibi-reveal-sprite,
+:root[data-bounce-animation="off"] .gooey-reveal-shell,
+:root[data-bounce-animation="off"] .gooey-reveal-inner {
+  animation-timing-function: var(--ease-smooth);
+  transition-timing-function: var(--ease-smooth);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2479,7 +2721,15 @@ summary:active {
   .nav-active-icon-swap,
   .nav-active-label-swap,
   .social-icon-cascade,
-  .social-icon-select-pop {
+  .social-icon-select-pop,
+  .chibi-bubble-float-layer,
+  .chibi-bubble-squeeze-a,
+  .chibi-bubble-squeeze-b,
+  .chibi-speech-phrase,
+  .chibi-reveal-float,
+  .chibi-jelly-squeeze-a,
+  .chibi-jelly-squeeze-b,
+  .gooey-reveal-inner-open {
     animation: none !important;
     will-change: auto;
   }
@@ -2494,6 +2744,13 @@ summary:active {
   .switch-track-motion,
   .switch-thumb-motion,
   .coffee-fab .fab-icon-motion,
+  .chibi-reveal-trigger,
+  .chibi-speech-bubble,
+  .chibi-reveal-sprite,
+  .gooey-reveal-shell,
+  .gooey-reveal-shell-closed,
+  .gooey-reveal-inner,
+  .gooey-reveal-inner-closed,
   .app-shell,
   .app-shell main,
   .app-shell main section,

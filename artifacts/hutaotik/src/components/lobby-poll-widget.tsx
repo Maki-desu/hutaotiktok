@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, CheckCircle2, Clock, Loader2, Sparkles, Vote } from "lucide-react";
+import { CheckCircle2, ChevronRight, Loader2, Vote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -96,58 +96,53 @@ export function LobbyPollWidget() {
         type="button"
         data-testid="lobby-poll-trigger"
         onClick={() => setOpen(true)}
-        className="w-full animate-card-bounce-in group flex items-center justify-between gap-3 rounded-2xl border border-primary/45 bg-gradient-to-r from-primary/15 via-card to-primary/10 px-4 py-3 text-left shadow-sm hover:border-primary hover:shadow-md transition-all cursor-pointer"
+        className="w-full animate-card-bounce-in group flex items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card/95 px-3 py-2 min-h-[44px] text-left hover:border-primary/50 hover:bg-card transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/30">
-            <Vote className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                <Sparkles className="w-2.5 h-2.5" />
-                Live Poll{polls.length > 1 ? ` (${polls.length})` : ""}
-              </span>
-              {remainingMs !== null && remainingMs > 0 && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-muted-foreground tabular-nums">
-                  <Clock className="w-2.5 h-2.5" />
-                  {formatCountdownLabel(remainingMs)} left
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-sm font-bold text-foreground truncate">{activePoll.title}</p>
-            <p className="text-[11px] text-muted-foreground truncate">
-              {hasVoted
-                ? `You voted · ${activePoll.totalVotes} total vote${activePoll.totalVotes === 1 ? "" : "s"} — tap to view results`
-                : `${activePoll.options.length} choices · Tap to cast your vote now`}
-            </p>
-          </div>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Vote className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-semibold text-primary whitespace-nowrap shrink-0">
+            Poll{polls.length > 1 ? ` · ${polls.length}` : ""}
+          </span>
+          <span className="text-muted-foreground/45 text-xs select-none" aria-hidden="true">
+            ·
+          </span>
+          <span className="text-xs font-medium text-foreground truncate">
+            {activePoll.title}
+          </span>
         </div>
 
-        <span className="shrink-0 rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground group-hover:bg-primary/90 transition-colors">
-          {hasVoted ? "Results" : "Vote"}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {remainingMs !== null && remainingMs > 0 && (
+            <span className="hidden sm:inline text-[11px] font-mono text-muted-foreground tabular-nums whitespace-nowrap">
+              {formatCountdownLabel(remainingMs)}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary whitespace-nowrap">
+            <span>{hasVoted ? "Results" : "Vote"}</span>
+            <ChevronRight
+              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </span>
+        </div>
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           data-testid="lobby-poll-dialog"
-          className="max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border-border bg-card p-5"
+          className="w-[calc(100%-2rem)] max-w-sm sm:max-w-md max-h-[82vh] overflow-y-auto rounded-2xl border-border/80 bg-card p-4 gap-3"
         >
-          <DialogHeader className="space-y-1.5 text-left">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                <BarChart3 className="w-3 h-3" />
-                Lobby Community Poll
-              </span>
+          <DialogHeader className="space-y-1 text-left">
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+              <span className="font-semibold text-primary">Live Poll</span>
               {remainingMs !== null && remainingMs > 0 && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-muted-foreground tabular-nums">
-                  <Clock className="w-3 h-3 text-primary" />
-                  Ends in {formatCountdownLabel(remainingMs)}
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">{formatCountdownLabel(remainingMs)} left</span>
+                </>
               )}
             </div>
-            <DialogTitle className="text-base sm:text-lg font-bold text-foreground">
+            <DialogTitle className="text-sm sm:text-[15px] font-bold text-foreground leading-snug pr-6">
               {activePoll.title}
             </DialogTitle>
             {activePoll.description && (
@@ -158,25 +153,25 @@ export function LobbyPollWidget() {
           </DialogHeader>
 
           {polls.length > 1 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {polls.map((poll, idx) => (
                 <button
                   key={poll.id}
                   type="button"
                   onClick={() => setSelectedIndex(idx)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold cursor-pointer transition-colors ${
+                  className={`whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
                     idx === selectedIndex
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border bg-secondary/40 text-muted-foreground hover:text-foreground"
+                      ? "border-primary/60 bg-primary/12 text-primary"
+                      : "border-border/80 bg-secondary/40 text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {poll.title.slice(0, 28)}
+                  {poll.title.slice(0, 26)}
                 </button>
               ))}
             </div>
           )}
 
-          <div className="space-y-2.5 pt-2">
+          <div className="space-y-1.5">
             {activePoll.options.map((opt) => {
               const pct = calculateOptionPercent(opt.votes, activePoll.totalVotes);
               const isUserChoice = activePoll.userVoteOptionId === opt.id;
@@ -191,29 +186,29 @@ export function LobbyPollWidget() {
                   data-testid={`poll-option-${opt.id}`}
                   disabled={!canClick}
                   onClick={() => void handleVote(opt.id)}
-                  className={`relative w-full overflow-hidden rounded-xl border p-3 text-left transition-all ${
+                  className={`relative w-full min-h-[44px] overflow-hidden rounded-xl border px-3 py-2 text-left transition-colors ${
                     isUserChoice
-                      ? "border-primary bg-primary/10 ring-1 ring-primary/40"
-                      : "border-border/85 bg-secondary/35 hover:border-primary/50"
+                      ? "border-primary/70 bg-primary/10"
+                      : "border-border/80 bg-secondary/30 hover:border-primary/45"
                   } ${canClick ? "cursor-pointer" : "cursor-default"}`}
                 >
-                  {/* Animated progress fill */}
                   {(hasVoted || activePoll.totalVotes > 0) && (
                     <div
                       aria-hidden="true"
-                      className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-500 ${
-                        isUserChoice ? "bg-primary/18" : "bg-primary/8"
+                      className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-300 ${
+                        isUserChoice ? "bg-primary/16" : "bg-muted/45"
                       }`}
                       style={{ width: `${pct}%` }}
                     />
                   )}
 
-                  <div className="relative flex items-center gap-3">
+                  <div className="relative flex items-center gap-2.5">
                     {imgSrc && (
-                      <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-border/80 bg-background/80">
+                      <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border/70 bg-background/80">
                         <img
                           src={imgSrc}
                           alt={opt.label}
+                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                           onError={(e) => {
                             const parent = e.currentTarget.parentElement;
@@ -223,30 +218,18 @@ export function LobbyPollWidget() {
                       </div>
                     )}
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-foreground leading-snug break-words">
-                          {opt.label}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isBusy ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                          ) : isUserChoice ? (
-                            <CheckCircle2 className="w-4 h-4 text-primary" />
-                          ) : null}
-                          <span className="text-xs font-extrabold tabular-nums text-foreground">
-                            {pct}%
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-                        <span>
-                          {opt.votes} vote{opt.votes === 1 ? "" : "s"}
-                        </span>
-                        {isUserChoice && (
-                          <span className="font-semibold text-primary">Your vote</span>
-                        )}
-                      </div>
+                    <span className="min-w-0 flex-1 text-xs sm:text-[13px] font-semibold text-foreground leading-snug break-words">
+                      {opt.label}
+                    </span>
+
+                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                      {isBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                      ) : isUserChoice ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-primary" aria-label="Your vote" />
+                      ) : null}
+                      <span className="text-xs font-semibold text-foreground">{pct}%</span>
+                      <span className="text-[11px] text-muted-foreground">({opt.votes})</span>
                     </div>
                   </div>
                 </button>
@@ -254,10 +237,10 @@ export function LobbyPollWidget() {
             })}
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-border/70 text-xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/60 text-[11px] text-muted-foreground">
             <span className="tabular-nums">
-              {activePoll.totalVotes} total vote{activePoll.totalVotes === 1 ? "" : "s"}
-              {activePoll.allowVoteChange ? " · You can change your vote" : ""}
+              {activePoll.totalVotes} vote{activePoll.totalVotes === 1 ? "" : "s"}
+              {activePoll.allowVoteChange ? " · Can change" : ""}
             </span>
             <Button
               type="button"
@@ -265,7 +248,7 @@ export function LobbyPollWidget() {
               size="sm"
               data-testid="lobby-poll-close"
               onClick={() => setOpen(false)}
-              className="h-8 rounded-lg text-xs cursor-pointer"
+              className="h-7 px-2.5 rounded-lg text-xs cursor-pointer"
             >
               Close
             </Button>

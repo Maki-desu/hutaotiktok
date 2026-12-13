@@ -13,6 +13,7 @@ import {
   onMascotReaction,
   pickCompanionQuote,
 } from "@/lib/companion-quotes";
+import { getSqueezeAnimationVariant } from "@/lib/chibi-reveal-prompts";
 
 function readPrefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -81,18 +82,15 @@ function useMascotBubble(
   listenForCheers: boolean,
 ) {
   const [bubbleText, setBubbleText] = useState<string | null>(null);
-  const [bouncing, setBouncing] = useState(false);
+  const [tapPulse, setTapPulse] = useState(0);
   const timerRef = useRef<number | null>(null);
-  const bounceTimerRef = useRef<number | null>(null);
   const tapCountRef = useRef(0);
 
   const showBubble = useCallback((text: string) => {
     if (!text) return;
     setBubbleText(text);
-    setBouncing(true);
+    setTapPulse((prev) => prev + 1);
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    if (bounceTimerRef.current) window.clearTimeout(bounceTimerRef.current);
-    bounceTimerRef.current = window.setTimeout(() => setBouncing(false), 380);
     timerRef.current = window.setTimeout(() => setBubbleText(null), 3600);
   }, []);
 
@@ -113,49 +111,75 @@ function useMascotBubble(
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      if (bounceTimerRef.current) window.clearTimeout(bounceTimerRef.current);
     };
   }, []);
 
   const handleTap = useCallback(() => {
-    if (!reactionsEnabled || characterId === "off") return;
+    if (characterId === "off") return;
+    setTapPulse((prev) => prev + 1);
+    if (!reactionsEnabled) return;
     tapCountRef.current += 1;
     const msg = pickCompanionQuote(characterId, "tap", tapCountRef.current + Math.floor(Date.now() / 1000));
     showBubble(msg);
   }, [characterId, reactionsEnabled, showBubble]);
 
-  return { bubbleText, bouncing, handleTap };
+  return { bubbleText, tapPulse, handleTap };
+}
+
+function getJellyClass(pulseCount: number): string {
+  const variant = getSqueezeAnimationVariant(pulseCount);
+  if (variant === "a") return "chibi-jelly-squeeze-a";
+  if (variant === "b") return "chibi-jelly-squeeze-b";
+  return "";
+}
+
+function getBubbleSqueezeClass(pulseCount: number): string {
+  const variant = getSqueezeAnimationVariant(pulseCount);
+  if (variant === "a") return "chibi-bubble-squeeze-a";
+  if (variant === "b") return "chibi-bubble-squeeze-b";
+  return "";
 }
 
 function SpeechBubble({
   text,
   align = "right",
   characterName,
+  pulse = 0,
 }: {
   text: string;
   align?: "left" | "right";
   characterName?: string;
+  pulse?: number;
 }) {
+  const squeezeClass = getBubbleSqueezeClass(pulse);
   return (
     <div
       role="status"
       data-testid="mascot-speech-bubble"
-      className={`pointer-events-none absolute bottom-full mb-1.5 z-30 w-max max-w-[220px] sm:max-w-[260px] rounded-xl border border-primary/45 bg-card/95 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-foreground shadow-lg backdrop-blur-md animate-bounce-pop ${
-        align === "left" ? "left-0" : "right-0"
+      className={`chibi-bubble-float-layer pointer-events-none absolute bottom-full mb-1.5 z-30 ${
+        align === "left" ? "left-0 chibi-speech-origin-left" : "right-0"
       }`}
     >
-      {characterName && (
-        <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-primary mb-0.5">
-          {characterName}
+      <div
+        className={`chibi-speech-bubble ${squeezeClass} ${
+          align === "left" ? "chibi-speech-origin-left" : ""
+        } relative w-max max-w-[220px] sm:max-w-[260px] rounded-xl border border-primary/45 bg-card/95 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-foreground shadow-lg backdrop-blur-md`}
+      >
+        {characterName && (
+          <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-primary mb-0.5">
+            {characterName}
+          </span>
+        )}
+        <span key={text} className="chibi-speech-phrase inline-block">
+          {text}
         </span>
-      )}
-      <span>{text}</span>
-      <span
-        aria-hidden="true"
-        className={`absolute top-full h-2 w-2 -translate-y-1 rotate-45 border-r border-b border-primary/45 bg-card/95 ${
-          align === "left" ? "left-4" : "right-4"
-        }`}
-      />
+        <span
+          aria-hidden="true"
+          className={`absolute top-full h-2 w-2 -translate-y-1 rotate-45 border-r border-b border-primary/45 bg-card/95 ${
+            align === "left" ? "left-4" : "right-4"
+          }`}
+        />
+      </div>
     </div>
   );
 }
@@ -163,7 +187,7 @@ function SpeechBubble({
 /**
  * Anchored pixel companion. Outer positioning rail stays `pointer-events-none` so
  * it never obstructs page taps, while the sprite itself optionally becomes tappable
- * for cute mini speech bubbles & download cheers (controlled in Settings).
+ * for squishy jelly reactions, cute mini speech bubbles & download cheers (controlled in Settings).
  */
 export const CompanionMascot = memo(function CompanionMascot({
   pose = "peek",
@@ -173,7 +197,7 @@ export const CompanionMascot = memo(function CompanionMascot({
 }: CompanionMascotProps) {
   const { characterId, reducedMotion, reactionsEnabled } = useCompanionState();
   const listenForCheers = variant === "hero";
-  const { bubbleText, bouncing, handleTap } = useMascotBubble(
+  const { bubbleText, tapPulse, handleTap } = useMascotBubble(
     characterId,
     reactionsEnabled,
     listenForCheers,
@@ -189,37 +213,55 @@ export const CompanionMascot = memo(function CompanionMascot({
   const meta = getCompanionCharacterMeta(characterId);
   const src = reducedMotion ? asset.staticPath : asset.gifPath;
   const imgKey = `${characterId}-${pose}`;
+  const jellyClass = getJellyClass(tapPulse);
+  const breatheDelayClass =
+    variant === "hero"
+      ? "chibi-breathe-delay-1"
+      : variant === "card-top"
+        ? "chibi-breathe-delay-2"
+        : "chibi-breathe-delay-3";
 
   const renderSprite = (imgClass: string) => {
-    const imgNode = (
-      <img
-        key={imgKey}
-        src={src}
-        alt={reactionsEnabled ? `Tap ${meta.name} for a quote` : ""}
-        width={96}
-        height={96}
-        loading={variant === "hero" ? undefined : "lazy"}
-        decoding="async"
-        draggable={false}
-        className={`${imgClass} transition-transform duration-200 ${bouncing ? "-translate-y-1.5 scale-105" : ""}`}
-      />
+    const animatedSprite = (
+      <span className={`chibi-reveal-float ${breatheDelayClass} inline-flex items-end`}>
+        <span className={`chibi-jelly-layer inline-flex items-end ${jellyClass}`}>
+          <img
+            key={imgKey}
+            src={src}
+            alt={reactionsEnabled ? `Tap ${meta.name} for a quote` : ""}
+            width={96}
+            height={96}
+            loading={variant === "hero" ? undefined : "lazy"}
+            decoding="async"
+            draggable={false}
+            className={`chibi-reveal-sprite ${imgClass}`}
+          />
+        </span>
+      </span>
     );
 
     if (!reactionsEnabled) {
-      return imgNode;
+      return animatedSprite;
     }
 
     return (
       <div className="relative pointer-events-auto inline-flex items-end">
-        {bubbleText && <SpeechBubble text={bubbleText} align="right" characterName={meta.name} />}
+        {bubbleText && (
+          <SpeechBubble
+            text={bubbleText}
+            align="right"
+            characterName={meta.name}
+            pulse={tapPulse}
+          />
+        )}
         <button
           type="button"
           data-testid={slot ? `companion-tap-${slot}` : `companion-tap-${variant}`}
           aria-label={`Tap ${meta.name} for a cute quote`}
           onClick={handleTap}
-          className="group relative inline-flex items-end bg-transparent p-0 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 rounded-xl cursor-pointer active:scale-95 transition-transform"
+          className="chibi-reveal-trigger group relative inline-flex items-end bg-transparent p-0 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 rounded-xl cursor-pointer select-none"
         >
-          {imgNode}
+          {animatedSprite}
         </button>
       </div>
     );
@@ -291,39 +333,9 @@ export const CompanionFooterPair = memo(function CompanionFooterPair() {
   if (!leftAsset || !rightAsset) return null;
   const meta = getCompanionCharacterMeta(characterId);
 
-  return (
-    <div
-      aria-hidden={!reactionsEnabled}
-      data-testid="companion-footer-pair"
-      data-companion={characterId}
-      className="pointer-events-none select-none absolute inset-x-0 bottom-full z-10 mx-auto flex w-full max-w-2xl items-end justify-between px-6 sm:px-8 translate-y-[3px]"
-    >
-      {reactionsEnabled ? (
-        <div className="relative pointer-events-auto inline-flex items-end">
-          {leftBubble.bubbleText && (
-            <SpeechBubble text={leftBubble.bubbleText} align="left" characterName={meta.name} />
-          )}
-          <button
-            type="button"
-            aria-label={`Tap ${meta.name} for a quote`}
-            onClick={leftBubble.handleTap}
-            className="bg-transparent p-0 border-0 cursor-pointer active:scale-95 transition-transform"
-          >
-            <img
-              key={`${characterId}-bell`}
-              data-pose="bell"
-              src={reducedMotion ? leftAsset.staticPath : leftAsset.gifPath}
-              alt=""
-              width={96}
-              height={96}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              className={`companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] transition-transform ${leftBubble.bouncing ? "-translate-y-1.5 scale-105" : ""}`}
-            />
-          </button>
-        </div>
-      ) : (
+  const leftSprite = (
+    <span className="chibi-reveal-float chibi-breathe-delay-2 inline-flex items-end">
+      <span className={`chibi-jelly-layer inline-flex items-end ${getJellyClass(leftBubble.tapPulse)}`}>
         <img
           key={`${characterId}-bell`}
           data-pose="bell"
@@ -334,36 +346,15 @@ export const CompanionFooterPair = memo(function CompanionFooterPair() {
           loading="lazy"
           decoding="async"
           draggable={false}
-          className="companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+          className="chibi-reveal-sprite companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
         />
-      )}
+      </span>
+    </span>
+  );
 
-      {reactionsEnabled ? (
-        <div className="relative pointer-events-auto inline-flex items-end">
-          {rightBubble.bubbleText && (
-            <SpeechBubble text={rightBubble.bubbleText} align="right" characterName={meta.name} />
-          )}
-          <button
-            type="button"
-            aria-label={`Tap ${meta.name} for a quote`}
-            onClick={rightBubble.handleTap}
-            className="bg-transparent p-0 border-0 cursor-pointer active:scale-95 transition-transform"
-          >
-            <img
-              key={`${characterId}-blush`}
-              data-pose="blush"
-              src={reducedMotion ? rightAsset.staticPath : rightAsset.gifPath}
-              alt=""
-              width={96}
-              height={96}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              className={`companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)] transition-transform ${rightBubble.bouncing ? "-translate-y-1.5 scale-105" : ""}`}
-            />
-          </button>
-        </div>
-      ) : (
+  const rightSprite = (
+    <span className="chibi-reveal-float chibi-breathe-delay-3 inline-flex items-end">
+      <span className={`chibi-jelly-layer inline-flex items-end ${getJellyClass(rightBubble.tapPulse)}`}>
         <img
           key={`${characterId}-blush`}
           data-pose="blush"
@@ -374,8 +365,63 @@ export const CompanionFooterPair = memo(function CompanionFooterPair() {
           loading="lazy"
           decoding="async"
           draggable={false}
-          className="companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+          className="chibi-reveal-sprite companion-pixel-art companion-switch-in h-12 w-12 sm:h-14 sm:w-14 object-contain object-bottom drop-shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
         />
+      </span>
+    </span>
+  );
+
+  return (
+    <div
+      aria-hidden={!reactionsEnabled}
+      data-testid="companion-footer-pair"
+      data-companion={characterId}
+      className="pointer-events-none select-none absolute inset-x-0 bottom-full z-10 mx-auto flex w-full max-w-2xl items-end justify-between px-6 sm:px-8 translate-y-[3px]"
+    >
+      {reactionsEnabled ? (
+        <div className="relative pointer-events-auto inline-flex items-end">
+          {leftBubble.bubbleText && (
+            <SpeechBubble
+              text={leftBubble.bubbleText}
+              align="left"
+              characterName={meta.name}
+              pulse={leftBubble.tapPulse}
+            />
+          )}
+          <button
+            type="button"
+            aria-label={`Tap ${meta.name} for a quote`}
+            onClick={leftBubble.handleTap}
+            className="chibi-reveal-trigger group bg-transparent p-0 border-0 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 rounded-xl"
+          >
+            {leftSprite}
+          </button>
+        </div>
+      ) : (
+        leftSprite
+      )}
+
+      {reactionsEnabled ? (
+        <div className="relative pointer-events-auto inline-flex items-end">
+          {rightBubble.bubbleText && (
+            <SpeechBubble
+              text={rightBubble.bubbleText}
+              align="right"
+              characterName={meta.name}
+              pulse={rightBubble.tapPulse}
+            />
+          )}
+          <button
+            type="button"
+            aria-label={`Tap ${meta.name} for a quote`}
+            onClick={rightBubble.handleTap}
+            className="chibi-reveal-trigger group bg-transparent p-0 border-0 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 rounded-xl"
+          >
+            {rightSprite}
+          </button>
+        </div>
+      ) : (
+        rightSprite
       )}
     </div>
   );

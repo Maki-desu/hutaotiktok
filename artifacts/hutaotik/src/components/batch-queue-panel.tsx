@@ -28,7 +28,9 @@ import {
 } from "react-icons/si";
 import {
   extractBatchLinks,
+  formatFriendlyBatchError,
   formatShortUrl,
+  retryFailedBatchItems,
   type BatchPlatform,
   type BatchQueueItem,
 } from "@/lib/batch-queue";
@@ -130,6 +132,7 @@ export function BatchQueuePanel({
     (item) => item.status === "queued" || item.status === "error",
   ).length;
   const doneCount = items.filter((item) => item.status === "done").length;
+  const failedCount = items.filter((item) => item.status === "error").length;
 
   const updateItem = (id: string, patch: Partial<BatchQueueItem>) => {
     onItemsChange((prev) =>
@@ -623,10 +626,12 @@ export function BatchQueuePanel({
   };
 
   const handleRunQueue = async () => {
-    if (!folderName) {
+    const webMode = isWebEdition();
+    if (!webMode && !folderName) {
       onOpenFolderPicker();
       return;
     }
+    const targetFolder = folderName || "HutaoTik Downloads";
 
     const targets = items.filter(
       (item) => item.status === "queued" || item.status === "error",
@@ -652,7 +657,7 @@ export function BatchQueuePanel({
       });
 
       try {
-        const res = await downloadSingleItem(target, folderName, controller.signal);
+        const res = await downloadSingleItem(target, targetFolder, controller.signal);
         succeeded += 1;
         updateItem(target.id, {
           status: "done",
@@ -671,7 +676,7 @@ export function BatchQueuePanel({
           break;
         }
         failed += 1;
-        const msg = err instanceof Error ? err.message : "Download failed";
+        const msg = formatFriendlyBatchError(err);
         updateItem(target.id, {
           status: "error",
           error: msg,
@@ -717,6 +722,15 @@ export function BatchQueuePanel({
 
   const handleRetryOne = (id: string) => {
     updateItem(id, { status: "queued", error: undefined, progress: undefined });
+  };
+
+  const handleRetryAllFailed = () => {
+    if (running || failedCount === 0) return;
+    onItemsChange((prev) => retryFailedBatchItems(prev));
+    toast({
+      title: `Re-queued ${failedCount} failed link${failedCount === 1 ? "" : "s"}`,
+      description: "Tap Download All to retry them.",
+    });
   };
 
   const handleClearDone = () => {
@@ -796,11 +810,22 @@ export function BatchQueuePanel({
       {/* Queued items list */}
       {items.length > 0 && (
         <div className="space-y-2 pt-1 border-t border-border/60">
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="font-mono tabular-nums font-semibold">
-              {items.length} queued · {doneCount} saved
+              {items.length} queued · {doneCount} saved{failedCount > 0 ? ` · ${failedCount} failed` : ""}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
+              {failedCount > 0 && !running && (
+                <button
+                  type="button"
+                  data-testid="button-retry-failed-batch"
+                  onClick={handleRetryAllFailed}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400 hover:text-amber-300 whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Retry failed</span>
+                </button>
+              )}
               {doneCount > 0 && !running && (
                 <button
                   type="button"
@@ -875,7 +900,7 @@ export function BatchQueuePanel({
                           onClick={() => handleRetryOne(item.id)}
                           aria-label="Re-queue failed link"
                           title="Re-queue"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-amber-500 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                          className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-amber-500 hover:bg-amber-500/10 transition-colors cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
@@ -887,7 +912,7 @@ export function BatchQueuePanel({
                         disabled={running}
                         aria-label="Load link in preview"
                         title="Open in main preview"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-40 transition-colors cursor-pointer"
+                        className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground disabled:opacity-40 transition-colors cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
@@ -897,7 +922,7 @@ export function BatchQueuePanel({
                         onClick={() => handleRemoveItem(item.id)}
                         disabled={isDownloading}
                         aria-label="Remove link from queue"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 transition-colors cursor-pointer"
+                        className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>

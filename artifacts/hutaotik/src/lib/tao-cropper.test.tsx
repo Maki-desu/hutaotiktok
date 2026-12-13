@@ -71,7 +71,8 @@ describe("TaoCropper Geometry, Pixel Clamping & UI", () => {
     });
 
     const suiteHtml = renderToStaticMarkup(<TaotoolsPage initialTab="cropper" />);
-    expect(suiteHtml).toContain('data-testid="taotools-tool-dropdown"');
+    expect(suiteHtml).not.toContain('data-testid="taotools-tool-dropdown"');
+    expect(suiteHtml).toContain('data-testid="taotools-quick-cropper"');
     expect(suiteHtml).toContain("TaoCropper");
     expect(suiteHtml).toContain('data-testid="taotools-panel-converter"');
     expect(suiteHtml).toContain('data-testid="taotools-panel-cropper"');
