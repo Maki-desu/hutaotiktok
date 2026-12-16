@@ -1,0 +1,470 @@
+import { extractFirstHttpUrl, isPinterestUrl } from "@/lib/pinterest-url";
+import { isInstagramUrl } from "@/lib/instagram-url";
+import { isTwitterUrl } from "@/lib/twitter-url";
+import { isYouTubeUrl } from "@/lib/youtube-url";
+import { isRedditUrl } from "@/lib/reddit-url";
+import { isThreadsUrl } from "@/lib/threads-url";
+import { isTeraboxUrl } from "@/lib/terabox-url";
+
+export type ShareFastLanePlatform =
+  | "tiktok"
+  | "instagram"
+  | "youtube"
+  | "facebook"
+  | "twitter"
+  | "pinterest"
+  | "reddit"
+  | "threads"
+  | "terabox";
+
+export type FastLaneDefaultQuality = "best" | "1080p" | "720p" | "480p" | "audio";
+
+export interface ShareFastLanePrefs {
+  enabled: boolean;
+  defaultQuality: FastLaneDefaultQuality;
+  autoSaveOnShare: boolean;
+}
+
+export interface FastLaneQualityOption {
+  id: string;
+  label: string;
+  sublabel: string;
+  isAudio?: boolean;
+  isImage?: boolean;
+  height?: number;
+}
+
+export interface ShareFastLaneTarget {
+  url: string;
+  platform: ShareFastLanePlatform;
+  label: string;
+  accentColor: string;
+}
+
+export interface ShareFastLaneMediaMeta {
+  title: string;
+  author: string;
+  thumbnail: string | null;
+  durationSeconds?: number;
+  mediaType?: "video" | "image" | "slideshow";
+  detectedHeights?: number[];
+  isGif?: boolean;
+}
+
+export const SHARE_FAST_LANE_STORAGE_KEY = "hutaotik-share-fast-lane-v1";
+export const SHARE_FAST_LANE_CHANGED_EVENT = "hutaotik:share-fast-lane-changed";
+
+export const DEFAULT_SHARE_FAST_LANE_PREFS: ShareFastLanePrefs = {
+  enabled: true,
+  defaultQuality: "best",
+  autoSaveOnShare: false,
+};
+
+export const FAST_LANE_DEFAULT_QUALITY_OPTIONS: ReadonlyArray<{
+  id: FastLaneDefaultQuality;
+  label: string;
+  hint: string;
+}> = [
+  { id: "best", label: "Highest", hint: "Best HD / Original" },
+  { id: "1080p", label: "1080p", hint: "Full HD when available" },
+  { id: "720p", label: "720p", hint: "Balanced size & speed" },
+  { id: "480p", label: "480p", hint: "Fast & data-light" },
+  { id: "audio", label: "Audio", hint: "Extract MP3 / M4A" },
+];
+
+interface NativeShareFastLaneBridge {
+  getShareFastLanePrefs?: () => string;
+  setShareFastLanePrefs?: (json: string) => void;
+  launchShareFastLaneSample?: (url: string) => boolean;
+}
+
+function getNativeShareBridge(): NativeShareFastLaneBridge | null {
+  if (typeof window === "undefined") return null;
+  return (
+    (window as Window & { AndroidStorageBridge?: NativeShareFastLaneBridge })
+      .AndroidStorageBridge ?? null
+  );
+}
+
+export function supportsNativeShareFastLane(): boolean {
+  const bridge = getNativeShareBridge();
+  return Boolean(bridge?.setShareFastLanePrefs || bridge?.getShareFastLanePrefs);
+}
+
+export function isFastLaneDefaultQuality(
+  value: unknown,
+): value is FastLaneDefaultQuality {
+  return (
+    value === "best" ||
+    value === "1080p" ||
+    value === "720p" ||
+    value === "480p" ||
+    value === "audio"
+  );
+}
+
+export function normalizeShareFastLanePrefs(
+  raw: Partial<ShareFastLanePrefs> | null | undefined,
+): ShareFastLanePrefs {
+  return {
+    enabled: typeof raw?.enabled === "boolean" ? raw.enabled : DEFAULT_SHARE_FAST_LANE_PREFS.enabled,
+    defaultQuality: isFastLaneDefaultQuality(raw?.defaultQuality)
+      ? raw.defaultQuality
+      : DEFAULT_SHARE_FAST_LANE_PREFS.defaultQuality,
+    autoSaveOnShare:
+      typeof raw?.autoSaveOnShare === "boolean"
+        ? raw.autoSaveOnShare
+        : DEFAULT_SHARE_FAST_LANE_PREFS.autoSaveOnShare,
+  };
+}
+
+export function loadShareFastLanePrefs(): ShareFastLanePrefs {
+  if (typeof localStorage !== "undefined") {
+    try {
+      const raw = localStorage.getItem(SHARE_FAST_LANE_STORAGE_KEY);
+      if (raw) {
+        return normalizeShareFastLanePrefs(JSON.parse(raw) as Partial<ShareFastLanePrefs>);
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+
+  const bridge = getNativeShareBridge();
+  if (bridge?.getShareFastLanePrefs) {
+    try {
+      const nativeRaw = bridge.getShareFastLanePrefs();
+      if (nativeRaw) {
+        return normalizeShareFastLanePrefs(JSON.parse(nativeRaw) as Partial<ShareFastLanePrefs>);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return { ...DEFAULT_SHARE_FAST_LANE_PREFS };
+}
+
+export function saveShareFastLanePrefs(
+  patch: Partial<ShareFastLanePrefs>,
+): ShareFastLanePrefs {
+  const next = normalizeShareFastLanePrefs({
+    ...loadShareFastLanePrefs(),
+    ...patch,
+  });
+
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(SHARE_FAST_LANE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const bridge = getNativeShareBridge();
+  if (bridge?.setShareFastLanePrefs) {
+    try {
+      bridge.setShareFastLanePrefs(JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    try {
+      window.dispatchEvent(
+        new CustomEvent(SHARE_FAST_LANE_CHANGED_EVENT, { detail: next }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return next;
+}
+
+export function syncShareFastLanePrefsToAndroid(): void {
+  const prefs = loadShareFastLanePrefs();
+  const bridge = getNativeShareBridge();
+  if (bridge?.setShareFastLanePrefs) {
+    try {
+      bridge.setShareFastLanePrefs(JSON.stringify(prefs));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export function onShareFastLanePrefsChanged(
+  listener: (prefs: ShareFastLanePrefs) => void,
+): () => void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return () => {};
+  }
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<ShareFastLanePrefs>;
+    listener(custom.detail ?? loadShareFastLanePrefs());
+  };
+  window.addEventListener(SHARE_FAST_LANE_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(SHARE_FAST_LANE_CHANGED_EVENT, handler);
+}
+
+function isTikTokUrl(input: string): boolean {
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    return host === "tiktok.com" || host.endsWith(".tiktok.com");
+  } catch {
+    return false;
+  }
+}
+
+function isFacebookUrl(input: string): boolean {
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "fb.watch" ||
+      host === "fb.com" ||
+      host === "facebook.com" ||
+      host.endsWith(".facebook.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+const PLATFORM_META: Record<
+  ShareFastLanePlatform,
+  { label: string; accentColor: string }
+> = {
+  tiktok: { label: "TikTok", accentColor: "#fe2c55" },
+  instagram: { label: "Instagram", accentColor: "#e1306c" },
+  youtube: { label: "YouTube", accentColor: "#ff3333" },
+  facebook: { label: "Facebook", accentColor: "#1877f2" },
+  twitter: { label: "X / Twitter", accentColor: "#e4e4e7" },
+  pinterest: { label: "Pinterest", accentColor: "#e60023" },
+  reddit: { label: "Reddit", accentColor: "#ff4500" },
+  threads: { label: "Threads", accentColor: "#f4f4f5" },
+  terabox: { label: "TeraBox", accentColor: "#38bdf8" },
+};
+
+export function detectShareFastLaneTarget(
+  rawText: string,
+): ShareFastLaneTarget | null {
+  const url = extractFirstHttpUrl(rawText);
+  if (!url) return null;
+
+  let platform: ShareFastLanePlatform | null = null;
+  if (isTikTokUrl(url)) platform = "tiktok";
+  else if (isInstagramUrl(url)) platform = "instagram";
+  else if (isYouTubeUrl(url)) platform = "youtube";
+  else if (isFacebookUrl(url)) platform = "facebook";
+  else if (isTwitterUrl(url)) platform = "twitter";
+  else if (isPinterestUrl(url)) platform = "pinterest";
+  else if (isRedditUrl(url)) platform = "reddit";
+  else if (isThreadsUrl(url)) platform = "threads";
+  else if (isTeraboxUrl(url)) platform = "terabox";
+
+  if (!platform) return null;
+  const meta = PLATFORM_META[platform];
+  return {
+    url,
+    platform,
+    label: meta.label,
+    accentColor: meta.accentColor,
+  };
+}
+
+export function getFastLaneQualityOptions(
+  platform: ShareFastLanePlatform,
+  meta?: Partial<ShareFastLaneMediaMeta> | null,
+): FastLaneQualityOption[] {
+  if (platform === "tiktok") {
+    if (meta?.mediaType === "slideshow") {
+      return [
+        { id: "slideshow", label: "All Photos", sublabel: "Save slideshow", isImage: true },
+        { id: "audio", label: "Sound MP3", sublabel: "Audio only", isAudio: true },
+      ];
+    }
+    return [
+      { id: "hd", label: "HD No-WM", sublabel: "Crispest MP4", height: 1080 },
+      { id: "normal", label: "Standard", sublabel: "Fast MP4", height: 720 },
+      { id: "low", label: "Compact", sublabel: "Data saver", height: 480 },
+      { id: "audio", label: "MP3 Audio", sublabel: "Sound only", isAudio: true },
+    ];
+  }
+
+  if (platform === "youtube") {
+    const heights = Array.isArray(meta?.detectedHeights) && meta.detectedHeights.length > 0
+      ? Array.from(
+          new Set(
+            meta.detectedHeights
+              .filter((h) => Number.isFinite(h) && h >= 144 && h <= 4320)
+              .map((h) => Math.round(h)),
+          ),
+        )
+          .sort((a, b) => b - a)
+          .slice(0, 4)
+      : [1080, 720, 480, 360];
+
+    const options: FastLaneQualityOption[] = heights.map((height) => ({
+      id: `${height}p`,
+      label: `${height}p`,
+      sublabel: height >= 1440 ? "Ultra HD" : height >= 1080 ? "Full HD" : height >= 720 ? "HD MP4" : "Fast SD",
+      height,
+    }));
+    options.push({
+      id: "audio",
+      label: "Audio M4A",
+      sublabel: "Music / Podcast",
+      isAudio: true,
+    });
+    return options;
+  }
+
+  if (platform === "facebook") {
+    return [
+      { id: "hd", label: "HD Video", sublabel: "Best MP4", height: 1080 },
+      { id: "sd", label: "SD 480p", sublabel: "Smaller file", height: 480 },
+      { id: "audio", label: "MP3 Audio", sublabel: "Sound only", isAudio: true },
+    ];
+  }
+
+  if (platform === "twitter") {
+    const heights = Array.isArray(meta?.detectedHeights) && meta.detectedHeights.length > 0
+      ? Array.from(
+          new Set(
+            meta.detectedHeights
+              .filter((h) => Number.isFinite(h) && h >= 144)
+              .map((h) => Math.round(h)),
+          ),
+        )
+          .sort((a, b) => b - a)
+          .slice(0, 4)
+      : [1080, 720, 480];
+
+    const options: FastLaneQualityOption[] = heights.map((height) => ({
+      id: `${height}p`,
+      label: `${height}p`,
+      sublabel: meta?.isGif ? "MP4 Clip" : "MP4 Video",
+      height,
+    }));
+    if (meta?.isGif) {
+      options.push({
+        id: "gif",
+        label: "GIF",
+        sublabel: "Animated GIF",
+        isImage: true,
+      });
+    }
+    return options;
+  }
+
+  if (platform === "instagram" || platform === "pinterest") {
+    if (meta?.mediaType === "image") {
+      return [
+        { id: "best", label: "Original Photo", sublabel: "Full resolution", isImage: true },
+      ];
+    }
+    return [
+      { id: "best", label: "Best MP4", sublabel: "Original reel / video", height: 1080 },
+    ];
+  }
+
+  if (platform === "reddit" || platform === "threads") {
+    if (meta?.mediaType === "image") {
+      return [
+        { id: "best", label: "Original Image", sublabel: "Full resolution", isImage: true },
+      ];
+    }
+    return [
+      { id: "best", label: "Best Quality", sublabel: "Original MP4", height: 1080 },
+    ];
+  }
+
+  return [
+    { id: "best", label: "Save File", sublabel: "Original file" },
+  ];
+}
+
+export function resolveDefaultQualityOptionId(
+  options: ReadonlyArray<FastLaneQualityOption>,
+  preferred: FastLaneDefaultQuality,
+): string {
+  if (options.length === 0) return "best";
+
+  if (preferred === "audio") {
+    const audioOpt = options.find((opt) => opt.isAudio);
+    if (audioOpt) return audioOpt.id;
+  }
+
+  const videoOrGeneral = options.filter((opt) => !opt.isAudio);
+  if (videoOrGeneral.length === 0) return options[0].id;
+
+  if (preferred === "best") {
+    return videoOrGeneral[0].id;
+  }
+
+  const targetHeight =
+    preferred === "1080p" ? 1080 : preferred === "720p" ? 720 : 480;
+
+  const exact = videoOrGeneral.find((opt) => opt.height === targetHeight);
+  if (exact) return exact.id;
+
+  const withHeights = videoOrGeneral.filter(
+    (opt): opt is FastLaneQualityOption & { height: number } =>
+      typeof opt.height === "number" && opt.height > 0,
+  );
+  if (withHeights.length > 0) {
+    const atOrBelow = withHeights
+      .filter((opt) => opt.height <= targetHeight)
+      .sort((a, b) => b.height - a.height);
+    if (atOrBelow.length > 0) return atOrBelow[0].id;
+
+    const closest = [...withHeights].sort(
+      (a, b) => Math.abs(a.height - targetHeight) - Math.abs(b.height - targetHeight),
+    );
+    return closest[0].id;
+  }
+
+  return videoOrGeneral[0].id;
+}
+
+export function sanitizeFastLaneFilename(
+  rawTitle: string | null | undefined,
+  fallbackBase: string,
+  extension: string,
+): string {
+  const cleaned = (rawTitle ?? "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 72);
+  const base =
+    cleaned && cleaned !== "." && cleaned !== ".." ? cleaned : fallbackBase;
+  const cleanExt = extension.replace(/^\.+/, "").toLowerCase() || "mp4";
+  if (base.toLowerCase().endsWith(`.${cleanExt}`)) {
+    return base;
+  }
+  return `${base}.${cleanExt}`;
+}
+
+export function buildFastLaneFilename(
+  platform: ShareFastLanePlatform,
+  title: string | null | undefined,
+  qualityId: string,
+  mediaType?: "video" | "image" | "slideshow",
+): string {
+  const label = PLATFORM_META[platform]?.label ?? "Media";
+  const fallbackBase = `${label} Download`;
+  let ext = "mp4";
+  if (qualityId === "audio") {
+    ext = platform === "youtube" ? "m4a" : "mp3";
+  } else if (qualityId === "gif") {
+    ext = "gif";
+  } else if (mediaType === "image") {
+    ext = "jpg";
+  }
+  return sanitizeFastLaneFilename(title, fallbackBase, ext);
+}

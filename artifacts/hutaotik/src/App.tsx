@@ -18,6 +18,8 @@ import { DownloadAdGateProvider } from "@/components/download-ad-gate";
 import { HutaoMediaPickerProvider } from "@/components/hutaotik-media-picker";
 import { WebTaoToolsExclusiveScreen } from "@/components/web-app-download-banner";
 import { isWebEdition } from "@/lib/web-edition";
+import { syncShareFastLanePrefsToAndroid } from "@/lib/share-fast-lane";
+import { getStoredFolderName, setStoredFolderName } from "@/lib/download-folder";
 
 const History = lazy(() => import("@/pages/history"));
 const Updates = lazy(() => import("@/pages/updates"));
@@ -285,6 +287,11 @@ function App() {
   );
 
   useEffect(() => {
+    syncShareFastLanePrefsToAndroid();
+    const storedFolder = getStoredFolderName();
+    if (storedFolder) {
+      setStoredFolderName(storedFolder);
+    }
     const handleHashChange = () => {
       setStandaloneRoute(normalizeCleanRoute(window.location.hash));
     };

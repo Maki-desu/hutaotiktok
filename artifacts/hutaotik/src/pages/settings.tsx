@@ -17,11 +17,13 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Share2,
   Smile,
   Sparkles,
   Trash2,
   Type,
   Wand2,
+  Zap,
 } from "lucide-react";
 import {
   clearTemporaryCache,
@@ -172,6 +174,17 @@ import {
   saveCompanionReactionsEnabled,
 } from "@/lib/companion-quotes";
 import { requestOnboardingReplay } from "@/lib/onboarding";
+import {
+  FAST_LANE_DEFAULT_QUALITY_OPTIONS,
+  loadShareFastLanePrefs,
+  saveShareFastLanePrefs,
+  type FastLaneDefaultQuality,
+  type ShareFastLanePrefs,
+} from "@/lib/share-fast-lane";
+import {
+  SHARE_FAST_LANE_PRESETS,
+  ShareFastLaneSheet,
+} from "@/components/share-fast-lane-sheet";
 
 const COLOR_PRESETS: {
   id: string;
@@ -380,6 +393,13 @@ export default function Settings() {
   );
   const [companionReactionsEnabled, setCompanionReactionsEnabled] = useState<boolean>(() =>
     loadCompanionReactionsEnabled(),
+  );
+  const [fastLanePrefs, setFastLanePrefs] = useState<ShareFastLanePrefs>(() =>
+    loadShareFastLanePrefs(),
+  );
+  const [fastLanePreviewOpen, setFastLanePreviewOpen] = useState(false);
+  const [fastLaneSampleUrl, setFastLaneSampleUrl] = useState<string>(
+    SHARE_FAST_LANE_PRESETS[0].url,
   );
   const { toast } = useToast();
   const { openMediaPicker } = useHutaoMediaPicker();
@@ -2262,6 +2282,177 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
 
+        {/* 8.5. Share-Sheet Fast Lane */}
+        <SettingsAccordion
+          title="Share-Sheet Fast Lane"
+          icon={<Zap className="h-4 w-4" />}
+          iconMotion="nod"
+          animationDelay="185ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {fastLanePrefs.enabled
+                ? fastLanePrefs.autoSaveOnShare
+                  ? "Instant Save"
+                  : `Mini-Sheet · ${
+                      FAST_LANE_DEFAULT_QUALITY_OPTIONS.find(
+                        (opt) => opt.id === fastLanePrefs.defaultQuality,
+                      )?.label ?? fastLanePrefs.defaultQuality
+                    }`
+                : "Off"}
+            </span>
+          }
+        >
+          <div className="space-y-3 pb-4 pt-1">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="fast-lane-enabled-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Fast-Lane Mini-Sheet Overlay
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Share from TikTok, IG, or YouTube to pick quality and save in
+                  the background without leaving the app.
+                </p>
+              </div>
+              <Switch
+                id="fast-lane-enabled-switch"
+                data-testid="fast-lane-enabled-switch"
+                checked={fastLanePrefs.enabled}
+                onCheckedChange={(checked) => {
+                  const next = saveShareFastLanePrefs({ enabled: checked });
+                  setFastLanePrefs(next);
+                  toast({
+                    title: checked
+                      ? "Share-Sheet Fast Lane enabled"
+                      : "Share-Sheet Fast Lane disabled",
+                    description: checked
+                      ? "Sharing links opens the compact overlay."
+                      : "Sharing links opens the full HutaoTik app instead.",
+                  });
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="fast-lane-autosave-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Instant 1-Tap Auto-Save
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Skip the quality sheet and save immediately at your preferred
+                  quality.
+                </p>
+              </div>
+              <Switch
+                id="fast-lane-autosave-switch"
+                data-testid="fast-lane-autosave-switch"
+                disabled={!fastLanePrefs.enabled}
+                checked={fastLanePrefs.autoSaveOnShare}
+                onCheckedChange={(checked) => {
+                  const next = saveShareFastLanePrefs({
+                    autoSaveOnShare: checked,
+                  });
+                  setFastLanePrefs(next);
+                }}
+              />
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border bg-background/70 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  Preferred Default Quality
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {FAST_LANE_DEFAULT_QUALITY_OPTIONS.find(
+                    (opt) => opt.id === fastLanePrefs.defaultQuality,
+                  )?.hint ?? "Best HD / Original"}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                {FAST_LANE_DEFAULT_QUALITY_OPTIONS.map((option) => {
+                  const selected = fastLanePrefs.defaultQuality === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      data-testid={`fast-lane-default-quality-${option.id}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        const next = saveShareFastLanePrefs({
+                          defaultQuality: option.id as FastLaneDefaultQuality,
+                        });
+                        setFastLanePrefs(next);
+                      }}
+                      className={`flex h-9 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                        selected
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      }`}
+                    >
+                      <span className="truncate">{option.label}</span>
+                      {selected && <Check className="h-3 w-3 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="fast-lane-preview-btn"
+                onClick={() => {
+                  setFastLaneSampleUrl(SHARE_FAST_LANE_PRESETS[0].url);
+                  setFastLanePreviewOpen(true);
+                }}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>Preview Mini-Sheet</span>
+              </button>
+
+              {typeof window !== "undefined" &&
+                Boolean(
+                  (
+                    window as Window & {
+                      AndroidStorageBridge?: {
+                        launchShareFastLaneSample?: (url: string) => boolean;
+                      };
+                    }
+                  ).AndroidStorageBridge?.launchShareFastLaneSample,
+                ) && (
+                  <button
+                    type="button"
+                    data-testid="fast-lane-native-test-btn"
+                    onClick={() => {
+                      const launched = (
+                        window as Window & {
+                          AndroidStorageBridge?: {
+                            launchShareFastLaneSample?: (url: string) => boolean;
+                          };
+                        }
+                      ).AndroidStorageBridge?.launchShareFastLaneSample?.(
+                        SHARE_FAST_LANE_PRESETS[0].url,
+                      );
+                      if (!launched) {
+                        setFastLanePreviewOpen(true);
+                      }
+                    }}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Launch Android Overlay</span>
+                  </button>
+                )}
+            </div>
+          </div>
+        </SettingsAccordion>
+
         {/* 9. Storage & Cache */}
         <SettingsAccordion
           title="Storage & Cache"
@@ -2380,6 +2571,13 @@ export default function Settings() {
           </button>
         </div>
       </div>
+
+      <ShareFastLaneSheet
+        open={fastLanePreviewOpen}
+        onClose={() => setFastLanePreviewOpen(false)}
+        defaultQuality={fastLanePrefs.defaultQuality}
+        initialUrl={fastLaneSampleUrl}
+      />
     </div>
   );
 }

@@ -19,14 +19,24 @@
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
             android:exported="true">
+        </activity>
 
-            <!-- Share target filter for receiving shared TikTok, YouTube, or Facebook links -->
+        <!-- Compact translucent bottom-sheet overlay for sharing links without leaving TikTok/IG/YouTube -->
+        <activity
+            android:name=".ShareFastLaneActivity"
+            android:label="${appLabel}"
+            android:theme="@style/AppTheme.ShareSheet"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-
         </activity>
 
         <!-- Default launcher entry (HutaoTik or Hutaotik Admin) -->

@@ -104,10 +104,6 @@ public class MainActivity extends BridgeActivity {
     private static final AtomicReference<String> pendingNotificationRoute = new AtomicReference<>();
     private static final AtomicReference<String> PENDING_BACKGROUND_FETCH = new AtomicReference<>();
     private static volatile String pendingBackgroundFetchRequestId;
-    private static final ExecutorService NATIVE_TOOLS_INIT_EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final AtomicBoolean NATIVE_TOOLS_INIT_STARTED = new AtomicBoolean(false);
-    private static final CountDownLatch YTDLP_INIT_LATCH = new CountDownLatch(1);
-    private static final CountDownLatch FFMPEG_INIT_LATCH = new CountDownLatch(1);
     private static final AtomicLong LAST_RENDER_RECOVERY_AT = new AtomicLong(0L);
     private static final AtomicInteger RENDER_RECOVERY_COUNT = new AtomicInteger(0);
     private static final long NATIVE_INFO_CACHE_TTL_MS = 5L * 60L * 1000L;
@@ -115,8 +111,6 @@ public class MainActivity extends BridgeActivity {
     private static final long YTDLP_UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private static final ExecutorService YTDLP_UPDATE_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final ConcurrentHashMap<String, CachedInfoEntry> NATIVE_INFO_CACHE = new ConcurrentHashMap<>();
-    private static volatile String sharedYoutubeInitError;
-    private static volatile String sharedFfmpegInitError;
     private static volatile MainActivity activeInstance;
 
     private static final class CachedInfoEntry {
@@ -270,55 +264,17 @@ public class MainActivity extends BridgeActivity {
         }
 
         // Unpack yt-dlp / FFmpeg binaries off the UI thread so startup never ANRs or crashes on slower/incompatible devices
-        startNativeToolsInitAsync(getApplicationContext());
+        NativeMediaEngine.startNativeToolsInitAsync(getApplicationContext());
         handleSendIntent(getIntent());
         handleNotificationRouteIntent(getIntent());
     }
 
-    private static void startNativeToolsInitAsync(Context appContext) {
-        if (!NATIVE_TOOLS_INIT_STARTED.compareAndSet(false, true)) return;
-        NATIVE_TOOLS_INIT_EXECUTOR.execute(() -> {
-            try {
-                YoutubeDL.getInstance().init(appContext);
-            } catch (Throwable t) {
-                Log.e(TAG, "YoutubeDL init failed safely.", t);
-                sharedYoutubeInitError = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-            } finally {
-                YTDLP_INIT_LATCH.countDown();
-            }
-            try {
-                FFmpeg.getInstance().init(appContext);
-            } catch (Throwable t) {
-                Log.e(TAG, "FFmpeg init failed safely.", t);
-                sharedFfmpegInitError = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-            } finally {
-                FFMPEG_INIT_LATCH.countDown();
-            }
-        });
-    }
-
     private void awaitYoutubeDlInit() {
-        startNativeToolsInitAsync(getApplicationContext());
-        try {
-            if (!YTDLP_INIT_LATCH.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("On-device downloader is still preparing. Please try again in a moment.");
-            }
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Downloader setup was interrupted.");
-        }
+        NativeMediaEngine.awaitYoutubeDlInit(getApplicationContext());
     }
 
     private void awaitFfmpegInit() {
-        startNativeToolsInitAsync(getApplicationContext());
-        try {
-            if (!FFMPEG_INIT_LATCH.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("On-device FFmpeg is still preparing. Please try again in a moment.");
-            }
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("FFmpeg setup was interrupted.");
-        }
+        NativeMediaEngine.awaitFfmpegInit(getApplicationContext());
     }
 
     private void evalJsSafely(String script) {
@@ -1919,6 +1875,44 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String getShareFastLanePrefs() {
+            return NativeMediaEngine.getShareFastLanePrefsJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void setShareFastLanePrefs(String json) {
+            NativeMediaEngine.saveShareFastLanePrefsJson(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public void setDownloadFolderName(String folderName) {
+            NativeMediaEngine.saveDownloadFolderName(MainActivity.this, folderName);
+        }
+
+        @JavascriptInterface
+        public boolean launchShareFastLaneSample(String url) {
+            if (url == null || url.trim().isEmpty()) return false;
+            try {
+                Intent intent = new Intent(MainActivity.this, ShareFastLaneActivity.class);
+                intent.setAction(Intent.ACTION_SEND);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TEXT, url.trim());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    try {
+                        startActivity(intent);
+                    } catch (Throwable err) {
+                        Log.e(TAG, "Could not launch ShareFastLaneActivity.", err);
+                    }
+                });
+                return true;
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to prepare ShareFastLaneActivity sample.", t);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public String readClipboardText() {
             try {
                 ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -2955,8 +2949,9 @@ public class MainActivity extends BridgeActivity {
 
     private void ensureYouTubeDownloader() {
         awaitYoutubeDlInit();
-        if (sharedYoutubeInitError != null) {
-            throw new IllegalStateException("The on-device downloader could not start: " + sharedYoutubeInitError);
+        String ytInitError = NativeMediaEngine.getSharedYoutubeInitError();
+        if (ytInitError != null) {
+            throw new IllegalStateException("The on-device downloader could not start: " + ytInitError);
         }
         // Keep yt-dlp fresh in the background (at most once every 24h) without ever blocking the user's fetch
         scheduleBackgroundYtDlpUpdateIfDue(getApplicationContext());
@@ -3196,7 +3191,7 @@ public class MainActivity extends BridgeActivity {
             Log.w(TAG, "On-device yt-dlp download failed on canonical URL for " + platform, e);
         }
 
-        if (directIsAllowed && directIsHls && sharedYoutubeInitError == null) {
+        if (directIsAllowed && directIsHls && NativeMediaEngine.getSharedYoutubeInitError() == null) {
             try {
                 File downloaded = downloadSocialWithYtDlp(platform, directUrl, outputDir, requestId);
                 return new SocialDownloadResult(downloaded, "video/mp4", "mp4", "video");
@@ -3224,7 +3219,7 @@ public class MainActivity extends BridgeActivity {
                 );
                 return new SocialDownloadResult(freshFile, "video/mp4", "mp4", "video");
             }
-            if (fresh.hlsUrl != null && sharedYoutubeInitError == null &&
+            if (fresh.hlsUrl != null && NativeMediaEngine.getSharedYoutubeInitError() == null &&
                 SocialMediaExtractor.isAllowedMediaUrl(platform, fresh.hlsUrl)) {
                 File freshHls = downloadSocialWithYtDlp(platform, fresh.hlsUrl, outputDir, requestId);
                 return new SocialDownloadResult(freshHls, "video/mp4", "mp4", "video");
@@ -3252,7 +3247,7 @@ public class MainActivity extends BridgeActivity {
             awaitFfmpegInit();
         } catch (Throwable ignored) {
         }
-        boolean hasFfmpeg = sharedFfmpegInitError == null;
+        boolean hasFfmpeg = NativeMediaEngine.getSharedFfmpegInitError() == null;
 
         YoutubeDLRequest request = createSocialVideoRequest(platform, targetUrl)
             .addOption("-o", outputTemplate.getAbsolutePath());
@@ -3333,8 +3328,9 @@ public class MainActivity extends BridgeActivity {
 
     private void ensureBundledFfmpeg() {
         awaitFfmpegInit();
-        if (sharedFfmpegInitError != null) {
-            throw new IllegalStateException("On-device FFmpeg failed to initialize: " + sharedFfmpegInitError);
+        String ffmpegErr = NativeMediaEngine.getSharedFfmpegInitError();
+        if (ffmpegErr != null) {
+            throw new IllegalStateException("On-device FFmpeg failed to initialize: " + ffmpegErr);
         }
         File ffmpegBin = new File(getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
         if (!ffmpegBin.exists()) {
@@ -4380,15 +4376,17 @@ public class MainActivity extends BridgeActivity {
 
     private void ensureFacebookDownloader() {
         awaitYoutubeDlInit();
-        if (sharedYoutubeInitError != null) {
-            throw new IllegalStateException("The on-device Facebook downloader could not start: " + sharedYoutubeInitError);
+        String ytInitError = NativeMediaEngine.getSharedYoutubeInitError();
+        if (ytInitError != null) {
+            throw new IllegalStateException("The on-device Facebook downloader could not start: " + ytInitError);
         }
     }
 
     private void ensureFacebookAudioTools() {
         awaitFfmpegInit();
-        if (sharedFfmpegInitError != null) {
-            throw new IllegalStateException("Facebook MP3 downloads are unavailable: " + sharedFfmpegInitError);
+        String ffmpegErr = NativeMediaEngine.getSharedFfmpegInitError();
+        if (ffmpegErr != null) {
+            throw new IllegalStateException("Facebook MP3 downloads are unavailable: " + ffmpegErr);
         }
     }
 
@@ -4454,6 +4452,7 @@ public class MainActivity extends BridgeActivity {
                     } catch (Throwable ignored) {
                         pickedName = "HutaoTik Downloads";
                     }
+                    NativeMediaEngine.saveDownloadFolderName(this, pickedName);
                 }
             }
             String script = "window.onAndroidFolderPicked && window.onAndroidFolderPicked(" +

@@ -692,6 +692,8 @@ export default function Home() {
         }, 2500)
       : null;
     window.addEventListener("focus", checkSharedPending);
+    window.addEventListener("hashchange", checkSharedPending);
+    window.addEventListener("hutaotik:open-shared-link", checkSharedPending);
     document.addEventListener("visibilitychange", handleVisibility);
 
     const listenerHandles: Array<{ remove?: () => Promise<void> }> = [];
@@ -715,6 +717,8 @@ export default function Home() {
     return () => {
       if (interval !== null) clearInterval(interval);
       window.removeEventListener("focus", checkSharedPending);
+      window.removeEventListener("hashchange", checkSharedPending);
+      window.removeEventListener("hutaotik:open-shared-link", checkSharedPending);
       document.removeEventListener("visibilitychange", handleVisibility);
       listenerHandles.forEach((handle) => {
         void handle.remove?.();

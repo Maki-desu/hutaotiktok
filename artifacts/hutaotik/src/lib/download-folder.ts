@@ -16,6 +16,7 @@ let currentDirHandle: FileSystemDirectoryHandle | null = null;
 
 interface NativeStorageSaveBridge {
   openDeviceFolderPicker?(): void;
+  setDownloadFolderName?(folderName: string): void;
   beginTempSave?(extension: string): string;
   appendTempSaveChunk?(saveId: string, base64Chunk: string): boolean;
   abortTempSave?(saveId: string): void;
@@ -145,11 +146,21 @@ export function setStoredFolderName(name: string): void {
   } catch {
     /* ignore storage write errors */
   }
+  try {
+    getNativeStorageBridge()?.setDownloadFolderName?.(name);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function clearStoredFolderName(): void {
   try {
     localStorage.removeItem("hutaotik_download_folder_name");
+  } catch {
+    /* ignore */
+  }
+  try {
+    getNativeStorageBridge()?.setDownloadFolderName?.("HutaoTik Downloads");
   } catch {
     /* ignore */
   }
