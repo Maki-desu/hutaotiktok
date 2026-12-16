@@ -10,8 +10,8 @@ const hutaotikDir = path.join(workspaceRoot, "artifacts", "hutaotik");
 const appDistDir = path.join(pkgRoot, "app-dist");
 const gradlePath = path.join(hutaotikDir, "android", "app", "build.gradle");
 
-let versionCode = "63";
-let versionName = "1.3.4";
+let versionCode = "64";
+let versionName = "1.3.5";
 if (fs.existsSync(gradlePath)) {
   const gradleText = fs.readFileSync(gradlePath, "utf8");
   const codeMatch = gradleText.match(

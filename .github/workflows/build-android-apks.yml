@@ -283,7 +283,7 @@ jobs:
             const fs = require("fs");
             const g = fs.readFileSync("artifacts/hutaotik/android/app/build.gradle", "utf8");
             const m = g.match(/configuredVersionName\s*=\s*project\.findProperty\(.appVersionName.\)\s*\?:\s*"([^"]+)"/);
-            process.stdout.write(m ? m[1] : "1.3.4");
+            process.stdout.write(m ? m[1] : "1.3.5");
           ')
           if [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"

@@ -23,7 +23,7 @@ function downloadFile(url, destPath, maxRedirects = 8) {
           currentUrl,
           {
             headers: {
-              "User-Agent": "HutaoTikPC-Builder/1.3.4",
+              "User-Agent": "HutaoTikPC-Builder/1.3.5",
               Accept: "*/*",
             },
           },
