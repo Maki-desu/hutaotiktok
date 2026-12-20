@@ -4,3 +4,8 @@ packages:
 
 linkWorkspacePackages: true
 preferWorkspacePackages: true
+
+allowBuilds:
+  electron: true
+  esbuild: true
+  ffmpeg-static: true

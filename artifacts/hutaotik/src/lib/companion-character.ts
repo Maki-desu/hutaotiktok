@@ -27,6 +27,8 @@ export const COMPANION_CHARACTER_IDS = [
   "aemeath",
   "mornye",
   "cyrene",
+  "skirk",
+  "citlali",
   "off",
 ] as const;
 
@@ -316,6 +318,18 @@ export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
     background: "#12081c",
     gradientEnabled: true,
     gradientEnd: "#2a123d",
+  }),
+  createCharacterOption("skirk", "Skirk", "genshin", {
+    accent: "#8b5cf6",
+    background: "#070816",
+    gradientEnabled: true,
+    gradientEnd: "#1b123b",
+  }),
+  createCharacterOption("citlali", "Citlali", "genshin", {
+    accent: "#f0abfc",
+    background: "#0e0918",
+    gradientEnabled: true,
+    gradientEnd: "#26183f",
   }),
   {
     id: "off",

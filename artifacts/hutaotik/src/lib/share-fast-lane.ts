@@ -344,21 +344,19 @@ export function getFastLaneQualityOptions(
           .slice(0, 4)
       : [1080, 720, 480];
 
-    const options: FastLaneQualityOption[] = heights.map((height) => ({
+    const mp4Options: FastLaneQualityOption[] = heights.map((height) => ({
       id: `${height}p`,
       label: `${height}p`,
       sublabel: meta?.isGif ? "MP4 Clip" : "MP4 Video",
       height,
     }));
-    if (meta?.isGif) {
-      options.push({
-        id: "gif",
-        label: "GIF",
-        sublabel: "Animated GIF",
-        isImage: true,
-      });
-    }
-    return options;
+    const gifOption: FastLaneQualityOption = {
+      id: "gif",
+      label: "Animated GIF",
+      sublabel: meta?.isGif ? "Looping .gif" : "Convert to .gif",
+      isImage: true,
+    };
+    return meta?.isGif ? [gifOption, ...mp4Options] : [...mp4Options, gifOption];
   }
 
   if (platform === "instagram" || platform === "pinterest") {
@@ -399,6 +397,10 @@ export function resolveDefaultQualityOptionId(
     if (audioOpt) return audioOpt.id;
   }
 
+  if (options[0]?.id === "gif") {
+    return "gif";
+  }
+
   const videoOrGeneral = options.filter((opt) => !opt.isAudio);
   if (videoOrGeneral.length === 0) return options[0].id;
 
@@ -431,23 +433,55 @@ export function resolveDefaultQualityOptionId(
   return videoOrGeneral[0].id;
 }
 
+const GENERIC_MEDIA_TITLE_REGEX =
+  /^(tiktok|youtube|facebook|instagram|pinterest|reddit|threads|twitter|x)(\s+(video|audio|photo|image|gif|media|download|reel|post))?(\s*#?\d+)?$/i;
+
+const KNOWN_MEDIA_EXT_REGEX =
+  /\.(mp4|webm|mov|mkv|avi|3gp|mp3|m4a|wav|ogg|opus|flac|aac|gif|jpe?g|png|webp|bmp|avif|zip)$/i;
+
+export function isGenericFastLaneTitle(raw: string | null | undefined): boolean {
+  const cleaned = (raw ?? "").trim();
+  if (!cleaned) return true;
+  const lower = cleaned.toLowerCase();
+  if (
+    lower === "null" ||
+    lower === "undefined" ||
+    lower === "untitled" ||
+    lower === "unknown" ||
+    lower === "media" ||
+    lower === "download" ||
+    lower === "video" ||
+    lower === "audio" ||
+    lower === "original sound"
+  ) {
+    return true;
+  }
+  return GENERIC_MEDIA_TITLE_REGEX.test(cleaned);
+}
+
 export function sanitizeFastLaneFilename(
   rawTitle: string | null | undefined,
   fallbackBase: string,
   extension: string,
 ): string {
-  const cleaned = (rawTitle ?? "")
+  const maxLen = 96;
+  let cleaned = (rawTitle ?? "")
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 72);
+    .trim();
+  if (cleaned.length > maxLen) {
+    const cut = cleaned.lastIndexOf(" ", maxLen);
+    cleaned = (cut >= maxLen - 28 ? cleaned.slice(0, cut) : cleaned.slice(0, maxLen)).trim();
+  }
+  cleaned = cleaned.replace(/[.\s]+$/g, "").trim();
   const base =
     cleaned && cleaned !== "." && cleaned !== ".." ? cleaned : fallbackBase;
   const cleanExt = extension.replace(/^\.+/, "").toLowerCase() || "mp4";
   if (base.toLowerCase().endsWith(`.${cleanExt}`)) {
     return base;
   }
-  return `${base}.${cleanExt}`;
+  const stripped = base.replace(KNOWN_MEDIA_EXT_REGEX, "").replace(/[.\s]+$/g, "").trim();
+  return `${stripped || base}.${cleanExt}`;
 }
 
 export function buildFastLaneFilename(
@@ -466,5 +500,6 @@ export function buildFastLaneFilename(
   } else if (mediaType === "image") {
     ext = "jpg";
   }
-  return sanitizeFastLaneFilename(title, fallbackBase, ext);
+  const preferredTitle = isGenericFastLaneTitle(title) ? fallbackBase : title;
+  return sanitizeFastLaneFilename(preferredTitle, fallbackBase, ext);
 }

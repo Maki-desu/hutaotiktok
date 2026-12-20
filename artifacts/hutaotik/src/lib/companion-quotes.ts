@@ -160,6 +160,16 @@ export const CHARACTER_TAP_QUOTES: Record<ActiveCharacterId, readonly string[]> 
     "Time waits for no one, so let's download at full speed~",
     "Tick-tock... your favorite clip is ready to keep forever.",
   ],
+  skirk: [
+    "Cut straight to the point. Paste the link and leave the rest to me.",
+    "Even from the abyss, a clean blade wastes no frames.",
+    "Precision matters. Trim only the seconds worth keeping.",
+  ],
+  citlali: [
+    "Hmph... fine, I'll watch over your downloads while I read.",
+    "Stay cozy and let HutaoTik handle the fetch — no rushing!",
+    "Oh? Another clip to save? Try the custom filename template~",
+  ],
 };
 
 export const CHARACTER_CHEER_QUOTES: Partial<Record<ActiveCharacterId, readonly string[]>> = {
@@ -170,6 +180,8 @@ export const CHARACTER_CHEER_QUOTES: Partial<Record<ActiveCharacterId, readonly 
   frieren: ["Nicely saved. One more treasure for the collection.", "Done. That barely took a second."],
   kurumi: ["Right on time~ Saved without a single wasted second!", "Ara ara, cleanly captured~"],
   yoimiya: ["Boom! Download complete and sparkling crisp!", "Saved! Ready to light up your gallery!"],
+  skirk: ["Swift and clean. Saved without a single flaw.", "Done. Your clip is secured."],
+  citlali: ["All saved! See? Nothing to worry about~", "Done and cozy! Back to my plushies now~"],
 };
 
 export function loadCompanionReactionsEnabled(): boolean {

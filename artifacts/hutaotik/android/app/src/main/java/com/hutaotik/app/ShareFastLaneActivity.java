@@ -56,16 +56,19 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     private TextView saveBtn;
 
     private String rawSharedText = "";
+    private String sharedCaptionFallback = null;
     private NativeMediaEngine.DetectedLink detectedLink;
     private NativeMediaEngine.FastLaneMediaInfo fetchedInfo;
     private List<NativeMediaEngine.QualityChoice> currentChoices;
     private String selectedQualityId = "best";
+    private boolean userManuallyPickedQuality = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         rawSharedText = extractSharedText(getIntent());
+        sharedCaptionFallback = extractSharedCaptionFallback(getIntent(), rawSharedText);
         if (rawSharedText.isEmpty()) {
             Toast.makeText(getApplicationContext(), "No link found to share.", Toast.LENGTH_SHORT).show();
             finish();
@@ -83,8 +86,13 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         // Optional 1-tap instant auto-save mode
         if (detectedLink != null && NativeMediaEngine.isAutoSaveOnShare(this)) {
             NativeMediaEngine.startNativeToolsInitAsync(getApplicationContext());
-            String preferred = NativeMediaEngine.getDefaultQuality(this);
-            String folder = NativeMediaEngine.enqueueFastLaneDownload(this, detectedLink, preferred, null);
+            String folder = NativeMediaEngine.enqueueFastLaneDownload(
+                this,
+                detectedLink,
+                null,
+                null,
+                sharedCaptionFallback
+            );
             Toast.makeText(
                 getApplicationContext(),
                 "Fast Lane saving " + detectedLink.label + " to " + folder + "…",
@@ -112,6 +120,7 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         String nextText = extractSharedText(intent);
         if (!nextText.isEmpty() && !nextText.equals(rawSharedText)) {
             rawSharedText = nextText;
+            sharedCaptionFallback = extractSharedCaptionFallback(intent, rawSharedText);
             fetchedInfo = null;
             detectedLink = NativeMediaEngine.detectSupportedLink(rawSharedText);
             populateInitialState();
@@ -151,6 +160,7 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     }
 
     private void populateInitialState() {
+        userManuallyPickedQuality = false;
         String folder = NativeMediaEngine.resolveUserDownloadFolder(this);
         folderLabelView.setText("Folder: " + folder);
         errorView.setVisibility(View.GONE);
@@ -235,6 +245,7 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             chip.addView(subTv);
 
             chip.setOnClickListener(v -> {
+                userManuallyPickedQuality = true;
                 selectedQualityId = choice.id;
                 renderQualityChoices(currentChoices, selectedQualityId);
             });
@@ -247,13 +258,14 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         FETCH_EXECUTOR.execute(() -> {
             try {
                 final NativeMediaEngine.FastLaneMediaInfo info =
-                    NativeMediaEngine.fetchFastLaneInfo(getApplicationContext(), link);
+                    NativeMediaEngine.fetchFastLaneInfo(getApplicationContext(), link, sharedCaptionFallback);
                 if (destroyed) return;
                 mainHandler.post(() -> {
                     if (destroyed || isFinishing() || isDestroyed()) return;
                     if (detectedLink == null || !link.url.equals(detectedLink.url)) return;
                     fetchedInfo = info;
                     spinnerView.setVisibility(View.GONE);
+                    modeTag.setText(info.isGif ? "Animated GIF · Stay in app" : "Fast Lane · Stay in app");
                     titleView.setText(info.title);
 
                     StringBuilder sub = new StringBuilder();
@@ -269,14 +281,20 @@ public class ShareFastLaneActivity extends AppCompatActivity {
 
                     if (info.choices != null && !info.choices.isEmpty()) {
                         currentChoices = info.choices;
+                        boolean hasGifChoice = false;
                         boolean stillExists = false;
                         for (NativeMediaEngine.QualityChoice c : currentChoices) {
+                            if ("gif".equals(c.id)) {
+                                hasGifChoice = true;
+                            }
                             if (c.id.equals(selectedQualityId)) {
                                 stillExists = true;
-                                break;
                             }
                         }
-                        if (!stillExists) {
+                        if (info.isGif && hasGifChoice && !userManuallyPickedQuality &&
+                            !"audio".equals(NativeMediaEngine.getDefaultQuality(ShareFastLaneActivity.this))) {
+                            selectedQualityId = "gif";
+                        } else if (!stillExists) {
                             selectedQualityId = NativeMediaEngine.resolvePreferredChoiceId(
                                 currentChoices,
                                 NativeMediaEngine.getDefaultQuality(ShareFastLaneActivity.this)
@@ -341,7 +359,8 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             this,
             detectedLink,
             selectedQualityId,
-            fetchedInfo
+            fetchedInfo,
+            sharedCaptionFallback
         );
         Toast.makeText(
             getApplicationContext(),
@@ -356,6 +375,9 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         mainIntent.setAction(Intent.ACTION_SEND);
         mainIntent.setType("text/plain");
         mainIntent.putExtra(Intent.EXTRA_TEXT, sharedText);
+        if (sharedCaptionFallback != null && !sharedCaptionFallback.isEmpty()) {
+            mainIntent.putExtra(Intent.EXTRA_SUBJECT, sharedCaptionFallback);
+        }
         mainIntent.addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK |
             Intent.FLAG_ACTIVITY_CLEAR_TOP |
@@ -415,6 +437,24 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         if (sharedText == null) return "";
         String trimmed = sharedText.toString().trim();
         return TextUtils.isEmpty(trimmed) ? "" : trimmed;
+    }
+
+    private String extractSharedCaptionFallback(Intent intent, String sharedText) {
+        String subject = null;
+        if (intent != null) {
+            CharSequence rawSubject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+            if (rawSubject != null && rawSubject.length() > 0) {
+                subject = rawSubject.toString().trim();
+            }
+        }
+        String textWithoutUrl = null;
+        if (sharedText != null && !sharedText.isEmpty()) {
+            String stripped = sharedText.replaceAll("(?i)https?://\\S+", "").trim();
+            if (!stripped.isEmpty()) {
+                textWithoutUrl = stripped;
+            }
+        }
+        return NativeMediaEngine.pickSharedCaptionFallback(subject, textWithoutUrl);
     }
 
     private String formatDuration(int seconds) {

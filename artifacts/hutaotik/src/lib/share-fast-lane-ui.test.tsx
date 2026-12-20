@@ -54,6 +54,10 @@ describe("Share-Sheet Fast Lane Android & UI integration", () => {
     expect(fastLaneJava).toContain("NativeMediaEngine.fetchFastLaneInfo");
     expect(fastLaneJava).toContain("NativeMediaEngine.enqueueFastLaneDownload");
     expect(fastLaneJava).toContain("isAutoSaveOnShare");
+    expect(fastLaneJava).toContain("userManuallyPickedQuality");
+    expect(fastLaneJava).toContain("info.isGif");
+    expect(fastLaneJava).toContain("EXTRA_SUBJECT");
+    expect(fastLaneJava).toContain("extractSharedCaptionFallback");
     expect(fastLaneJava).toContain("finish()");
 
     const engineJava = readRepoFile(
@@ -62,6 +66,19 @@ describe("Share-Sheet Fast Lane Android & UI integration", () => {
     expect(engineJava).toContain("DownloadForegroundService.runBackgroundTask");
     expect(engineJava).toContain("MediaFolderSaver.saveFileToUserFolder");
     expect(engineJava).toContain("resolveUserDownloadFolder");
+    expect(engineJava).toContain('media.optJSONArray("all")');
+    expect(engineJava).toContain("/tweet_video/");
+    expect(engineJava).toContain("Animated GIF");
+    expect(engineJava).toContain("runFastLaneMp4ToGifFfmpeg");
+    expect(engineJava).toContain("image/gif");
+    expect(engineJava).toContain("--write-info-json");
+    expect(engineJava).toContain("readTitleFromYtDlpInfoJson");
+    expect(engineJava).toContain("extractTikTokCaption");
+    expect(engineJava).toContain("isGenericMediaTitle");
+    expect(engineJava).toContain("pickBestCaption");
+    expect(engineJava).toContain("pickSharedCaptionFallback");
+    expect(engineJava).toContain("task.updateTitle");
+    expect(engineJava).toContain('.endsWith(".json")');
 
     const adminStub = readRepoFile(
       "artifacts/hutaotik/android/app/src/admin/java/com/hutaotik/app/ShareFastLaneActivity.java",
@@ -78,6 +95,11 @@ describe("Share-Sheet Fast Lane Android & UI integration", () => {
     expect(mainActivity).toContain("setShareFastLanePrefs(String json)");
     expect(mainActivity).toContain("setDownloadFolderName(String folderName)");
     expect(mainActivity).toContain("launchShareFastLaneSample(String url)");
+    expect(mainActivity).toContain("readTitleFromYtDlpInfoJsonJava");
+    expect(mainActivity).toContain("pickBestCaptionJava");
+    expect(mainActivity).toContain("stripKnownMediaExtensionJava");
+    expect(mainActivity).toContain("--write-info-json");
+    expect(mainActivity).toContain('name.endsWith(".json")');
   });
 
   it("renders ShareFastLaneSheet dialog with sample app switcher, quality picker, and background save actions", () => {
@@ -94,11 +116,24 @@ describe("Share-Sheet Fast Lane Android & UI integration", () => {
     expect(html).toContain("TikTok");
     expect(html).toContain("Instagram");
     expect(html).toContain("YouTube");
+    expect(html).toContain("X / GIF");
     expect(html).toContain("Fast Lane");
     expect(html).toContain('data-testid="fast-lane-quality-normal"');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("Save in Background");
     expect(html).toContain("Open App");
+
+    const xGifHtml = renderToStaticMarkup(
+      <ShareFastLaneSheet
+        open={true}
+        onClose={() => {}}
+        defaultQuality="720p"
+        initialUrl="https://x.com/cats/status/1800000000000000000"
+      />,
+    );
+    expect(xGifHtml).toContain('data-testid="fast-lane-quality-gif"');
+    expect(xGifHtml).toContain("Animated GIF");
+    expect(xGifHtml).toContain("Looping .gif");
   });
 
   it("exposes Share-Sheet Fast Lane section and controls in Settings", () => {

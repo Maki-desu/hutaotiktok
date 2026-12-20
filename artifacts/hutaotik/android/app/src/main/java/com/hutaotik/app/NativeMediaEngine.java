@@ -19,6 +19,8 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -259,9 +261,10 @@ public final class NativeMediaEngine {
         public final String author;
         public final String thumbnail;
         public final int durationSeconds;
-        public final String mediaType; // "video", "image", "slideshow"
+        public final String mediaType; // "video", "image", "slideshow", "gif"
         public final List<QualityChoice> choices;
         public final JSONObject rawJson;
+        public final boolean isGif;
 
         public FastLaneMediaInfo(
             String platform,
@@ -274,6 +277,21 @@ public final class NativeMediaEngine {
             List<QualityChoice> choices,
             JSONObject rawJson
         ) {
+            this(platform, url, title, author, thumbnail, durationSeconds, mediaType, choices, rawJson, false);
+        }
+
+        public FastLaneMediaInfo(
+            String platform,
+            String url,
+            String title,
+            String author,
+            String thumbnail,
+            int durationSeconds,
+            String mediaType,
+            List<QualityChoice> choices,
+            JSONObject rawJson,
+            boolean isGif
+        ) {
             this.platform = platform;
             this.url = url;
             this.title = title;
@@ -283,6 +301,7 @@ public final class NativeMediaEngine {
             this.mediaType = mediaType;
             this.choices = choices;
             this.rawJson = rawJson;
+            this.isGif = isGif;
         }
     }
 
@@ -365,6 +384,7 @@ public final class NativeMediaEngine {
             list.add(new QualityChoice("1080p", "1080p", "Full HD MP4", false, 1080, null));
             list.add(new QualityChoice("720p", "720p", "HD MP4", false, 720, null));
             list.add(new QualityChoice("480p", "480p", "Compact MP4", false, 480, null));
+            list.add(new QualityChoice("gif", "Animated GIF", "Save as .gif", false, 0, null));
             return list;
         }
         if ("instagram".equals(platform) || "pinterest".equals(platform) ||
@@ -383,9 +403,13 @@ public final class NativeMediaEngine {
                 if (c.isAudio) return c.id;
             }
         }
+        // Genuine GIF posts put "gif" first; prioritize saving as GIF unless user asked for audio
+        if ("gif".equals(choices.get(0).id)) {
+            return "gif";
+        }
         List<QualityChoice> videoChoices = new ArrayList<>();
         for (QualityChoice c : choices) {
-            if (!c.isAudio) videoChoices.add(c);
+            if (!c.isAudio && !"gif".equals(c.id)) videoChoices.add(c);
         }
         if (videoChoices.isEmpty()) return choices.get(0).id;
         if ("best".equals(preferred)) return videoChoices.get(0).id;
@@ -415,12 +439,21 @@ public final class NativeMediaEngine {
     // ── Metadata Fetchers for Fast Lane Overlay ──────────────────────────────────
 
     public static FastLaneMediaInfo fetchFastLaneInfo(Context appContext, DetectedLink link) throws Exception {
+        return fetchFastLaneInfo(appContext, link, null);
+    }
+
+    public static FastLaneMediaInfo fetchFastLaneInfo(
+        Context appContext,
+        DetectedLink link,
+        String fallbackCaption
+    ) throws Exception {
         String platform = link.platform;
         String url = link.url;
+        String cleanFallback = cleanSharedCaptionFallback(fallbackCaption);
 
         if ("tiktok".equals(platform)) {
             JSONObject data = fetchTikTokInfo(appContext, url);
-            String title = data.optString("title", "TikTok Video");
+            String title = pickBestCaption(extractTikTokCaption(data, false), cleanFallback, "TikTok Video");
             String author = data.optString("author", "TikTok");
             String thumb = optNullableString(data, "thumbnail");
             int duration = data.optInt("duration", 0);
@@ -468,9 +501,12 @@ public final class NativeMediaEngine {
                 throw new IllegalStateException("On-device downloader unavailable: " + sharedYoutubeInitError);
             }
             VideoInfo info = fetchYouTubeVideoInfoWithFallback(appContext, url, null);
-            String title = info.getTitle() != null && !info.getTitle().trim().isEmpty()
-                ? info.getTitle().trim()
-                : "YouTube Video";
+            String title = pickBestCaption(
+                info != null ? info.getTitle() : null,
+                info != null ? info.getDescription() : null,
+                cleanFallback,
+                "YouTube Video"
+            );
             String author = info.getUploader() != null && !info.getUploader().trim().isEmpty()
                 ? info.getUploader().trim()
                 : "YouTube";
@@ -518,7 +554,13 @@ public final class NativeMediaEngine {
 
         if ("instagram".equals(platform) || "pinterest".equals(platform)) {
             JSONObject data = fetchSocialVideoInfo(appContext, platform, url);
-            String title = data.optString("title", link.label + " Media");
+            String title = pickBestCaption(
+                optNullableString(data, "caption"),
+                optNullableString(data, "title"),
+                optNullableString(data, "description"),
+                cleanFallback,
+                link.label + " Media"
+            );
             String author = data.optString("channelName", link.label);
             String thumb = optNullableString(data, "thumbnail");
             String mediaType = data.optString("mediaType", "video");
@@ -535,13 +577,17 @@ public final class NativeMediaEngine {
 
         if ("twitter".equals(platform)) {
             JSONObject data = fetchTwitterInfo(appContext, url);
-            String title = data.optString("title", "X Video");
+            boolean isGif = data.optBoolean("isGif", false);
+            String title = pickBestCaption(
+                optNullableString(data, "title"),
+                cleanFallback,
+                isGif ? "X GIF" : "X Video"
+            );
             String author = data.optString("channelName", "X");
             String thumb = optNullableString(data, "thumbnail");
             int duration = Math.max(0, data.optInt("duration", 0));
-            boolean isGif = data.optBoolean("isGif", false);
             JSONArray formats = data.optJSONArray("formats");
-            List<QualityChoice> choices = new ArrayList<>();
+            List<QualityChoice> mp4Choices = new ArrayList<>();
             if (formats != null) {
                 for (int i = 0; i < formats.length(); i++) {
                     JSONObject f = formats.optJSONObject(i);
@@ -549,15 +595,52 @@ public final class NativeMediaEngine {
                     String qLabel = f.optString("qualityLabel", "MP4");
                     int h = f.optInt("height", 720);
                     String dlUrl = optNullableString(f, "downloadUrl");
-                    if (dlUrl != null) {
-                        choices.add(new QualityChoice(qLabel, qLabel, isGif ? "MP4 Clip" : "MP4 Video", false, h, dlUrl));
+                    if (dlUrl != null && dlUrl.contains("/tweet_video/")) {
+                        isGif = true;
                     }
+                    mp4Choices.add(new QualityChoice(qLabel, qLabel, isGif ? "MP4 Clip" : "MP4 Video", false, h, dlUrl));
                 }
             }
-            if (choices.isEmpty()) {
-                choices = getOptimisticQualityChoices("twitter");
+            if (mp4Choices.isEmpty()) {
+                mp4Choices.add(new QualityChoice("1080p", "1080p", isGif ? "MP4 Clip" : "MP4 Video", false, 1080, null));
+                mp4Choices.add(new QualityChoice("720p", "720p", isGif ? "MP4 Clip" : "MP4 Video", false, 720, null));
+                mp4Choices.add(new QualityChoice("480p", "480p", isGif ? "MP4 Clip" : "MP4 Video", false, 480, null));
             }
-            return new FastLaneMediaInfo("twitter", url, title, author, thumb, duration, "video", choices, data);
+            String bestMp4Url = null;
+            for (QualityChoice c : mp4Choices) {
+                if (c.directUrl != null && !c.directUrl.isEmpty()) {
+                    bestMp4Url = c.directUrl;
+                    break;
+                }
+            }
+            QualityChoice gifChoice = new QualityChoice(
+                "gif",
+                "Animated GIF",
+                isGif ? "Looping .gif" : "Convert to .gif",
+                false,
+                0,
+                bestMp4Url
+            );
+            List<QualityChoice> choices = new ArrayList<>();
+            if (isGif) {
+                choices.add(gifChoice);
+                choices.addAll(mp4Choices);
+            } else {
+                choices.addAll(mp4Choices);
+                choices.add(gifChoice);
+            }
+            return new FastLaneMediaInfo(
+                "twitter",
+                url,
+                title,
+                author,
+                thumb,
+                duration,
+                isGif ? "gif" : "video",
+                choices,
+                data,
+                isGif
+            );
         }
 
         if ("facebook".equals(platform)) {
@@ -566,9 +649,12 @@ public final class NativeMediaEngine {
                 throw new IllegalStateException("On-device downloader unavailable: " + sharedYoutubeInitError);
             }
             VideoInfo info = YoutubeDL.getInstance().getInfo(createFacebookRequest(url));
-            String title = info != null && info.getTitle() != null && !info.getTitle().trim().isEmpty()
-                ? info.getTitle().trim()
-                : "Facebook Video";
+            String title = pickBestCaption(
+                info != null ? info.getTitle() : null,
+                info != null ? info.getDescription() : null,
+                cleanFallback,
+                "Facebook Video"
+            );
             String author = info != null && info.getUploader() != null ? info.getUploader() : "Facebook";
             String thumb = info != null ? info.getThumbnail() : null;
             int duration = info != null ? Math.max(0, info.getDuration()) : 0;
@@ -623,17 +709,30 @@ public final class NativeMediaEngine {
         String selectedQualityId,
         FastLaneMediaInfo prefetchedInfo
     ) {
+        return enqueueFastLaneDownload(context, link, selectedQualityId, prefetchedInfo, null);
+    }
+
+    public static String enqueueFastLaneDownload(
+        Context context,
+        DetectedLink link,
+        String selectedQualityId,
+        FastLaneMediaInfo prefetchedInfo,
+        String fallbackCaption
+    ) {
         final Context appCtx = context.getApplicationContext();
         final String folderName = resolveUserDownloadFolder(appCtx);
         final String taskId = "fastlane-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
-        final String titleHint = (prefetchedInfo != null && prefetchedInfo.title != null && !prefetchedInfo.title.isEmpty())
-            ? prefetchedInfo.title
-            : (link.label + " Download");
+        final String cleanFallback = cleanSharedCaptionFallback(fallbackCaption);
+        final String initialTitle = pickBestCaption(
+            prefetchedInfo != null ? prefetchedInfo.title : null,
+            cleanFallback,
+            link.label + " Download"
+        );
 
         DownloadForegroundService.runBackgroundTask(
             appCtx,
             taskId,
-            link.label + " · " + titleHint,
+            link.label + " · " + initialTitle,
             folderName,
             true,
             (task) -> {
@@ -642,35 +741,42 @@ public final class NativeMediaEngine {
                     "pinterest".equals(link.platform) || "twitter".equals(link.platform) ||
                     "terabox".equals(link.platform))) {
                     task.updateProgress(5, 0, 0, -1, "Resolving " + link.label + " link…");
-                    info = fetchFastLaneInfo(appCtx, link);
+                    info = fetchFastLaneInfo(appCtx, link, cleanFallback);
+                    if (info != null && !isGenericMediaTitle(info.title)) {
+                        task.updateTitle(link.label + " · " + info.title);
+                    }
                     task.checkCancelled();
                 }
 
-                String effectiveQuality = (selectedQualityId != null && !selectedQualityId.isEmpty())
+                String preferred = (selectedQualityId != null && !selectedQualityId.isEmpty())
                     ? selectedQualityId
                     : getDefaultQuality(appCtx);
+                String effectiveQuality = ((selectedQualityId == null || selectedQualityId.isEmpty())
+                    && info != null && info.choices != null && !info.choices.isEmpty())
+                    ? resolvePreferredChoiceId(info.choices, preferred)
+                    : preferred;
 
                 if ("tiktok".equals(link.platform)) {
-                    downloadTikTokFastLane(appCtx, task, link, info, effectiveQuality, folderName);
+                    downloadTikTokFastLane(appCtx, task, link, info, effectiveQuality, folderName, cleanFallback);
                     return;
                 }
                 if ("youtube".equals(link.platform)) {
-                    downloadYouTubeFastLane(appCtx, task, link, info, effectiveQuality, folderName);
+                    downloadYouTubeFastLane(appCtx, task, link, info, effectiveQuality, folderName, cleanFallback);
                     return;
                 }
                 if ("instagram".equals(link.platform) || "pinterest".equals(link.platform)) {
-                    downloadSocialFastLane(appCtx, task, link, info, folderName);
+                    downloadSocialFastLane(appCtx, task, link, info, folderName, cleanFallback);
                     return;
                 }
                 if ("twitter".equals(link.platform)) {
-                    downloadTwitterFastLane(appCtx, task, link, info, effectiveQuality, folderName);
+                    downloadTwitterFastLane(appCtx, task, link, info, effectiveQuality, folderName, cleanFallback);
                     return;
                 }
                 if ("facebook".equals(link.platform)) {
-                    downloadFacebookFastLane(appCtx, task, link, info, effectiveQuality, folderName);
+                    downloadFacebookFastLane(appCtx, task, link, info, effectiveQuality, folderName, cleanFallback);
                     return;
                 }
-                downloadServerStreamFastLane(appCtx, task, link, info, folderName);
+                downloadServerStreamFastLane(appCtx, task, link, info, folderName, cleanFallback);
             },
             null
         );
@@ -684,13 +790,30 @@ public final class NativeMediaEngine {
         DetectedLink link,
         FastLaneMediaInfo info,
         String qualityId,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
         JSONObject raw = info != null ? info.rawJson : null;
         if (raw == null) {
             raw = fetchTikTokInfo(appCtx, link.url);
         }
-        String baseTitle = raw.optString("title", "TikTok Video");
+        boolean wantAudio = "audio".equals(qualityId);
+        String baseTitle = pickBestCaption(
+            info != null ? info.title : null,
+            extractTikTokCaption(raw, wantAudio),
+            fallbackCaption
+        );
+        if (isGenericMediaTitle(baseTitle)) {
+            String rawId = optNullableString(raw, "id");
+            String rawAuthor = optNullableString(raw, "author");
+            if (rawAuthor != null && rawId != null) {
+                baseTitle = rawAuthor + " " + rawId;
+            } else if (rawId != null) {
+                baseTitle = "TikTok " + rawId;
+            } else if (rawAuthor != null && !isGenericMediaTitle(rawAuthor)) {
+                baseTitle = rawAuthor;
+            }
+        }
         JSONArray photos = raw.optJSONArray("photos");
         if (photos != null && photos.length() > 0 && !"audio".equals(qualityId)) {
             int count = photos.length();
@@ -759,6 +882,9 @@ public final class NativeMediaEngine {
         }
         boolean isAudio = "audio".equals(resolvedKey);
         String filename = sanitizeFilename(baseTitle, "TikTok", isAudio ? "mp3" : "mp4");
+        if (!isGenericMediaTitle(baseTitle)) {
+            task.updateTitle("TikTok · " + baseTitle);
+        }
         String mime = isAudio ? "audio/mpeg" : "video/mp4";
         DownloadForegroundService.SavedDownloadResult saved = DownloadForegroundService.downloadDirectUrlToFolder(
             appCtx,
@@ -777,7 +903,8 @@ public final class NativeMediaEngine {
         DetectedLink link,
         FastLaneMediaInfo info,
         String qualityId,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
         awaitYoutubeDlInit(appCtx);
         if (sharedYoutubeInitError != null) {
@@ -791,12 +918,16 @@ public final class NativeMediaEngine {
             formatStr = qualityId;
         }
         boolean isAudio = "audio".equals(formatStr);
-        String baseTitle = info != null ? info.title : "YouTube Video";
-        String requestedName = sanitizeFilename(baseTitle, isAudio ? "youtube_audio" : "youtube_video", isAudio ? "m4a" : "mp4");
+        String prefetchedTitle = info != null ? info.title : null;
 
         File outputDir = downloadYouTubeFile(appCtx, link.url, formatStr, task.taskId, task);
         try {
             File output = findYouTubeOutput(outputDir, isAudio);
+            String infoJsonTitle = readTitleFromYtDlpInfoJson(outputDir);
+            String baseTitle = pickBestCaption(prefetchedTitle, infoJsonTitle, fallbackCaption);
+            if (!isGenericMediaTitle(baseTitle)) {
+                task.updateTitle("YouTube · " + baseTitle);
+            }
             task.updateProgress(95, 0, 0, -1, "Saving to " + folderName + "…");
             String lower = output.getName().toLowerCase(Locale.ROOT);
             String ext = isAudio ? "m4a" : "mp4";
@@ -810,7 +941,7 @@ public final class NativeMediaEngine {
             } else if (lower.endsWith(".mkv")) {
                 ext = "mkv"; mime = "video/x-matroska";
             }
-            String finalName = ensureExtension(requestedName, ext);
+            String finalName = sanitizeFilename(baseTitle, isAudio ? "youtube_audio" : "youtube_video", ext);
             Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, output, finalName, folderName, mime);
             task.updateProgress(100, output.length(), output.length(), -1, "Saved");
             task.markCompleted(finalName, savedUri, mime);
@@ -824,7 +955,8 @@ public final class NativeMediaEngine {
         DownloadForegroundService.TaskContext task,
         DetectedLink link,
         FastLaneMediaInfo info,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
         JSONObject raw = info != null ? info.rawJson : null;
         if (raw == null) {
@@ -832,7 +964,14 @@ public final class NativeMediaEngine {
         }
         String mediaType = raw.optString("mediaType", "video");
         String directUrl = optNullableString(raw, "directUrl");
-        String baseTitle = raw.optString("title", link.label + " Media");
+        String baseTitle = pickBestCaption(
+            info != null ? info.title : null,
+            optNullableString(raw, "caption"),
+            optNullableString(raw, "title"),
+            optNullableString(raw, "description"),
+            fallbackCaption,
+            link.label + " Media"
+        );
 
         if ("image".equals(mediaType)) {
             if (directUrl == null) {
@@ -899,6 +1038,7 @@ public final class NativeMediaEngine {
                 .addOption("--no-warnings")
                 .addOption("--no-check-certificates")
                 .addOption("--socket-timeout", "12")
+                .addOption("--write-info-json")
                 .addOption("-o", outputTemplate.getAbsolutePath());
             if ("pinterest".equals(link.platform)) {
                 req.addOption("--add-header", "Referer:https://www.pinterest.com/");
@@ -917,7 +1057,8 @@ public final class NativeMediaEngine {
             );
             File found = findFirstMediaFile(runDir);
             if (found == null) throw new IllegalStateException("Could not save " + link.label + " video.");
-            String filename = sanitizeFilename(baseTitle, link.label + "_Video", "mp4");
+            String resolvedTitle = pickBestCaption(baseTitle, readTitleFromYtDlpInfoJson(runDir));
+            String filename = sanitizeFilename(resolvedTitle, link.label + "_Video", "mp4");
             Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, found, filename, folderName, "video/mp4");
             task.markCompleted(filename, savedUri, "video/mp4");
         } finally {
@@ -931,34 +1072,123 @@ public final class NativeMediaEngine {
         DetectedLink link,
         FastLaneMediaInfo info,
         String qualityId,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
-        FastLaneMediaInfo resolved = info != null ? info : fetchFastLaneInfo(appCtx, link);
+        FastLaneMediaInfo resolved = info != null ? info : fetchFastLaneInfo(appCtx, link, fallbackCaption);
+        boolean wantGif = "gif".equalsIgnoreCase(qualityId);
+
         String chosenUrl = null;
+        int chosenHeight = 0;
         if (resolved.choices != null && !resolved.choices.isEmpty()) {
-            String targetId = resolvePreferredChoiceId(resolved.choices, qualityId);
-            for (QualityChoice c : resolved.choices) {
-                if (c.id.equals(qualityId) && c.directUrl != null) {
-                    chosenUrl = c.directUrl;
-                    break;
-                }
-            }
-            if (chosenUrl == null) {
+            if (wantGif) {
                 for (QualityChoice c : resolved.choices) {
-                    if (c.id.equals(targetId) && c.directUrl != null) {
+                    if ("gif".equals(c.id) && c.directUrl != null && !c.directUrl.isEmpty()) {
                         chosenUrl = c.directUrl;
                         break;
                     }
                 }
-            }
-            if (chosenUrl == null) {
-                chosenUrl = resolved.choices.get(0).directUrl;
+                if (chosenUrl == null) {
+                    for (QualityChoice c : resolved.choices) {
+                        if (!"gif".equals(c.id) && c.directUrl != null && !c.directUrl.isEmpty()) {
+                            chosenUrl = c.directUrl;
+                            chosenHeight = c.height;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                String targetId = resolvePreferredChoiceId(resolved.choices, qualityId);
+                for (QualityChoice c : resolved.choices) {
+                    if (c.id.equals(qualityId)) {
+                        chosenHeight = c.height;
+                        if (c.directUrl != null && !c.directUrl.isEmpty()) {
+                            chosenUrl = c.directUrl;
+                            break;
+                        }
+                    }
+                }
+                if (chosenUrl == null) {
+                    for (QualityChoice c : resolved.choices) {
+                        if (c.id.equals(targetId) && c.directUrl != null && !c.directUrl.isEmpty()) {
+                            chosenUrl = c.directUrl;
+                            chosenHeight = c.height;
+                            break;
+                        }
+                    }
+                }
+                if (chosenUrl == null) {
+                    for (QualityChoice c : resolved.choices) {
+                        if (!"gif".equals(c.id) && c.directUrl != null && !c.directUrl.isEmpty()) {
+                            chosenUrl = c.directUrl;
+                            chosenHeight = c.height;
+                            break;
+                        }
+                    }
+                }
             }
         }
+
+        if (wantGif) {
+            String gifFilename = sanitizeFilename(resolved.title, "X_GIF", "gif");
+            boolean canUseBundledFfmpeg = false;
+            try {
+                awaitFfmpegInit(appCtx);
+                File ffmpegBin = new File(appCtx.getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
+                canUseBundledFfmpeg = (sharedFfmpegInitError == null && ffmpegBin.exists());
+            } catch (Throwable ignored) {
+                canUseBundledFfmpeg = false;
+            }
+
+            if (chosenUrl != null && canUseBundledFfmpeg) {
+                File workDir = new File(new File(appCtx.getCacheDir(), "fastlane-gif"), UUID.randomUUID().toString());
+                if (!workDir.mkdirs()) {
+                    throw new IllegalStateException("Could not create temporary GIF directory.");
+                }
+                try {
+                    File inputMp4 = new File(workDir, "source.mp4");
+                    downloadUrlToTempFile(chosenUrl, inputMp4, task, 2, 46, "Downloading X clip…");
+                    task.checkCancelled();
+                    File outputGif = new File(workDir, "output.gif");
+                    int maxSeconds = resolved.isGif ? 30 : 15;
+                    runFastLaneMp4ToGifFfmpeg(appCtx, inputMp4, outputGif, maxSeconds, task, 48, 94);
+                    task.checkCancelled();
+                    if (!outputGif.exists() || outputGif.length() <= 0) {
+                        throw new IllegalStateException("FFmpeg produced an empty GIF file.");
+                    }
+                    task.updateProgress(96, outputGif.length(), outputGif.length(), -1, "Saving GIF to " + folderName + "…");
+                    Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, outputGif, gifFilename, folderName, "image/gif");
+                    task.updateProgress(100, outputGif.length(), outputGif.length(), -1, "Saved GIF to device");
+                    task.markCompleted(gifFilename, savedUri, "image/gif");
+                    return;
+                } finally {
+                    deleteDir(workDir);
+                }
+            }
+
+            String apiBase = HutaoNotificationHelper.getApiBaseUrl(appCtx);
+            String serverGifUrl = apiBase + "/api/twitter/gif?url=" + URLEncoder.encode(link.url, "UTF-8") +
+                "&quality=" + (chosenHeight > 0 ? chosenHeight : "best") +
+                "&title=" + URLEncoder.encode(resolved.title != null ? resolved.title : "X GIF", "UTF-8");
+            DownloadForegroundService.SavedDownloadResult saved = DownloadForegroundService.downloadDirectUrlToFolder(
+                appCtx,
+                task,
+                serverGifUrl,
+                gifFilename,
+                folderName,
+                "image/gif"
+            );
+            task.markCompleted(saved.filename, saved.savedUri, saved.mimeType);
+            return;
+        }
+
         if (chosenUrl == null) {
-            throw new IllegalStateException("No downloadable video URL found for this X post.");
+            String apiBase = HutaoNotificationHelper.getApiBaseUrl(appCtx);
+            chosenUrl = apiBase + "/api/twitter/download?url=" + URLEncoder.encode(link.url, "UTF-8") +
+                "&quality=" + (chosenHeight > 0 ? chosenHeight : "best") +
+                "&title=" + URLEncoder.encode(resolved.title != null ? resolved.title : "X Video", "UTF-8");
         }
-        String filename = sanitizeFilename(resolved.title, "X_Video", "mp4");
+        String filename = sanitizeFilename(resolved.title, resolved.isGif ? "X_GIF" : "X_Video", "mp4");
         DownloadForegroundService.SavedDownloadResult saved = DownloadForegroundService.downloadDirectUrlToFolder(
             appCtx,
             task,
@@ -970,13 +1200,158 @@ public final class NativeMediaEngine {
         task.markCompleted(saved.filename, saved.savedUri, saved.mimeType);
     }
 
+    private static void downloadUrlToTempFile(
+        String rawUrl,
+        File destFile,
+        DownloadForegroundService.TaskContext task,
+        int startPct,
+        int endPct,
+        String statusLabel
+    ) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(rawUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(12_000);
+            conn.setReadTimeout(30_000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IllegalStateException("Media provider returned HTTP " + code);
+            }
+            long total = conn.getContentLengthLong();
+            long loaded = 0L;
+            byte[] buf = new byte[16 * 1024];
+            try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(destFile)) {
+                int read;
+                while ((read = in.read(buf)) != -1) {
+                    task.checkCancelled();
+                    out.write(buf, 0, read);
+                    loaded += read;
+                    if (total > 0) {
+                        int pct = startPct + Math.round((Math.min(1f, loaded / (float) total)) * (endPct - startPct));
+                        task.updateProgress(pct, loaded, total, -1, statusLabel);
+                    }
+                }
+            }
+            if (!destFile.exists() || destFile.length() <= 0) {
+                throw new IllegalStateException("Downloaded source video was empty.");
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static void runFastLaneMp4ToGifFfmpeg(
+        Context appCtx,
+        File inputMp4,
+        File outputGif,
+        int maxSeconds,
+        DownloadForegroundService.TaskContext task,
+        int startPct,
+        int endPct
+    ) throws Exception {
+        File ffmpegBin = new File(appCtx.getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
+        File packagesRoot = new File(new File(appCtx.getNoBackupFilesDir(), "youtubedl-android"), "packages");
+        String ldLibraryPath =
+            new File(packagesRoot, "python/usr/lib").getAbsolutePath() + ":" +
+            new File(packagesRoot, "ffmpeg/usr/lib").getAbsolutePath() + ":" +
+            new File(packagesRoot, "aria2c/usr/lib").getAbsolutePath();
+
+        List<String> command = new ArrayList<>();
+        command.add(ffmpegBin.getAbsolutePath());
+        command.add("-y");
+        command.add("-i");
+        command.add(inputMp4.getAbsolutePath());
+        command.add("-t");
+        command.add(String.valueOf(Math.max(1, maxSeconds)));
+        command.add("-vf");
+        command.add(
+            "fps=15,scale='min(480,iw)':-2:flags=lanczos," +
+            "split[s0][s1];" +
+            "[s0]palettegen=max_colors=256:stats_mode=diff[p];" +
+            "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+        );
+        command.add("-loop");
+        command.add("0");
+        command.add(outputGif.getAbsolutePath());
+
+        ProcessBuilder pb = new ProcessBuilder(command);
+        Map<String, String> env = pb.environment();
+        env.put("LD_LIBRARY_PATH", ldLibraryPath);
+        env.put("TMPDIR", appCtx.getCacheDir().getAbsolutePath());
+        pb.redirectErrorStream(true);
+
+        task.updateProgress(startPct, 0, 0, -1, "Converting to animated GIF…");
+        Process process = pb.start();
+        Pattern durationPattern = Pattern.compile("Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)");
+        Pattern timePattern = Pattern.compile("time=(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)");
+        double totalSeconds = maxSeconds > 0 ? (double) maxSeconds : 0.0;
+        int lastPct = startPct;
+        StringBuilder tailLog = new StringBuilder();
+
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (task.isCancelled()) {
+                    process.destroyForcibly();
+                    throw new CancellationException("GIF conversion cancelled.");
+                }
+                if (tailLog.length() > 1200) {
+                    tailLog.delete(0, tailLog.length() - 600);
+                }
+                tailLog.append(line).append('\n');
+
+                if (totalSeconds <= 0.0) {
+                    Matcher dm = durationPattern.matcher(line);
+                    if (dm.find()) {
+                        double parsed = parseFfmpegTimestamp(dm.group(1), dm.group(2), dm.group(3));
+                        if (parsed > 0.0) {
+                            totalSeconds = maxSeconds > 0 ? Math.min(parsed, maxSeconds) : parsed;
+                        }
+                    }
+                }
+                if (totalSeconds > 0.0) {
+                    Matcher tm = timePattern.matcher(line);
+                    if (tm.find()) {
+                        double current = parseFfmpegTimestamp(tm.group(1), tm.group(2), tm.group(3));
+                        double ratio = Math.max(0.0, Math.min(1.0, current / totalSeconds));
+                        int mapped = startPct + (int) Math.round(ratio * (endPct - startPct));
+                        if (mapped > lastPct) {
+                            lastPct = mapped;
+                            task.updateProgress(mapped, 0, 0, -1, "Converting to animated GIF…");
+                        }
+                    }
+                }
+            }
+        }
+
+        int exitCode = process.waitFor();
+        if (exitCode != 0) {
+            Log.e(TAG, "Fast Lane FFmpeg GIF conversion failed (exit " + exitCode + "):\n" + tailLog);
+            throw new IllegalStateException("GIF conversion failed (exit code " + exitCode + ").");
+        }
+    }
+
+    private static double parseFfmpegTimestamp(String hours, String minutes, String seconds) {
+        try {
+            return Double.parseDouble(hours) * 3600.0
+                + Double.parseDouble(minutes) * 60.0
+                + Double.parseDouble(seconds);
+        } catch (Exception ignored) {
+            return 0.0;
+        }
+    }
+
     private static void downloadFacebookFastLane(
         Context appCtx,
         DownloadForegroundService.TaskContext task,
         DetectedLink link,
         FastLaneMediaInfo info,
         String qualityId,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
         awaitYoutubeDlInit(appCtx);
         if (sharedYoutubeInitError != null) {
@@ -994,6 +1369,7 @@ public final class NativeMediaEngine {
         try {
             File outputTemplate = new File(outDir, "facebook.%(ext)s");
             YoutubeDLRequest req = createFacebookRequest(link.url)
+                .addOption("--write-info-json")
                 .addOption("-o", outputTemplate.getAbsolutePath());
             if (isAudio) {
                 req.addOption("-x").addOption("--audio-format", "mp3").addOption("--audio-quality", "0");
@@ -1010,7 +1386,14 @@ public final class NativeMediaEngine {
             );
             File found = findFirstMediaFile(outDir);
             if (found == null) throw new IllegalStateException("Facebook download failed.");
-            String baseTitle = info != null ? info.title : "Facebook Video";
+            String baseTitle = pickBestCaption(
+                info != null ? info.title : null,
+                readTitleFromYtDlpInfoJson(outDir),
+                fallbackCaption
+            );
+            if (!isGenericMediaTitle(baseTitle)) {
+                task.updateTitle("Facebook · " + baseTitle);
+            }
             String ext = isAudio ? "mp3" : "mp4";
             String mime = isAudio ? "audio/mpeg" : "video/mp4";
             String filename = sanitizeFilename(baseTitle, "Facebook", ext);
@@ -1026,10 +1409,15 @@ public final class NativeMediaEngine {
         DownloadForegroundService.TaskContext task,
         DetectedLink link,
         FastLaneMediaInfo info,
-        String folderName
+        String folderName,
+        String fallbackCaption
     ) throws Exception {
         String apiBase = HutaoNotificationHelper.getApiBaseUrl(appCtx);
-        String title = info != null && info.title != null ? info.title : (link.label + " Media");
+        String title = pickBestCaption(
+            info != null ? info.title : null,
+            fallbackCaption,
+            link.label + " Media"
+        );
         String downloadUrl;
         String ext = "mp4";
         if ("terabox".equals(link.platform)) {
@@ -1135,8 +1523,10 @@ public final class NativeMediaEngine {
                         dl.put("low", lowUrl != null ? lowUrl : JSONObject.NULL);
                         dl.put("audio", audioUrl != null ? audioUrl : JSONObject.NULL);
                         JSONObject out = new JSONObject();
+                        String caption = pickBestCaption(info.getTitle(), info.getDescription());
                         out.put("id", info.getId() != null ? info.getId() : "");
-                        out.put("title", info.getTitle() != null && !info.getTitle().isEmpty() ? info.getTitle() : "TikTok video");
+                        out.put("title", caption != null ? caption : "TikTok video");
+                        if (caption != null) out.put("caption", caption);
                         out.put("author", info.getUploader() != null ? info.getUploader() : "TikTok");
                         out.put("thumbnail", info.getThumbnail() != null ? info.getThumbnail() : JSONObject.NULL);
                         out.put("duration", Math.max(0, info.getDuration()));
@@ -1220,14 +1610,28 @@ public final class NativeMediaEngine {
                 dl.put("audio", music != null ? music : JSONObject.NULL);
                 String cover = normalizeTikwmUrl(d.optString("cover", ""));
                 if (cover == null) cover = normalizeTikwmUrl(d.optString("origin_cover", ""));
+                String caption = pickBestCaption(
+                    optNullableString(d, "title"),
+                    optNullableString(d, "caption"),
+                    optNullableString(d, "desc"),
+                    optNullableString(d, "description")
+                );
+                String rawId = optNullableString(d, "id");
+                if (rawId == null) rawId = optNullableString(d, "aweme_id");
+                JSONObject musicInfo = d.optJSONObject("music_info");
+                JSONObject musicObj = new JSONObject();
+                musicObj.put("title", musicInfo != null && optNullableString(musicInfo, "title") != null ? optNullableString(musicInfo, "title") : "");
+                musicObj.put("author", musicInfo != null && optNullableString(musicInfo, "author") != null ? optNullableString(musicInfo, "author") : "");
                 JSONObject out = new JSONObject();
-                out.put("id", d.optString("id", ""));
-                out.put("title", !d.optString("title", "").isEmpty() ? d.optString("title") : "TikTok video");
+                out.put("id", rawId != null ? rawId : "");
+                out.put("title", caption != null ? caption : "TikTok video");
+                if (caption != null) out.put("caption", caption);
                 out.put("author", authorName);
                 out.put("thumbnail", cover != null ? cover : JSONObject.NULL);
                 out.put("duration", d.optInt("duration", 0));
-                out.put("downloadUrls", dl);
+                out.put("downloadUrls", downloadUrlsOr(dl));
                 out.put("photos", photos);
+                out.put("music", musicObj);
                 return out;
             } catch (Exception e) {
                 lastErr = e;
@@ -1321,27 +1725,59 @@ public final class NativeMediaEngine {
                     JSONObject tweet = root.optJSONObject("tweet");
                     JSONObject media = tweet != null ? tweet.optJSONObject("media") : null;
                     JSONArray videos = media != null ? media.optJSONArray("videos") : null;
+                    if (videos == null || videos.length() == 0) {
+                        JSONArray all = media != null ? media.optJSONArray("all") : null;
+                        videos = new JSONArray();
+                        if (all != null) {
+                            for (int i = 0; i < all.length(); i++) {
+                                JSONObject item = all.optJSONObject(i);
+                                if (item == null) continue;
+                                String itemType = item.optString("type", "").toLowerCase(Locale.ROOT);
+                                if ("video".equals(itemType) || "gif".equals(itemType)) {
+                                    videos.put(item);
+                                }
+                            }
+                        }
+                    }
                     if (videos != null && videos.length() > 0) {
                         JSONObject primary = videos.getJSONObject(0);
                         JSONArray rawFormats = primary.optJSONArray("formats");
                         TreeMap<Integer, String> byHeight = new TreeMap<>((a, b) -> b.compareTo(a));
+                        Map<Integer, Integer> bestScoreByHeight = new LinkedHashMap<>();
                         if (rawFormats != null) {
                             for (int i = 0; i < rawFormats.length(); i++) {
                                 JSONObject fmt = rawFormats.optJSONObject(i);
                                 if (fmt == null) continue;
                                 String u = fmt.optString("url", "");
-                                if (!u.startsWith("https://video.twimg.com/") || !u.toLowerCase(Locale.ROOT).contains(".mp4")) continue;
+                                if (!u.startsWith("https://video.twimg.com/")) continue;
+                                String container = fmt.optString("container", "");
+                                if (!"mp4".equalsIgnoreCase(container) && !u.toLowerCase(Locale.ROOT).contains(".mp4")) continue;
                                 Matcher dm = Pattern.compile("/(\\d{2,4})x(\\d{2,4})/").matcher(u);
-                                int h = dm.find() ? Integer.parseInt(dm.group(2)) : (primary.optInt("height", 480));
-                                byHeight.putIfAbsent(h, u);
+                                int h = dm.find() ? Integer.parseInt(dm.group(2)) : (primary.optInt("height", 0) > 0 ? primary.optInt("height") : 480);
+                                int bitrate = fmt.optInt("bitrate", 0);
+                                boolean isH264 = "h264".equalsIgnoreCase(fmt.optString("codec", ""));
+                                int score = bitrate + (isH264 ? 1_000_000_000 : 0);
+                                Integer prevScore = bestScoreByHeight.get(h);
+                                if (prevScore == null || score > prevScore) {
+                                    bestScoreByHeight.put(h, score);
+                                    byHeight.put(h, u);
+                                }
                             }
                         }
-                        if (byHeight.isEmpty() && primary.optString("url", "").startsWith("https://")) {
-                            byHeight.put(primary.optInt("height", 720), primary.optString("url"));
+                        String primaryUrl = primary.optString("url", "");
+                        if (byHeight.isEmpty() && primaryUrl.startsWith("https://video.twimg.com/") &&
+                            primaryUrl.toLowerCase(Locale.ROOT).contains(".mp4")) {
+                            int h = primary.optInt("height", 0) > 0 ? primary.optInt("height") : 480;
+                            byHeight.put(h, primaryUrl);
                         }
                         if (!byHeight.isEmpty()) {
+                            boolean isGif = "gif".equalsIgnoreCase(primary.optString("type", "")) ||
+                                primaryUrl.contains("/tweet_video/");
                             JSONArray formatsOut = new JSONArray();
                             for (Map.Entry<Integer, String> entry : byHeight.entrySet()) {
+                                if (entry.getValue().contains("/tweet_video/")) {
+                                    isGif = true;
+                                }
                                 JSONObject f = new JSONObject();
                                 f.put("height", entry.getKey());
                                 f.put("qualityLabel", entry.getKey() + "p");
@@ -1351,13 +1787,17 @@ public final class NativeMediaEngine {
                             JSONObject author = tweet.optJSONObject("author");
                             String channel = author != null && !author.optString("name", "").isEmpty()
                                 ? author.optString("name")
-                                : "X Creator";
+                                : (author != null && !author.optString("screen_name", "").isEmpty()
+                                    ? author.optString("screen_name")
+                                    : "X Creator");
                             JSONObject out = new JSONObject();
-                            out.put("title", !tweet.optString("text", "").trim().isEmpty() ? tweet.optString("text").trim() : "X Video");
+                            out.put("title", !tweet.optString("text", "").trim().isEmpty()
+                                ? tweet.optString("text").trim()
+                                : (isGif ? "X GIF" : "X Video"));
                             out.put("channelName", channel);
                             out.put("thumbnail", optNullableString(primary, "thumbnail_url") != null ? primary.optString("thumbnail_url") : JSONObject.NULL);
                             out.put("duration", (int) Math.round(primary.optDouble("duration", 0)));
-                            out.put("isGif", "gif".equalsIgnoreCase(primary.optString("type", "")));
+                            out.put("isGif", isGif);
                             out.put("formats", formatsOut);
                             return out;
                         }
@@ -1469,6 +1909,7 @@ public final class NativeMediaEngine {
             try {
                 YoutubeDLRequest req = createYouTubeRequest(url, YOUTUBE_PROFILES[i], false)
                     .addOption("-f", selector)
+                    .addOption("--write-info-json")
                     .addOption("-o", outputTemplate.getAbsolutePath());
                 if (audio) {
                     req.addOption("--extract-audio").addOption("--audio-format", "m4a");
@@ -1495,6 +1936,7 @@ public final class NativeMediaEngine {
                 try {
                     YoutubeDLRequest req = createYouTubeRequest(url, YOUTUBE_PROFILES[0], true)
                         .addOption("-f", selector)
+                        .addOption("--write-info-json")
                         .addOption("-o", outputTemplate.getAbsolutePath());
                     if (audio) {
                         req.addOption("--extract-audio").addOption("--audio-format", "m4a");
@@ -1545,7 +1987,7 @@ public final class NativeMediaEngine {
         if (files != null) {
             for (File file : files) {
                 String name = file.getName().toLowerCase(Locale.ROOT);
-                if (!file.isFile() || file.length() <= 0 || name.endsWith(".part") || name.endsWith(".ytdl")) continue;
+                if (!file.isFile() || file.length() <= 0 || name.endsWith(".part") || name.endsWith(".ytdl") || name.endsWith(".json")) continue;
                 boolean preferred = audio ? name.endsWith(".m4a") : name.endsWith(".mp4");
                 if (preferred) return file;
                 if (fallback == null) fallback = file;
@@ -1676,12 +2118,16 @@ public final class NativeMediaEngine {
             for (File f : files) {
                 if (!f.isFile() || f.length() <= 0) continue;
                 String n = f.getName().toLowerCase(Locale.ROOT);
-                if (n.endsWith(".part") || n.endsWith(".ytdl")) continue;
+                if (n.endsWith(".part") || n.endsWith(".ytdl") || n.endsWith(".json")) continue;
                 if (n.endsWith(".mp4") || n.endsWith(".mp3") || n.endsWith(".m4a")) return f;
                 if (fallback == null) fallback = f;
             }
         }
         return fallback;
+    }
+
+    private static JSONObject downloadUrlsOr(JSONObject dl) {
+        return dl != null ? dl : new JSONObject();
     }
 
     private static void deleteDir(File dir) {
@@ -1699,7 +2145,117 @@ public final class NativeMediaEngine {
     private static String optNullableString(JSONObject obj, String key) {
         if (obj == null || obj.isNull(key)) return null;
         String val = obj.optString(key, "").trim();
-        return (val.isEmpty() || "null".equalsIgnoreCase(val)) ? null : val;
+        return (val.isEmpty() || "null".equalsIgnoreCase(val) || "undefined".equalsIgnoreCase(val)) ? null : val;
+    }
+
+    private static final Pattern GENERIC_MEDIA_TITLE_PATTERN = Pattern.compile(
+        "^(tiktok|youtube|facebook|instagram|pinterest|reddit|threads|twitter|x)(\\s+(video|audio|photo|image|gif|media|download|reel|post))?(\\s*#?\\d+)?$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern KNOWN_MEDIA_EXT_PATTERN = Pattern.compile(
+        "\\.(mp4|webm|mov|mkv|avi|3gp|mp3|m4a|wav|ogg|opus|flac|aac|gif|jpe?g|png|webp|bmp|avif|zip)$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static boolean isGenericMediaTitle(String value) {
+        if (value == null) return true;
+        String cleaned = value.trim();
+        if (cleaned.isEmpty()) return true;
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        if ("null".equals(lower) || "undefined".equals(lower) || "untitled".equals(lower) ||
+            "unknown".equals(lower) || "media".equals(lower) || "download".equals(lower) ||
+            "video".equals(lower) || "audio".equals(lower) || "original sound".equals(lower)) {
+            return true;
+        }
+        return GENERIC_MEDIA_TITLE_PATTERN.matcher(cleaned).matches();
+    }
+
+    private static final Pattern SHARED_BOILERPLATE_PATTERN = Pattern.compile(
+        "^(check out|watch|see this|shared via|download|look at this).*\\b(tiktok|youtube|instagram|facebook|twitter|pinterest|reddit|threads|x)\\b.*$|" +
+        "^(tiktok|youtube|instagram|facebook|twitter|pinterest|reddit|threads|x)\\s*[:\\-–—·]?\\s*$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    public static String pickSharedCaptionFallback(String... candidates) {
+        for (String raw : candidates) {
+            String cleaned = cleanSharedCaptionFallback(raw);
+            if (cleaned != null) return cleaned;
+        }
+        return null;
+    }
+
+    private static String cleanSharedCaptionFallback(String raw) {
+        if (raw == null) return null;
+        String cleaned = raw
+            .replaceAll("(?i)https?://\\S+", "")
+            .replaceAll("(?i)^watch\\s+[\"“”']?(.+?)[\"“”']?\\s+on\\s+youtube\\s*$", "$1")
+            .replaceAll("(?i)^check out\\s+.+?\\s+video!\\s*", "")
+            .replaceAll("\\s+", " ")
+            .trim();
+        if (cleaned.length() < 2) return null;
+        if (isGenericMediaTitle(cleaned)) return null;
+        if (SHARED_BOILERPLATE_PATTERN.matcher(cleaned).matches()) return null;
+        return cleaned;
+    }
+
+    private static String pickBestCaption(String... candidates) {
+        String firstNonEmpty = null;
+        for (String raw : candidates) {
+            if (raw == null) continue;
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed) || "undefined".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            if (firstNonEmpty == null) firstNonEmpty = trimmed;
+            if (!isGenericMediaTitle(trimmed)) return trimmed;
+        }
+        return firstNonEmpty;
+    }
+
+    private static String extractTikTokCaption(JSONObject obj, boolean preferMusicFallback) {
+        if (obj == null) return null;
+        String caption = pickBestCaption(
+            optNullableString(obj, "caption"),
+            optNullableString(obj, "title"),
+            optNullableString(obj, "desc"),
+            optNullableString(obj, "description")
+        );
+        if (!isGenericMediaTitle(caption)) {
+            return caption;
+        }
+        if (preferMusicFallback) {
+            JSONObject music = obj.optJSONObject("music");
+            String musicTitle = music != null ? optNullableString(music, "title") : null;
+            if (!isGenericMediaTitle(musicTitle)) {
+                return musicTitle;
+            }
+        }
+        return caption;
+    }
+
+    private static String readTitleFromYtDlpInfoJson(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            if (f == null || !f.isFile() || f.length() <= 0) continue;
+            if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".info.json")) continue;
+            try (FileInputStream in = new FileInputStream(f)) {
+                JSONObject info = new JSONObject(readBody(in));
+                String candidate = pickBestCaption(
+                    optNullableString(info, "title"),
+                    optNullableString(info, "fulltitle"),
+                    optNullableString(info, "alt_title"),
+                    optNullableString(info, "description")
+                );
+                if (!isGenericMediaTitle(candidate)) {
+                    return candidate;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private static String firstNonEmpty(String... values) {
@@ -1710,11 +2266,16 @@ public final class NativeMediaEngine {
     }
 
     private static String sanitizeFilename(String rawTitle, String fallbackBase, String ext) {
+        int maxLen = 96;
         String cleaned = (rawTitle != null ? rawTitle : "")
             .replaceAll("[<>:\"/\\\\|?*\\x00-\\x1f]", " ")
             .replaceAll("\\s+", " ")
             .trim();
-        if (cleaned.length() > 72) cleaned = cleaned.substring(0, 72).trim();
+        if (cleaned.length() > maxLen) {
+            int cut = cleaned.lastIndexOf(' ', maxLen);
+            cleaned = (cut >= maxLen - 28 ? cleaned.substring(0, cut) : cleaned.substring(0, maxLen)).trim();
+        }
+        cleaned = cleaned.replaceAll("[.\\s]+$", "").trim();
         if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals("..")) cleaned = fallbackBase;
         return ensureExtension(cleaned, ext);
     }
@@ -1722,8 +2283,8 @@ public final class NativeMediaEngine {
     private static String ensureExtension(String filename, String ext) {
         String suffix = "." + ext;
         if (filename.toLowerCase(Locale.ROOT).endsWith(suffix.toLowerCase(Locale.ROOT))) return filename;
-        int dot = filename.lastIndexOf('.');
-        String base = (dot > 0 && dot >= filename.length() - 5) ? filename.substring(0, dot) : filename;
+        String base = KNOWN_MEDIA_EXT_PATTERN.matcher(filename).replaceFirst("").replaceAll("[.\\s]+$", "").trim();
+        if (base.isEmpty()) base = filename;
         return base + suffix;
     }
 }

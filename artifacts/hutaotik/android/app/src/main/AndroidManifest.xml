@@ -130,6 +130,12 @@
         <activity-alias android:name=".Launcher_mornye" android:targetActivity=".MainActivity" android:label="Mornye" android:icon="@mipmap/ic_launcher_char_mornye" android:roundIcon="@mipmap/ic_launcher_char_mornye" android:enabled="false" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
+        <activity-alias android:name=".Launcher_skirk" android:targetActivity=".MainActivity" android:label="Skirk" android:icon="@mipmap/ic_launcher_char_skirk" android:roundIcon="@mipmap/ic_launcher_char_skirk" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher_citlali" android:targetActivity=".MainActivity" android:label="Citlali" android:icon="@mipmap/ic_launcher_char_citlali" android:roundIcon="@mipmap/ic_launcher_char_citlali" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
 
         <service
             android:name=".DownloadForegroundService"

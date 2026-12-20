@@ -21,11 +21,12 @@ import {
   type ShareFastLaneMediaMeta,
   type ShareFastLanePlatform,
 } from "@/lib/share-fast-lane";
+import { fetchTwitterFromFx } from "@/lib/twitter-fx";
 import { getStoredFolderName } from "@/lib/download-folder";
 import { useToast } from "@/hooks/use-toast";
 
 export interface ShareFastLanePreset {
-  id: "tiktok" | "instagram" | "youtube";
+  id: "tiktok" | "instagram" | "youtube" | "twitter";
   label: string;
   url: string;
   meta: ShareFastLaneMediaMeta;
@@ -71,6 +72,20 @@ export const SHARE_FAST_LANE_PRESETS: readonly ShareFastLanePreset[] = [
       detectedHeights: [1080, 720, 480, 360],
     },
   },
+  {
+    id: "twitter",
+    label: "X / GIF",
+    url: "https://x.com/cats/status/1800000000000000000",
+    meta: {
+      title: "Looping Cat Reaction GIF",
+      author: "@reaction.gifs",
+      thumbnail: null,
+      durationSeconds: 4,
+      mediaType: "video",
+      detectedHeights: [480],
+      isGif: true,
+    },
+  },
 ];
 
 function formatDurationBadge(seconds?: number): string | null {
@@ -92,6 +107,9 @@ function resolvePreviewMeta(
     return {
       ...platformPreset.meta,
       title: `${platformPreset.label} Shared Link Ready`,
+      isGif: platform === "twitter" ? false : platformPreset.meta.isGif,
+      detectedHeights:
+        platform === "twitter" ? [1080, 720, 480] : platformPreset.meta.detectedHeights,
     };
   }
   return {
@@ -129,6 +147,10 @@ export function ShareFastLaneSheet({
   const { toast } = useToast();
   const [urlInput, setUrlInput] = useState(initialUrl);
   const [resolving, setResolving] = useState(false);
+  const [liveMeta, setLiveMeta] = useState<{
+    url: string;
+    meta: ShareFastLaneMediaMeta;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -147,10 +169,17 @@ export function ShareFastLaneSheet({
   }, [open, onClose]);
 
   const target = useMemo(() => detectShareFastLaneTarget(urlInput), [urlInput]);
-  const previewMeta = useMemo(
+  const basePreviewMeta = useMemo(
     () => resolvePreviewMeta(target?.platform ?? null, urlInput),
     [target?.platform, urlInput],
   );
+  const previewMeta = useMemo(() => {
+    if (target && liveMeta && liveMeta.url === target.url) {
+      return liveMeta.meta;
+    }
+    return basePreviewMeta;
+  }, [target, liveMeta, basePreviewMeta]);
+
   const qualityOptions = useMemo(() => {
     if (!target) return [];
     return getFastLaneQualityOptions(target.platform, previewMeta);
@@ -161,11 +190,49 @@ export function ShareFastLaneSheet({
   );
 
   useEffect(() => {
-    if (!open || !target) return;
+    if (!open || !target) {
+      setResolving(false);
+      return;
+    }
+
+    const isExactPreset = SHARE_FAST_LANE_PRESETS.some(
+      (preset) => preset.url === target.url,
+    );
+    if (target.platform === "twitter" && !isExactPreset) {
+      const controller = new AbortController();
+      setResolving(true);
+      fetchTwitterFromFx(target.url, controller.signal)
+        .then((info) => {
+          if (controller.signal.aborted) return;
+          setLiveMeta({
+            url: target.url,
+            meta: {
+              title: info.title,
+              author: info.channelName,
+              thumbnail: info.thumbnail,
+              durationSeconds: info.duration,
+              mediaType: "video",
+              detectedHeights: info.formats.map((f) => f.height),
+              isGif: info.isGif,
+            },
+          });
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setLiveMeta(null);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setResolving(false);
+          }
+        });
+      return () => controller.abort();
+    }
+
     setResolving(true);
     const timer = window.setTimeout(() => setResolving(false), 180);
     return () => window.clearTimeout(timer);
-  }, [open, target?.url]);
+  }, [open, target?.url, target?.platform]);
 
   useEffect(() => {
     if (qualityOptions.length === 0) return;
@@ -261,7 +328,7 @@ export function ShareFastLaneSheet({
             </span>
             <span className="inline-flex items-center gap-1 rounded-md border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-primary uppercase">
               <Sparkles className="h-2.5 w-2.5" />
-              Fast Lane
+              {previewMeta?.isGif ? "Animated GIF" : "Fast Lane"}
             </span>
           </div>
           <button
@@ -275,8 +342,8 @@ export function ShareFastLaneSheet({
           </button>
         </div>
 
-        {/* Quick App Switcher (TikTok / Instagram / YouTube) */}
-        <div className="mt-3 flex items-center gap-1.5">
+        {/* Quick App Switcher (TikTok / Instagram / YouTube / X GIF) */}
+        <div className="mt-3 grid grid-cols-4 gap-1.5">
           {SHARE_FAST_LANE_PRESETS.map((preset) => {
             const active = target?.platform === preset.id;
             return (
@@ -285,7 +352,7 @@ export function ShareFastLaneSheet({
                 type="button"
                 data-testid={`fast-lane-sample-${preset.id}`}
                 onClick={() => setUrlInput(preset.url)}
-                className={`h-8 flex-1 rounded-xl border px-2.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                className={`h-8 rounded-xl border px-2 text-[11px] font-semibold transition-all cursor-pointer truncate ${
                   active
                     ? "border-primary bg-primary/15 text-primary"
                     : "border-[#27272e] bg-[#1a1a20] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
@@ -306,7 +373,7 @@ export function ShareFastLaneSheet({
             onChange={(event) => setUrlInput(event.target.value)}
             aria-label="Shared video link"
             data-testid="fast-lane-url-input"
-            placeholder="Paste a TikTok, Instagram, or YouTube link…"
+            placeholder="Paste a TikTok, Instagram, YouTube, or X link…"
             className="w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
@@ -323,11 +390,22 @@ export function ShareFastLaneSheet({
           >
             {resolving ? (
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
+            ) : previewMeta?.thumbnail ? (
+              <img
+                src={previewMeta.thumbnail}
+                alt={previewMeta.title}
+                className="h-full w-full object-cover"
+              />
             ) : (
               <Video
                 className="h-6 w-6"
                 style={{ color: target?.accentColor ?? "#a1a1aa" }}
               />
+            )}
+            {previewMeta?.isGif && !resolving && (
+              <span className="absolute top-1 left-1 rounded bg-primary px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide text-primary-foreground">
+                GIF
+              </span>
             )}
             {durationBadge && !resolving && (
               <span className="absolute right-1.5 bottom-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">

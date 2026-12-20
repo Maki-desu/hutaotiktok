@@ -21,13 +21,6 @@
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run lint"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron",
-      "esbuild",
-      "ffmpeg-static"
-    ]
-  },
   "devDependencies": {
     "prettier": "^3.8.3",
     "tsx": "^4.21.0",

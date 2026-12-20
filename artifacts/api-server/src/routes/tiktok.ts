@@ -504,6 +504,7 @@ router.post("/tiktok/fetch", async (req, res): Promise<void> => {
     res.json({
       id: d.id ? String(d.id) : "",
       title: d.title || "Untitled",
+      caption: d.title || "",
       author: d.author?.nickname || d.author?.unique_id || "Unknown",
       authorUsername: d.author?.unique_id ?? "unknown",
       authorAvatar: resolveTikwmUrl(d.author?.avatar),

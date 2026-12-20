@@ -97,7 +97,7 @@ public class MainActivity extends BridgeActivity {
         "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
         "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
         "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika",
-        "hiyuki", "iroha", "aemeath", "mornye"
+        "hiyuki", "iroha", "aemeath", "mornye", "skirk", "citlali"
     };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();
@@ -743,7 +743,13 @@ public class MainActivity extends BridgeActivity {
                         task.updateProgress(95, 0, 0, -1, "Preparing TikTok video…");
                         putCachedNativeInfo(cacheKey, data);
                         recordPendingBackgroundFetch(requestId, "tiktok", safeUrl, data);
-                        String videoTitle = data.optString("title", "TikTok Video");
+                        String videoTitle = pickBestCaptionJava(
+                            optNullableMediaString(data, "caption"),
+                            optNullableMediaString(data, "title"),
+                            optNullableMediaString(data, "desc"),
+                            optNullableMediaString(data, "description"),
+                            "TikTok Video"
+                        );
                         task.updateProgress(100, 0, 0, -1, "Ready to download");
                         task.markFetchCompleted("TikTok", videoTitle);
                         sendTikTokResult(requestId, data);
@@ -969,9 +975,11 @@ public class MainActivity extends BridgeActivity {
                             }
                         }
 
-                        String title = info.getTitle() != null && !info.getTitle().trim().isEmpty()
-                            ? info.getTitle().trim()
-                            : "YouTube Video";
+                        String title = pickBestCaptionJava(
+                            info.getTitle(),
+                            info.getDescription(),
+                            "YouTube Video"
+                        );
                         JSONObject data = new JSONObject();
                         data.put("id", info.getId() != null ? info.getId() : "");
                         data.put("title", title);
@@ -1042,12 +1050,19 @@ public class MainActivity extends BridgeActivity {
                             actualExt = "mkv";
                             mime = "video/x-matroska";
                         }
-                        String safeName = filename != null && !filename.trim().isEmpty()
-                            ? filename.trim()
-                            : (isAudio ? "youtube_audio." + actualExt : "youtube_video." + actualExt);
-                        if (!safeName.toLowerCase(Locale.ROOT).endsWith("." + actualExt)) {
-                            int dot = safeName.lastIndexOf('.');
-                            safeName = (dot > 0 ? safeName.substring(0, dot) : safeName) + "." + actualExt;
+                        String providedName = filename != null ? filename.trim() : "";
+                        String providedBase = stripKnownMediaExtensionJava(providedName);
+                        String infoJsonTitle = readTitleFromYtDlpInfoJsonJava(outputDir);
+                        String resolvedBase = !isGenericMediaTitleJava(providedBase)
+                            ? providedBase
+                            : pickBestCaptionJava(infoJsonTitle, providedBase);
+                        String safeName = sanitizeFilenameJava(
+                            resolvedBase,
+                            isAudio ? "youtube_audio" : "youtube_video",
+                            actualExt
+                        );
+                        if (!isGenericMediaTitleJava(resolvedBase)) {
+                            task.updateTitle("YouTube · " + resolvedBase);
                         }
                         Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, output, safeName, folderName, mime);
                         task.updateProgress(100, output.length(), output.length(), -1, "Saved to device folder");
@@ -2765,6 +2780,7 @@ public class MainActivity extends BridgeActivity {
     ) throws Exception {
         YoutubeDLRequest request = createYouTubeProfileRequest(url, profile, clearCache)
             .addOption("-f", selector)
+            .addOption("--write-info-json")
             .addOption("-o", outputTemplate.getAbsolutePath());
         if (audio) {
             request.addOption("--extract-audio").addOption("--audio-format", "m4a");
@@ -2889,7 +2905,7 @@ public class MainActivity extends BridgeActivity {
         if (files != null) {
             for (File file : files) {
                 String name = file.getName().toLowerCase(Locale.ROOT);
-                if (!file.isFile() || file.length() <= 0 || name.endsWith(".part") || name.endsWith(".ytdl")) {
+                if (!file.isFile() || file.length() <= 0 || name.endsWith(".part") || name.endsWith(".ytdl") || name.endsWith(".json")) {
                     continue;
                 }
                 boolean preferred = audio ? name.endsWith(".m4a") : name.endsWith(".mp4");
@@ -3947,7 +3963,14 @@ public class MainActivity extends BridgeActivity {
 
         JSONObject out = new JSONObject();
         out.put("id", resolvedId);
-        out.put("title", !d.optString("title", "").isEmpty() ? d.optString("title") : "TikTok video");
+        String caption = pickBestCaptionJava(
+            nonEmptyOrNull(d.optString("caption", "")),
+            nonEmptyOrNull(d.optString("title", "")),
+            nonEmptyOrNull(d.optString("desc", "")),
+            nonEmptyOrNull(d.optString("description", ""))
+        );
+        out.put("title", caption != null && !"null".equalsIgnoreCase(caption) ? caption : "TikTok video");
+        if (caption != null && !"null".equalsIgnoreCase(caption)) out.put("caption", caption);
         out.put("author", authorName);
         out.put("authorUsername", authorUsername);
         String avatar = author != null ? normalizeTikwmMediaUrl(author.optString("avatar", "")) : null;
@@ -4043,13 +4066,14 @@ public class MainActivity extends BridgeActivity {
         musicObj.put("author", authorName);
         musicObj.put("url", audioUrl != null ? audioUrl : JSONObject.NULL);
 
-        String title = nonEmptyOrNull(info.getTitle());
-        if (title == null) title = nonEmptyOrNull(info.getDescription());
+        String desc = nonEmptyOrNull(info.getDescription());
+        String title = pickBestCaptionJava(nonEmptyOrNull(info.getTitle()), desc);
         if (title == null) title = "TikTok video";
 
         JSONObject out = new JSONObject();
         out.put("id", nonEmptyOrNull(info.getId()) != null ? info.getId().trim() : "");
         out.put("title", title);
+        if (desc != null) out.put("caption", desc);
         out.put("author", authorName);
         out.put("authorUsername", authorUsername);
         out.put("authorAvatar", JSONObject.NULL);
@@ -4090,6 +4114,97 @@ public class MainActivity extends BridgeActivity {
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static final Pattern GENERIC_MEDIA_TITLE_PATTERN_JAVA = Pattern.compile(
+        "^(tiktok|youtube|facebook|instagram|pinterest|reddit|threads|twitter|x|youtube_video|youtube_audio)(\\s+(video|audio|photo|image|gif|media|download|reel|post))?(\\s*#?\\d+)?$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern KNOWN_MEDIA_EXT_PATTERN_JAVA = Pattern.compile(
+        "\\.(mp4|webm|mov|mkv|avi|3gp|mp3|m4a|wav|ogg|opus|flac|aac|gif|jpe?g|png|webp|bmp|avif|zip)$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static String optNullableMediaString(JSONObject obj, String key) {
+        if (obj == null || obj.isNull(key)) return null;
+        String val = obj.optString(key, "").trim();
+        return (val.isEmpty() || "null".equalsIgnoreCase(val) || "undefined".equalsIgnoreCase(val)) ? null : val;
+    }
+
+    private static boolean isGenericMediaTitleJava(String value) {
+        if (value == null) return true;
+        String cleaned = value.trim();
+        if (cleaned.isEmpty()) return true;
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        if ("null".equals(lower) || "undefined".equals(lower) || "untitled".equals(lower) ||
+            "unknown".equals(lower) || "media".equals(lower) || "download".equals(lower) ||
+            "video".equals(lower) || "audio".equals(lower) || "original sound".equals(lower) ||
+            "youtube_video".equals(lower) || "youtube_audio".equals(lower)) {
+            return true;
+        }
+        return GENERIC_MEDIA_TITLE_PATTERN_JAVA.matcher(cleaned).matches();
+    }
+
+    private static String pickBestCaptionJava(String... candidates) {
+        String firstNonEmpty = null;
+        for (String raw : candidates) {
+            if (raw == null) continue;
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed) || "undefined".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            if (firstNonEmpty == null) firstNonEmpty = trimmed;
+            if (!isGenericMediaTitleJava(trimmed)) return trimmed;
+        }
+        return firstNonEmpty;
+    }
+
+    private static String stripKnownMediaExtensionJava(String filename) {
+        if (filename == null) return "";
+        return KNOWN_MEDIA_EXT_PATTERN_JAVA.matcher(filename.trim())
+            .replaceFirst("")
+            .replaceAll("[.\\s]+$", "")
+            .trim();
+    }
+
+    private static String sanitizeFilenameJava(String rawTitle, String fallbackBase, String ext) {
+        int maxLen = 96;
+        String cleaned = (rawTitle != null ? rawTitle : "")
+            .replaceAll("[<>:\"/\\\\|?*\\x00-\\x1f]", " ")
+            .replaceAll("\\s+", " ")
+            .trim();
+        if (cleaned.length() > maxLen) {
+            int cut = cleaned.lastIndexOf(' ', maxLen);
+            cleaned = (cut >= maxLen - 28 ? cleaned.substring(0, cut) : cleaned.substring(0, maxLen)).trim();
+        }
+        cleaned = stripKnownMediaExtensionJava(cleaned);
+        if (cleaned.isEmpty() || cleaned.equals(".") || cleaned.equals("..")) cleaned = fallbackBase;
+        return cleaned + "." + ext;
+    }
+
+    private String readTitleFromYtDlpInfoJsonJava(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            if (f == null || !f.isFile() || f.length() <= 0) continue;
+            if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".info.json")) continue;
+            try (FileInputStream in = new FileInputStream(f)) {
+                JSONObject info = new JSONObject(readHttpBody(in));
+                String candidate = pickBestCaptionJava(
+                    optNullableMediaString(info, "title"),
+                    optNullableMediaString(info, "fulltitle"),
+                    optNullableMediaString(info, "alt_title"),
+                    optNullableMediaString(info, "description")
+                );
+                if (!isGenericMediaTitleJava(candidate)) {
+                    return candidate;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private JSONObject fetchTwitterInfoNative(

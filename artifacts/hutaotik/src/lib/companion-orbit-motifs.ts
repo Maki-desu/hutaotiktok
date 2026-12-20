@@ -763,6 +763,50 @@ const CYRENE_MEMORY_BUTTERFLY = svgDataUri(
     `</g>`,
 );
 
+// ── Skirk (Genshin): Abyssal void rift & Starlight frost blade ───────────────
+const SKIRK_VOID_RIFT = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    `<ellipse rx="8.6" ry="4.2" transform="rotate(-28)" fill="none" stroke="#8b5cf6" stroke-width="1.15"/>` +
+    `<ellipse rx="6.2" ry="2.6" transform="rotate(-28)" fill="#1e1b4b" fill-opacity="0.72" stroke="#38bdf8" stroke-width="0.75"/>` +
+    `<path d="M0 -7.2 L1.4 -1.4 L7.2 0 L1.4 1.4 L0 7.2 L-1.4 1.4 L-7.2 0 L-1.4 -1.4 Z" fill="#e0f2fe" stroke="#7c3aed" stroke-width="0.55"/>` +
+    `<polygon points="0,-2.1 1.6,0 0,2.1 -1.6,0" fill="#f43f5e"/>` +
+    `<circle cx="-6.8" cy="-5.2" r="1.05" fill="#c4b5fd"/>` +
+    `<circle cx="7" cy="4.8" r="1" fill="#7dd3fc"/>` +
+    `</g>`,
+);
+
+const SKIRK_FROST_BLADE = svgDataUri(
+  `<g transform="translate(12 12) rotate(-35)">` +
+    `<path d="M0 -10.2 L2.6 -1.4 L1.4 5.4 L0 9.6 L-1.4 5.4 L-2.6 -1.4 Z" fill="#dbeafe" stroke="#8b5cf6" stroke-width="0.75" stroke-linejoin="round"/>` +
+    `<path d="M0 -8.4 L1 -1.2 L0 6.8 L-1 -1.2 Z" fill="#ffffff" opacity="0.88"/>` +
+    `<path d="M-4.6 3.6 Q0 1.4 4.6 3.6" fill="none" stroke="#60a5fa" stroke-width="0.95" stroke-linecap="round"/>` +
+    `<circle cx="0" cy="-1.2" r="1.15" fill="#38bdf8"/>` +
+    `</g>`,
+);
+
+// ── Citlali (Genshin): Night-spirit halo & Dream pillow charm ────────────────
+const CITLALI_NIGHT_HALO = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    `<circle r="7.8" fill="none" stroke="#f0abfc" stroke-width="1.2"/>` +
+    `<circle r="5.2" fill="none" stroke="#67e8f9" stroke-width="0.8" stroke-dasharray="3 1.8"/>` +
+    `<path d="M0 -9.4 L1.4 -6.6 L-1.4 -6.6 Z" fill="#f9a8d4" stroke="#a855f7" stroke-width="0.45"/>` +
+    `<path d="M7.6 -4.6 L10.2 -2.2 L6.8 -1.8 Z" fill="#a5f3fc"/>` +
+    `<path d="M-7.6 -4.6 L-10.2 -2.2 L-6.8 -1.8 Z" fill="#a5f3fc"/>` +
+    `<polygon points="0,-3.4 3.4,0 0,3.4 -3.4,0" fill="#e9d5ff" stroke="#9333ea" stroke-width="0.65"/>` +
+    `<circle r="1.2" fill="#38bdf8"/>` +
+    `</g>`,
+);
+
+const CITLALI_DREAM_CHARM = svgDataUri(
+  `<g transform="translate(12 12) rotate(-10)">` +
+    `<rect x="-6.6" y="-5.2" width="13.2" height="10.4" rx="3.8" fill="#f5d0fe" stroke="#a855f7" stroke-width="0.9"/>` +
+    `<path d="M-6.6 -2.2 Q-8.4 -4.4 -6.2 -5.8 M6.6 -2.2 Q8.4 -4.4 6.2 -5.8" fill="none" stroke="#67e8f9" stroke-width="0.95" stroke-linecap="round"/>` +
+    `<path d="M-3.6 -0.8 L-2 0.8 L-3.6 2.4 M3.6 -0.8 L2 0.8 L3.6 2.4" fill="none" stroke="#581c87" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path d="M-5.8 3.2 L5.8 3.2" stroke="#60a5fa" stroke-width="0.9" stroke-dasharray="1.8 1.4"/>` +
+    `<circle cx="0" cy="-7.6" r="1.05" fill="#bae6fd"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -1171,6 +1215,36 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: CYRENE_MEMORY_BUTTERFLY,
       sizeBoost: 4,
       glowColor: "rgba(165, 243, 252, 0.86)",
+    },
+  ),
+  skirk: makePairSpec(
+    "skirk",
+    {
+      label: "Abyssal void rift",
+      src: SKIRK_VOID_RIFT,
+      sizeBoost: 4,
+      glowColor: "rgba(139, 92, 246, 0.88)",
+    },
+    {
+      label: "Starlight frost blade",
+      src: SKIRK_FROST_BLADE,
+      sizeBoost: 4,
+      glowColor: "rgba(125, 211, 252, 0.86)",
+    },
+  ),
+  citlali: makePairSpec(
+    "citlali",
+    {
+      label: "Night-spirit halo",
+      src: CITLALI_NIGHT_HALO,
+      sizeBoost: 4,
+      glowColor: "rgba(240, 171, 252, 0.88)",
+    },
+    {
+      label: "Dream pillow charm",
+      src: CITLALI_DREAM_CHARM,
+      sizeBoost: 4,
+      glowColor: "rgba(103, 232, 249, 0.86)",
     },
   ),
 };

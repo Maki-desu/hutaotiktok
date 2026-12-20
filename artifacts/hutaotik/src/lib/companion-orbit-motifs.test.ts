@@ -45,6 +45,8 @@ describe("companion-orbit-motifs", () => {
       "aemeath",
       "mornye",
       "cyrene",
+      "skirk",
+      "citlali",
     ];
 
     for (const id of customIds) {
@@ -95,5 +97,9 @@ describe("companion-orbit-motifs", () => {
     expect(getCompanionOrbitSpec("mornye").motifs[1].label).toMatch(/constellation prism/i);
     expect(getCompanionOrbitSpec("cyrene").motifs[0].label).toMatch(/crystal memory rose/i);
     expect(getCompanionOrbitSpec("cyrene").motifs[1].label).toMatch(/memory butterfly/i);
+    expect(getCompanionOrbitSpec("skirk").motifs[0].label).toMatch(/abyssal void rift/i);
+    expect(getCompanionOrbitSpec("skirk").motifs[1].label).toMatch(/frost blade/i);
+    expect(getCompanionOrbitSpec("citlali").motifs[0].label).toMatch(/night-spirit halo/i);
+    expect(getCompanionOrbitSpec("citlali").motifs[1].label).toMatch(/dream pillow charm/i);
   });
 });

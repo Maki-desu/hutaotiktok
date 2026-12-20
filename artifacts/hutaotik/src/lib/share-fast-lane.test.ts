@@ -74,6 +74,19 @@ describe("Share-Sheet Fast Lane helpers", () => {
     const igOpts = getFastLaneQualityOptions("instagram", { mediaType: "image" });
     expect(igOpts).toHaveLength(1);
     expect(resolveDefaultQualityOptionId(igOpts, "audio")).toBe("best");
+
+    const xGifOpts = getFastLaneQualityOptions("twitter", {
+      isGif: true,
+      detectedHeights: [480],
+    });
+    expect(xGifOpts.map((o) => o.id)).toEqual(["gif", "480p"]);
+    expect(xGifOpts[0].label).toBe("Animated GIF");
+    expect(resolveDefaultQualityOptionId(xGifOpts, "best")).toBe("gif");
+    expect(resolveDefaultQualityOptionId(xGifOpts, "720p")).toBe("gif");
+
+    const xVideoOpts = getFastLaneQualityOptions("twitter");
+    expect(xVideoOpts.map((o) => o.id)).toEqual(["1080p", "720p", "480p", "gif"]);
+    expect(resolveDefaultQualityOptionId(xVideoOpts, "720p")).toBe("720p");
   });
 
   it("sanitizes filenames and preserves platform audio extensions", () => {
@@ -82,6 +95,22 @@ describe("Share-Sheet Fast Lane helpers", () => {
     );
     expect(buildFastLaneFilename("tiktok", "Dance * Clip", "hd")).toBe(
       "Dance Clip.mp4",
+    );
+    expect(buildFastLaneFilename("tiktok", "Wait for it...\nPart 1.5 #fyp", "hd")).toBe(
+      "Wait for it... Part 1.5 #fyp.mp4",
+    );
+    expect(buildFastLaneFilename("tiktok", "Amazing sunset over Tokyo...", "audio")).toBe(
+      "Amazing sunset over Tokyo.mp3",
+    );
+    expect(
+      buildFastLaneFilename(
+        "youtube",
+        "How to build a quiet mechanical keyboard for late night coding and crisp acoustics in under thirty minutes",
+        "1080p",
+      ),
+    ).toBe("How to build a quiet mechanical keyboard for late night coding and crisp acoustics in under.mp4");
+    expect(buildFastLaneFilename("tiktok", "TikTok video #7392817465102948123", "hd")).toBe(
+      "TikTok Download.mp4",
     );
     expect(buildFastLaneFilename("twitter", "Reaction", "gif")).toBe(
       "Reaction.gif",

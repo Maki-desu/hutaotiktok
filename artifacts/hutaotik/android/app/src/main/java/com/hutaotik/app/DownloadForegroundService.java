@@ -75,7 +75,7 @@ public class DownloadForegroundService extends Service {
         public final Context appContext;
         public final String taskId;
         public final int notificationId;
-        public final String title;
+        public volatile String title;
         public final String folderName;
         public final boolean cancellable;
         public final boolean isFetch;
@@ -123,6 +123,15 @@ public class DownloadForegroundService extends Service {
             if (cancelled.get() || Thread.currentThread().isInterrupted()) {
                 throw new CancellationException("Download cancelled");
             }
+        }
+
+        public void updateTitle(String nextTitle) {
+            if (finalized.get() || cancelled.get()) return;
+            if (nextTitle == null) return;
+            String trimmed = nextTitle.trim();
+            if (trimmed.isEmpty() || trimmed.equals(title)) return;
+            title = trimmed;
+            refreshNotifications(appContext);
         }
 
         public void updateProgress(int percent, long loadedBytes, long totalBytes, long etaSeconds, String status) {
