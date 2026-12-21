@@ -18,7 +18,14 @@ import { DownloadAdGateProvider } from "@/components/download-ad-gate";
 import { HutaoMediaPickerProvider } from "@/components/hutaotik-media-picker";
 import { WebTaoToolsExclusiveScreen } from "@/components/web-app-download-banner";
 import { isWebEdition } from "@/lib/web-edition";
-import { syncShareFastLanePrefsToAndroid } from "@/lib/share-fast-lane";
+import {
+  syncShareFastLanePrefsToAndroid,
+  syncShareFastLaneThemeToAndroid,
+} from "@/lib/share-fast-lane";
+import { onCompanionCharacterChanged } from "@/lib/companion-character";
+import { onCompanionBrandingChanged } from "@/lib/companion-branding";
+import { ChristmasSnowCanvas } from "@/components/christmas-snow-overlay";
+import { onSeasonalThemeChanged, useSeasonalTheme } from "@/lib/seasonal-theme";
 import { getStoredFolderName, setStoredFolderName } from "@/lib/download-folder";
 
 const History = lazy(() => import("@/pages/history"));
@@ -281,6 +288,17 @@ export function Router() {
   );
 }
 
+function GlobalChristmasSnow() {
+  const seasonalTheme = useSeasonalTheme();
+  return (
+    <ChristmasSnowCanvas
+      active={seasonalTheme.snowActive}
+      intensity={seasonalTheme.snowIntensity}
+      className="z-[45]"
+    />
+  );
+}
+
 function App() {
   const [standaloneRoute, setStandaloneRoute] = useState<string>(() =>
     normalizeCleanRoute(window.location.hash),
@@ -292,11 +310,25 @@ function App() {
     if (storedFolder) {
       setStoredFolderName(storedFolder);
     }
+    const unsubChar = onCompanionCharacterChanged(() => {
+      syncShareFastLaneThemeToAndroid();
+    });
+    const unsubBranding = onCompanionBrandingChanged(() => {
+      syncShareFastLaneThemeToAndroid();
+    });
+    const unsubSeasonal = onSeasonalThemeChanged(() => {
+      syncShareFastLaneThemeToAndroid();
+    });
     const handleHashChange = () => {
       setStandaloneRoute(normalizeCleanRoute(window.location.hash));
     };
     window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    return () => {
+      unsubChar();
+      unsubBranding();
+      unsubSeasonal();
+      window.removeEventListener("hashchange", handleHashChange);
+    };
   }, []);
 
   const publishPreview = standaloneRoute === "/publish-preview";
@@ -330,6 +362,7 @@ function App() {
                 ) : (
                   <>
                     {!webMode && <SplashIntro />}
+                    <GlobalChristmasSnow />
                     <NotificationGate>
                       <Layout>
                         <Router />

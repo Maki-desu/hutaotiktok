@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildFastLaneFilename,
+  buildShareFastLaneThemePayload,
   DEFAULT_SHARE_FAST_LANE_PREFS,
   detectShareFastLaneTarget,
   getFastLaneQualityOptions,
   loadShareFastLanePrefs,
   resolveDefaultQualityOptionId,
   saveShareFastLanePrefs,
+  toRelativeBrandingAssetPath,
 } from "./share-fast-lane";
 
 describe("Share-Sheet Fast Lane helpers", () => {
@@ -134,5 +136,65 @@ describe("Share-Sheet Fast Lane helpers", () => {
       autoSaveOnShare: true,
     });
     expect(loadShareFastLanePrefs()).toEqual(saved);
+  });
+
+  it("sanitizes branding asset paths and builds character theme payloads", () => {
+    expect(toRelativeBrandingAssetPath("/companion-branding/skirk/banner-2.jpg")).toBe(
+      "companion-branding/skirk/banner-2.jpg",
+    );
+    expect(toRelativeBrandingAssetPath("./companion-branding/citlali/icon-4.jpg?v=1")).toBe(
+      "companion-branding/citlali/icon-4.jpg",
+    );
+    expect(toRelativeBrandingAssetPath("data:image/png;base64,abc")).toBeNull();
+    expect(toRelativeBrandingAssetPath("https://example.com/companion-branding/skirk/banner-1.jpg")).toBeNull();
+    expect(toRelativeBrandingAssetPath("../companion-branding/skirk/banner-1.jpg")).toBeNull();
+
+    localStorage.setItem("hutaotik-companion-character-v1", "skirk");
+    const skirkPayload = buildShareFastLaneThemePayload();
+    expect(skirkPayload).toMatchObject({
+      characterId: "skirk",
+      characterName: "Skirk",
+      accent: "#8b5cf6",
+      background: "#070816",
+      gradientEnabled: true,
+      gradientEnd: "#1b123b",
+      brandingSync: true,
+      bannerPath: "companion-branding/skirk/banner-1.jpg",
+      iconPath: "companion-branding/skirk/icon-1.jpg",
+    });
+
+    localStorage.setItem("hutaotik-companion-character-v1", "off");
+    const offPayload = buildShareFastLaneThemePayload();
+    expect(offPayload).toMatchObject({
+      characterId: "off",
+      characterName: "",
+      brandingSync: false,
+      bannerPath: null,
+      iconPath: null,
+    });
+
+    localStorage.setItem("hutaotik-companion-character-v1", "citlali");
+    localStorage.setItem(
+      "hutaotik-theme-customization",
+      JSON.stringify({
+        accent: "#38bdf8",
+        background: "#ffffff",
+        gradientEnabled: true,
+        gradientEnd: "#e0f2fe",
+      }),
+    );
+    localStorage.setItem("hutaotik-companion-branding-sync-v1", "false");
+    const customLightPayload = buildShareFastLaneThemePayload();
+    expect(customLightPayload).toMatchObject({
+      characterId: "citlali",
+      characterName: "Citlali",
+      accent: "#38bdf8",
+      background: "#ffffff",
+      gradientEnabled: true,
+      gradientEnd: "#e0f2fe",
+      brandingSync: false,
+      bannerPath: null,
+      iconPath: null,
+    });
   });
 });

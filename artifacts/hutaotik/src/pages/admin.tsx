@@ -41,6 +41,7 @@ import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status
 import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
 import { AdminPollsPanel } from "@/components/admin-polls-panel";
 import { AdminEventBannerPanel } from "@/components/admin-event-banner-panel";
+import { AdminSeasonalThemePanel } from "@/components/admin-seasonal-theme-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
@@ -315,6 +316,13 @@ export default function Admin() {
             }
           />
           <AdminEventBannerPanel
+            adminToken={
+              localStorage.getItem("admin_token") ||
+              localStorage.getItem("hutaotik_release_admin_token") ||
+              ""
+            }
+          />
+          <AdminSeasonalThemePanel
             adminToken={
               localStorage.getItem("admin_token") ||
               localStorage.getItem("hutaotik_release_admin_token") ||

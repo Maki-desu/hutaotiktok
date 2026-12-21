@@ -18,6 +18,7 @@ import {
   Menu,
   Settings as SettingsIcon,
   Smartphone,
+  Snowflake,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -70,6 +71,8 @@ import {
   useResolvedWebAppDownload,
 } from "@/components/web-app-download-banner";
 import { ScheduledEventBanner } from "@/components/scheduled-event-banner";
+import { FestiveTrim } from "@/components/christmas-snow-overlay";
+import { saveSnowHiddenByUser, useSeasonalTheme } from "@/lib/seasonal-theme";
 import { FirstTimeOnboarding } from "@/components/first-time-onboarding";
 import {
   canOpenPcDownloadsFolder,
@@ -339,6 +342,7 @@ export function Layout({ children }: { children: ReactNode }) {
         : "/",
   );
   const { toast } = useToast();
+  const seasonalTheme = useSeasonalTheme({ poll: false });
 
   useEffect(() => {
     const syncHash = () => {
@@ -714,6 +718,7 @@ export function Layout({ children }: { children: ReactNode }) {
           />
           <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
           <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />
+          <FestiveTrim active={seasonalTheme.festiveActive} />
         </div>
 
         {/* Header row */}
@@ -857,6 +862,43 @@ export function Layout({ children }: { children: ReactNode }) {
                   )}
                 </DropdownMenuItem>
 
+                {seasonalTheme.festiveActive && (
+                  <>
+                    <DropdownMenuSeparator className="my-1.5 bg-border/70" />
+                    <DropdownMenuItem
+                      data-testid="nav-falling-snow-toggle"
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        saveSnowHiddenByUser(!seasonalTheme.snowHiddenByUser);
+                      }}
+                      className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 min-h-[44px] focus:bg-accent/80"
+                    >
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          seasonalTheme.snowActive
+                            ? "border-sky-400/45 bg-sky-500/15 text-sky-300"
+                            : "border-border/70 bg-background/70 text-muted-foreground"
+                        }`}
+                      >
+                        <Snowflake className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold leading-tight text-foreground">
+                          Falling Snow
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
+                          {seasonalTheme.snowActive
+                            ? "Tap to hide snow"
+                            : "Hidden · festive look stays"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                        {seasonalTheme.snowActive ? "On" : "Off"}
+                      </span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+
                 {webMode && (
                   <>
                     <DropdownMenuSeparator className="my-1.5 bg-border/70" />
@@ -914,6 +956,7 @@ export function Layout({ children }: { children: ReactNode }) {
               aria-hidden="true"
               className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25"
             />
+            <FestiveTrim active={seasonalTheme.festiveActive} />
           </div>
 
           <div className="relative z-10 h-full flex flex-col justify-between p-5">

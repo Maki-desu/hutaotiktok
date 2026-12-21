@@ -14,6 +14,8 @@ import {
   onCompanionBrandingChanged,
   resolveEffectiveCompanionBranding,
 } from "@/lib/companion-branding";
+import { ChristmasSnowCanvas, FestiveTrim } from "@/components/christmas-snow-overlay";
+import { useSeasonalTheme } from "@/lib/seasonal-theme";
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.5";
 const DISCORD_INVITE_URL = "https://discord.gg/wu6ndP3Qgf";
@@ -48,6 +50,7 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
     () => resolveEffectiveCompanionBranding().iconSrc,
   );
   const finishedRef = useRef(false);
+  const seasonalTheme = useSeasonalTheme({ poll: false });
 
   const completeSplash = useCallback(() => {
     if (finishedRef.current) return;
@@ -137,7 +140,14 @@ export function SplashIntro({ onFinish }: { onFinish?: () => void }) {
         isFading ? "opacity-0 scale-105 pointer-events-none" : "opacity-100 scale-100"
       }`}
     >
-      <div className="flex flex-col items-center space-y-4">
+      <FestiveTrim active={seasonalTheme.festiveActive} />
+      <ChristmasSnowCanvas
+        active={seasonalTheme.snowActive}
+        intensity={seasonalTheme.snowIntensity}
+        scoped
+        className="z-0"
+      />
+      <div className="relative z-10 flex flex-col items-center space-y-4">
 
         {/* Animated Icon Container with Bouncy Drop & Glowing Outline */}
         <div className="relative group animate-splash-logo">

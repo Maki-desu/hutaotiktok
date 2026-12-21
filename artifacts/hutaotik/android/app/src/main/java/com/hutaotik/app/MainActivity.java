@@ -1900,6 +1900,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void setShareFastLaneTheme(String json) {
+            NativeMediaEngine.saveShareFastLaneThemeJson(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
         public void setDownloadFolderName(String folderName) {
             NativeMediaEngine.saveDownloadFolderName(MainActivity.this, folderName);
         }

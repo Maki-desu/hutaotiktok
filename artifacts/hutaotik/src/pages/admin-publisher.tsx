@@ -64,6 +64,7 @@ import { AdminDownloaderStatusPanel } from "@/components/admin-downloader-status
 import { AdminDownloaderNotesPanel } from "@/components/admin-downloader-notes-panel";
 import { AdminPollsPanel } from "@/components/admin-polls-panel";
 import { AdminEventBannerPanel } from "@/components/admin-event-banner-panel";
+import { AdminSeasonalThemePanel } from "@/components/admin-seasonal-theme-panel";
 import {
   AdminWebEditionPanel,
   type WebEditionSettingsPayload,
@@ -2247,6 +2248,7 @@ export default function AdminPublisher() {
               <TabsContent value="polls-events" className="mt-4 space-y-5">
                 <AdminPollsPanel adminToken={token} getAdminHeaders={getAdminHeaders} />
                 <AdminEventBannerPanel adminToken={token} getAdminHeaders={getAdminHeaders} />
+                <AdminSeasonalThemePanel adminToken={token} getAdminHeaders={getAdminHeaders} />
               </TabsContent>
 
               {/* ── TAB: DOWNLOAD OPTIONS STATUS & NOTES ─────────────── */}

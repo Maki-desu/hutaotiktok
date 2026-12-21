@@ -24,6 +24,7 @@ import {
   type CompanionCharacterId,
 } from "@/lib/companion-character";
 import { applyThemeCustomization } from "@/lib/theme-customization";
+import { syncShareFastLaneThemeToAndroid } from "@/lib/share-fast-lane";
 import {
   loadUiStyle,
   saveUiStyle,
@@ -97,6 +98,7 @@ export function FirstTimeOnboarding() {
         applyThemeCustomization(charTheme);
       }
     }
+    syncShareFastLaneThemeToAndroid();
   };
 
   const handleToggleThemeSync = (checked: boolean) => {
@@ -106,6 +108,7 @@ export function FirstTimeOnboarding() {
       const charTheme = getCompanionTheme(selectedCompanion);
       if (charTheme) applyThemeCustomization(charTheme);
     }
+    syncShareFastLaneThemeToAndroid();
   };
 
   const handleSelectStyle = (nextStyle: UiStyle) => {

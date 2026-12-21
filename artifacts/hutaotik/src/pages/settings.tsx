@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Share2,
   Smile,
+  Snowflake,
   Sparkles,
   Trash2,
   Type,
@@ -91,6 +92,7 @@ import {
 } from "@/lib/display-scale";
 import { useToast } from "@/hooks/use-toast";
 import { useHutaoMediaPicker } from "@/components/hutaotik-media-picker";
+import { saveSnowHiddenByUser, useSeasonalTheme } from "@/lib/seasonal-theme";
 import {
   applyExternalAppIdentity,
   loadExternalIdentitySync,
@@ -178,6 +180,7 @@ import {
   FAST_LANE_DEFAULT_QUALITY_OPTIONS,
   loadShareFastLanePrefs,
   saveShareFastLanePrefs,
+  syncShareFastLaneThemeToAndroid,
   type FastLaneDefaultQuality,
   type ShareFastLanePrefs,
 } from "@/lib/share-fast-lane";
@@ -310,6 +313,7 @@ const UI_STYLE_PREVIEW_SWATCHES: Record<UiStyle, string> = {
 };
 
 export default function Settings() {
+  const seasonalTheme = useSeasonalTheme({ poll: false });
   const [customization, setCustomization] = useState<ThemeCustomization | null>(
     () => loadThemeCustomization(),
   );
@@ -513,6 +517,7 @@ export default function Settings() {
       applyThemeCustomization(next);
       setCustomization(next);
       setSaveError(null);
+      syncShareFastLaneThemeToAndroid();
     } catch (error) {
       console.error("Could not save the selected color theme.", error);
       setSaveError("Could not save theme.");
@@ -524,6 +529,7 @@ export default function Settings() {
       clearThemeCustomization();
       setCustomization(null);
       setSaveError(null);
+      syncShareFastLaneThemeToAndroid();
       toast({ title: "Theme reset to Ember" });
     } catch (error) {
       console.error("Could not reset color theme.", error);
@@ -749,6 +755,7 @@ export default function Settings() {
         setSaveError(null);
       }
     }
+    syncShareFastLaneThemeToAndroid();
   };
   const toggleCompanionThemeSync = (enabled: boolean) => {
     const saved = saveCompanionThemeSync(enabled);
@@ -759,10 +766,12 @@ export default function Settings() {
         updateCustomization(companionTheme);
       }
     }
+    syncShareFastLaneThemeToAndroid();
   };
   const toggleCompanionBrandingSync = (enabled: boolean) => {
     const saved = saveCompanionBrandingSync(enabled);
     setCompanionBrandingSync(saved);
+    syncShareFastLaneThemeToAndroid();
   };
   const toggleExternalIdentitySync = (enabled: boolean) => {
     const saved = saveExternalIdentitySync(enabled);
@@ -1029,6 +1038,40 @@ export default function Settings() {
                 aria-label="Match banner and icon to character"
               />
             </div>
+
+            {seasonalTheme.festiveActive && (
+              <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-sky-400/25 bg-sky-500/[0.06] px-3 py-2">
+                <label
+                  htmlFor="seasonal-falling-snow-switch"
+                  className="flex cursor-pointer items-start gap-2.5"
+                >
+                  <Snowflake className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                  <span className="space-y-0.5">
+                    <span className="block text-xs font-medium text-foreground">
+                      Falling Snow
+                    </span>
+                    <span className="block text-[11px] leading-tight text-muted-foreground">
+                      Hide or show falling snowflakes. Festive accents stay on while the admin Christmas event is active.
+                    </span>
+                  </span>
+                </label>
+                <Switch
+                  id="seasonal-falling-snow-switch"
+                  data-testid="seasonal-falling-snow-switch"
+                  checked={!seasonalTheme.snowHiddenByUser}
+                  onCheckedChange={(checked) => {
+                    saveSnowHiddenByUser(!checked);
+                    toast({
+                      title: checked ? "Falling snow shown" : "Falling snow hidden",
+                      description: checked
+                        ? "Snowflakes are falling over your theme."
+                        : "Festive accents remain active.",
+                    });
+                  }}
+                  aria-label="Toggle falling snow"
+                />
+              </div>
+            )}
 
             <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2">
               <label
@@ -2430,6 +2473,7 @@ export default function Settings() {
                     type="button"
                     data-testid="fast-lane-native-test-btn"
                     onClick={() => {
+                      syncShareFastLaneThemeToAndroid();
                       const launched = (
                         window as Window & {
                           AndroidStorageBridge?: {

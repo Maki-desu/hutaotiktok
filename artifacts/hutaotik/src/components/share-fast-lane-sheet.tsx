@@ -23,6 +23,23 @@ import {
 } from "@/lib/share-fast-lane";
 import { fetchTwitterFromFx } from "@/lib/twitter-fx";
 import { getStoredFolderName } from "@/lib/download-folder";
+import {
+  getCompanionCharacterMeta,
+  loadCompanionCharacter,
+  loadCompanionThemeSync,
+  onCompanionCharacterChanged,
+  type CompanionCharacterId,
+} from "@/lib/companion-character";
+import {
+  loadCompanionBrandingSync,
+  loadCustomCompanionBrandingAssets,
+  onCompanionBrandingChanged,
+  resolveEffectiveCompanionBranding,
+  type CustomCompanionBrandingMap,
+} from "@/lib/companion-branding";
+import { loadThemeCustomization } from "@/lib/theme-customization";
+import { ChristmasSnowCanvas, FestiveTrim } from "@/components/christmas-snow-overlay";
+import { useSeasonalTheme } from "@/lib/seasonal-theme";
 import { useToast } from "@/hooks/use-toast";
 
 export interface ShareFastLanePreset {
@@ -145,16 +162,40 @@ export function ShareFastLaneSheet({
   onQueuedBackgroundSave,
 }: ShareFastLaneSheetProps) {
   const { toast } = useToast();
+  const seasonalTheme = useSeasonalTheme({ poll: false });
   const [urlInput, setUrlInput] = useState(initialUrl);
   const [resolving, setResolving] = useState(false);
   const [liveMeta, setLiveMeta] = useState<{
     url: string;
     meta: ShareFastLaneMediaMeta;
   } | null>(null);
+  const [companionId, setCompanionId] = useState<CompanionCharacterId>(() =>
+    loadCompanionCharacter(),
+  );
+  const [brandingSync, setBrandingSync] = useState<boolean>(() =>
+    loadCompanionBrandingSync(),
+  );
+  const [customBranding, setCustomBranding] = useState<CustomCompanionBrandingMap>({});
+  const [brandingTick, setBrandingTick] = useState(0);
+
+  useEffect(() => {
+    const unsubChar = onCompanionCharacterChanged((next) => setCompanionId(next));
+    const unsubBranding = onCompanionBrandingChanged(() => {
+      setBrandingSync(loadCompanionBrandingSync());
+      setBrandingTick((n) => n + 1);
+    });
+    return () => {
+      unsubChar();
+      unsubBranding();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setUrlInput(initialUrl);
+    setCompanionId(loadCompanionCharacter());
+    setBrandingSync(loadCompanionBrandingSync());
+    void loadCustomCompanionBrandingAssets().then(setCustomBranding);
   }, [open, initialUrl]);
 
   useEffect(() => {
@@ -285,6 +326,34 @@ export function ShareFastLaneSheet({
     onClose();
   };
 
+  const companionMeta = getCompanionCharacterMeta(companionId);
+  const isCharacterActive = companionMeta.id !== "off";
+  const themeSyncEnabled = loadCompanionThemeSync();
+  const activeTheme =
+    loadThemeCustomization() ??
+    (themeSyncEnabled && companionMeta.theme ? companionMeta.theme : null);
+  const effectiveBranding =
+    brandingSync && isCharacterActive
+      ? resolveEffectiveCompanionBranding(
+          companionMeta.id,
+          true,
+          undefined,
+          customBranding,
+        )
+      : null;
+  void brandingTick;
+
+  const sheetSurfaceStyle = activeTheme
+    ? {
+        background: activeTheme.gradientEnabled
+          ? `linear-gradient(155deg, ${activeTheme.background} 0%, ${activeTheme.background} 52%, ${activeTheme.gradientEnd} 100%)`
+          : activeTheme.background,
+        borderColor: `${activeTheme.accent}52`,
+      }
+    : undefined;
+
+  const bannerFadeColor = activeTheme?.background ?? "#121216";
+
   const content = (
     <div
       className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center sm:p-4"
@@ -303,40 +372,87 @@ export function ShareFastLaneSheet({
         aria-modal="true"
         aria-labelledby="fast-lane-sheet-title"
         data-testid="share-fast-lane-sheet"
-        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border border-[#27272e] bg-[#121216] px-5 pt-2.5 pb-5 text-zinc-100 shadow-2xl"
+        data-companion={companionMeta.id}
+        style={sheetSurfaceStyle}
+        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-x-hidden overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border border-border bg-card text-foreground shadow-2xl"
       >
-        <div
-          aria-hidden="true"
-          className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-700"
+        {effectiveBranding?.bannerSrc && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden"
+          >
+            <img
+              src={effectiveBranding.bannerSrc}
+              alt=""
+              className="h-full w-full object-cover opacity-40"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background: `linear-gradient(180deg, transparent 0%, ${bannerFadeColor}b3 58%, ${bannerFadeColor} 100%)`,
+              }}
+            />
+          </div>
+        )}
+
+        <FestiveTrim active={seasonalTheme.festiveActive} />
+        <ChristmasSnowCanvas
+          active={seasonalTheme.snowActive}
+          intensity={seasonalTheme.snowIntensity}
+          scoped
+          className="z-20"
         />
+
+        <div className="relative z-10 px-5 pt-2.5 pb-5">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-3 h-1 w-10 rounded-full bg-primary/50"
+          />
 
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{
-                backgroundColor: target?.accentColor ?? "#f97316",
-              }}
-            />
-            <span
-              id="fast-lane-sheet-title"
-              className="truncate text-xs font-bold text-zinc-100"
-            >
-              {target?.label ?? "Unsupported Link"}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-md border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-primary uppercase">
-              <Sparkles className="h-2.5 w-2.5" />
-              {previewMeta?.isGif ? "Animated GIF" : "Fast Lane"}
-            </span>
+            {effectiveBranding?.iconSrc ? (
+              <img
+                src={effectiveBranding.iconSrc}
+                alt={companionMeta.name}
+                className="h-7 w-7 shrink-0 rounded-lg border border-primary/45 object-cover shadow-xs"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: target?.accentColor ?? activeTheme?.accent ?? "#f97316",
+                }}
+              />
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  id="fast-lane-sheet-title"
+                  className="truncate text-xs font-bold text-foreground"
+                >
+                  {target?.label ?? "Unsupported Link"}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-primary uppercase">
+                  <Sparkles className="h-2.5 w-2.5" />
+                  {previewMeta?.isGif ? "Animated GIF" : "Fast Lane"}
+                </span>
+              </div>
+              {isCharacterActive && (
+                <p className="truncate text-[10px] font-semibold text-primary">
+                  {companionMeta.name} theme
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"
             data-testid="fast-lane-close-btn"
             aria-label="Close Fast Lane sheet"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900/90 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100 cursor-pointer"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/80 bg-secondary/80 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground cursor-pointer backdrop-blur-xs"
           >
             <X className="h-4 w-4" />
           </button>
@@ -355,7 +471,7 @@ export function ShareFastLaneSheet({
                 className={`h-8 rounded-xl border px-2 text-[11px] font-semibold transition-all cursor-pointer truncate ${
                   active
                     ? "border-primary bg-primary/15 text-primary"
-                    : "border-[#27272e] bg-[#1a1a20] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                    : "border-border/80 bg-secondary/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                 }`}
               >
                 {preset.label}
@@ -365,8 +481,8 @@ export function ShareFastLaneSheet({
         </div>
 
         {/* Editable Shared URL bar */}
-        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#27272e] bg-[#18181d] px-3 py-1.5">
-          <Link2 className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-border/80 bg-secondary/60 px-3 py-1.5 backdrop-blur-xs">
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
             type="url"
             value={urlInput}
@@ -374,12 +490,12 @@ export function ShareFastLaneSheet({
             aria-label="Shared video link"
             data-testid="fast-lane-url-input"
             placeholder="Paste a TikTok, Instagram, YouTube, or X link…"
-            className="w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
+            className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
         </div>
 
         {/* Compact Preview Card */}
-        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-[#27272e] bg-[#18181f] p-2.5">
+        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-primary/25 bg-card/75 p-2.5 backdrop-blur-xs">
           <div
             className="relative flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10"
             style={{
@@ -415,12 +531,12 @@ export function ShareFastLaneSheet({
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 text-sm font-bold leading-snug text-zinc-100">
+            <p className="line-clamp-2 text-sm font-bold leading-snug text-foreground">
               {target
                 ? previewMeta?.title ?? `${target.label} Link Ready`
                 : "Paste a supported video or photo link"}
             </p>
-            <p className="mt-0.5 truncate text-xs text-zinc-400">
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
               {target
                 ? resolving
                   ? "Checking formats…"
@@ -437,7 +553,7 @@ export function ShareFastLaneSheet({
         {/* Quality Picker Chips */}
         {target ? (
           <div className="mt-3.5">
-            <p className="mb-2 text-[11px] font-bold tracking-wider text-zinc-400 uppercase">
+            <p className="mb-2 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
               Quality &amp; Format
             </p>
             <div
@@ -455,8 +571,8 @@ export function ShareFastLaneSheet({
                     onClick={() => setSelectedQualityId(option.id)}
                     className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
                       selected
-                        ? "border-primary bg-primary/15 text-zinc-100 shadow-xs"
-                        : "border-[#2a2a33] bg-[#1a1a21] text-zinc-300 hover:border-zinc-600"
+                        ? "border-primary bg-primary/15 text-foreground shadow-xs"
+                        : "border-border/80 bg-secondary/65 text-foreground/85 hover:border-primary/40"
                     }`}
                   >
                     <span className="min-w-0">
@@ -466,7 +582,7 @@ export function ShareFastLaneSheet({
                         )}
                         <span className="truncate">{option.label}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[10px] text-zinc-400">
+                      <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
                         {option.sublabel}
                       </span>
                     </span>
@@ -496,7 +612,7 @@ export function ShareFastLaneSheet({
             data-testid="fast-lane-open-app-btn"
             disabled={!urlInput.trim()}
             onClick={handleOpenApp}
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#2f2f38] bg-[#1c1c23] px-3.5 text-xs font-bold text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white disabled:opacity-45 cursor-pointer"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-secondary/75 px-3.5 text-xs font-bold text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-45 cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Open App</span>
@@ -511,6 +627,7 @@ export function ShareFastLaneSheet({
             <Download className="h-4 w-4" />
             <span>Save in Background</span>
           </button>
+        </div>
         </div>
       </div>
     </div>

@@ -5,6 +5,21 @@ import { isYouTubeUrl } from "@/lib/youtube-url";
 import { isRedditUrl } from "@/lib/reddit-url";
 import { isThreadsUrl } from "@/lib/threads-url";
 import { isTeraboxUrl } from "@/lib/terabox-url";
+import {
+  getCompanionCharacterMeta,
+  getCompanionTheme,
+  loadCompanionCharacter,
+  loadCompanionThemeSync,
+} from "@/lib/companion-character";
+import {
+  loadCompanionBrandingSync,
+  resolveEffectiveCompanionBranding,
+} from "@/lib/companion-branding";
+import { loadThemeCustomization } from "@/lib/theme-customization";
+import {
+  getEffectiveSeasonalTheme,
+  type SnowIntensity,
+} from "@/lib/seasonal-theme";
 
 export type ShareFastLanePlatform =
   | "tiktok"
@@ -23,6 +38,21 @@ export interface ShareFastLanePrefs {
   enabled: boolean;
   defaultQuality: FastLaneDefaultQuality;
   autoSaveOnShare: boolean;
+}
+
+export interface ShareFastLaneThemePayload {
+  characterId: string;
+  characterName: string;
+  accent: string;
+  background: string;
+  gradientEnabled: boolean;
+  gradientEnd: string;
+  brandingSync: boolean;
+  bannerPath: string | null;
+  iconPath: string | null;
+  christmasEnabled: boolean;
+  snowIntensity: SnowIntensity;
+  snowEnabled: boolean;
 }
 
 export interface FastLaneQualityOption {
@@ -75,6 +105,7 @@ export const FAST_LANE_DEFAULT_QUALITY_OPTIONS: ReadonlyArray<{
 interface NativeShareFastLaneBridge {
   getShareFastLanePrefs?: () => string;
   setShareFastLanePrefs?: (json: string) => void;
+  setShareFastLaneTheme?: (json: string) => void;
   launchShareFastLaneSample?: (url: string) => boolean;
 }
 
@@ -183,6 +214,69 @@ export function saveShareFastLanePrefs(
   return next;
 }
 
+const DEFAULT_FAST_LANE_THEME_COLORS = {
+  accent: "#f97316",
+  background: "#0a0a0a",
+  gradientEnabled: false,
+  gradientEnd: "#7c2d12",
+} as const;
+
+export function toRelativeBrandingAssetPath(src: string | null | undefined): string | null {
+  if (!src) return null;
+  const trimmed = src.trim();
+  if (!trimmed) return null;
+  if (/^(data|blob|https?|file|content):/i.test(trimmed)) return null;
+  if (trimmed.includes("..") || trimmed.includes("\\")) return null;
+  const marker = "companion-branding/";
+  const idx = trimmed.indexOf(marker);
+  if (idx === -1) return null;
+  const rel = trimmed.slice(idx).replace(/[?#].*$/, "");
+  return rel || null;
+}
+
+export function buildShareFastLaneThemePayload(): ShareFastLaneThemePayload {
+  const charId = loadCompanionCharacter();
+  const meta = getCompanionCharacterMeta(charId);
+  const themeSync = loadCompanionThemeSync();
+  const brandingSync = loadCompanionBrandingSync();
+  const savedTheme = loadThemeCustomization();
+  const fallbackTheme =
+    themeSync && meta.theme ? meta.theme : DEFAULT_FAST_LANE_THEME_COLORS;
+  const resolvedTheme = savedTheme ?? fallbackTheme;
+  const effectiveBranding =
+    brandingSync && meta.id !== "off"
+      ? resolveEffectiveCompanionBranding(meta.id, true)
+      : null;
+
+  const seasonal = getEffectiveSeasonalTheme();
+
+  return {
+    characterId: meta.id,
+    characterName: meta.id === "off" ? "" : meta.name,
+    accent: resolvedTheme.accent,
+    background: resolvedTheme.background,
+    gradientEnabled: resolvedTheme.gradientEnabled,
+    gradientEnd: resolvedTheme.gradientEnd,
+    brandingSync: brandingSync && meta.id !== "off",
+    bannerPath: toRelativeBrandingAssetPath(effectiveBranding?.bannerSrc),
+    iconPath: toRelativeBrandingAssetPath(effectiveBranding?.iconSrc),
+    christmasEnabled: seasonal.festiveActive,
+    snowIntensity: seasonal.snowIntensity,
+    snowEnabled: seasonal.snowActive,
+  };
+}
+
+export function syncShareFastLaneThemeToAndroid(): void {
+  const bridge = getNativeShareBridge();
+  if (bridge?.setShareFastLaneTheme) {
+    try {
+      bridge.setShareFastLaneTheme(JSON.stringify(buildShareFastLaneThemePayload()));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function syncShareFastLanePrefsToAndroid(): void {
   const prefs = loadShareFastLanePrefs();
   const bridge = getNativeShareBridge();
@@ -193,6 +287,7 @@ export function syncShareFastLanePrefsToAndroid(): void {
       /* ignore */
     }
   }
+  syncShareFastLaneThemeToAndroid();
 }
 
 export function onShareFastLanePrefsChanged(

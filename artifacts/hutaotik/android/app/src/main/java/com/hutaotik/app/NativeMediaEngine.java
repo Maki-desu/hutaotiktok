@@ -2,6 +2,7 @@ package com.hutaotik.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.net.Uri;
 import android.util.Log;
 
@@ -61,6 +62,18 @@ public final class NativeMediaEngine {
     public static final String KEY_FAST_LANE_ENABLED = "fast_lane_enabled";
     public static final String KEY_DEFAULT_QUALITY = "default_quality";
     public static final String KEY_AUTO_SAVE_ON_SHARE = "auto_save_on_share";
+    public static final String KEY_THEME_CHARACTER_ID = "theme_character_id";
+    public static final String KEY_THEME_CHARACTER_NAME = "theme_character_name";
+    public static final String KEY_THEME_ACCENT = "theme_accent";
+    public static final String KEY_THEME_BACKGROUND = "theme_background";
+    public static final String KEY_THEME_GRADIENT_ENABLED = "theme_gradient_enabled";
+    public static final String KEY_THEME_GRADIENT_END = "theme_gradient_end";
+    public static final String KEY_THEME_BRANDING_SYNC = "theme_branding_sync";
+    public static final String KEY_THEME_BANNER_PATH = "theme_banner_path";
+    public static final String KEY_THEME_ICON_PATH = "theme_icon_path";
+    public static final String KEY_THEME_CHRISTMAS_ENABLED = "theme_christmas_enabled";
+    public static final String KEY_THEME_SNOW_INTENSITY = "theme_snow_intensity";
+    public static final String KEY_THEME_SNOW_ENABLED = "theme_snow_enabled";
     public static final String FOLDER_NAME_PREF = "download_folder_name";
 
     private static final ExecutorService NATIVE_TOOLS_INIT_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -184,6 +197,331 @@ public final class NativeMediaEngine {
                 .apply();
         } catch (JSONException ignored) {
         }
+    }
+
+    public static final class ShareFastLaneTheme {
+        public final String characterId;
+        public final String characterName;
+        public final int accentColor;
+        public final int backgroundColor;
+        public final boolean gradientEnabled;
+        public final int gradientEndColor;
+        public final boolean brandingSync;
+        public final String bannerAssetPath;
+        public final String iconAssetPath;
+        public final boolean christmasEnabled;
+        public final String snowIntensity;
+        public final boolean snowEnabled;
+
+        public ShareFastLaneTheme(
+            String characterId,
+            String characterName,
+            int accentColor,
+            int backgroundColor,
+            boolean gradientEnabled,
+            int gradientEndColor,
+            boolean brandingSync,
+            String bannerAssetPath,
+            String iconAssetPath
+        ) {
+            this(
+                characterId,
+                characterName,
+                accentColor,
+                backgroundColor,
+                gradientEnabled,
+                gradientEndColor,
+                brandingSync,
+                bannerAssetPath,
+                iconAssetPath,
+                false,
+                "normal",
+                false
+            );
+        }
+
+        public ShareFastLaneTheme(
+            String characterId,
+            String characterName,
+            int accentColor,
+            int backgroundColor,
+            boolean gradientEnabled,
+            int gradientEndColor,
+            boolean brandingSync,
+            String bannerAssetPath,
+            String iconAssetPath,
+            boolean christmasEnabled,
+            String snowIntensity,
+            boolean snowEnabled
+        ) {
+            this.characterId = characterId != null ? characterId : "hutao";
+            this.characterName = characterName != null ? characterName : "";
+            this.accentColor = accentColor;
+            this.backgroundColor = backgroundColor;
+            this.gradientEnabled = gradientEnabled;
+            this.gradientEndColor = gradientEndColor;
+            this.brandingSync = brandingSync;
+            this.bannerAssetPath = bannerAssetPath;
+            this.iconAssetPath = iconAssetPath;
+            this.christmasEnabled = christmasEnabled;
+            this.snowIntensity = normalizeSnowIntensity(snowIntensity);
+            this.snowEnabled = christmasEnabled && snowEnabled;
+        }
+
+        public boolean hasActiveCharacter() {
+            return characterId != null && !characterId.isEmpty()
+                && !"off".equals(characterId) && !"default".equals(characterId);
+        }
+    }
+
+    private static String normalizeSnowIntensity(String raw) {
+        if (raw == null) return "normal";
+        String clean = raw.trim().toLowerCase(Locale.US);
+        if ("gentle".equals(clean) || "heavy".equals(clean)) {
+            return clean;
+        }
+        return "normal";
+    }
+
+    private static int parseHexColorOrDefault(String raw, int fallback) {
+        if (raw == null) return fallback;
+        String clean = raw.trim();
+        if (!clean.matches("^#[0-9a-fA-F]{6}$")) return fallback;
+        try {
+            return Color.parseColor(clean);
+        } catch (IllegalArgumentException ignored) {
+            return fallback;
+        }
+    }
+
+    private static String normalizeHexColor(String raw) {
+        if (raw == null) return null;
+        String clean = raw.trim();
+        return clean.matches("^#[0-9a-fA-F]{6}$") ? clean : null;
+    }
+
+    private static String sanitizeBrandingAssetPath(String raw) {
+        if (raw == null) return null;
+        String clean = raw.trim();
+        if (clean.isEmpty()) return null;
+        if (clean.startsWith("/") || clean.contains("..") || clean.contains("\\")) return null;
+        if (!clean.startsWith("companion-branding/") && !clean.startsWith("companions/")) return null;
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        return clean.isEmpty() ? null : clean;
+    }
+
+    private static ShareFastLaneTheme lookupBuiltInCharacterTheme(String rawCharId) {
+        String id = rawCharId == null ? "" : rawCharId.trim().toLowerCase(Locale.US);
+        switch (id) {
+            case "lily":
+                return builtIn("lily", "Lily", "#a78bfa", "#0d0b14", true, "#1e1633");
+            case "robin":
+                return builtIn("robin", "Robin", "#818cf8", "#0b0d17", true, "#1c203d");
+            case "yangyang":
+                return builtIn("yangyang", "Yangyang", "#38bdf8", "#08111a", true, "#102a42");
+            case "phrolova":
+                return builtIn("phrolova", "Phrolova", "#e11d48", "#14080b", true, "#2d0e17");
+            case "furina":
+                return builtIn("furina", "Furina", "#2563eb", "#070c19", true, "#10204a");
+            case "sandrone":
+                return builtIn("sandrone", "Sandrone", "#c98a5b", "#140f0c", true, "#2d1e16");
+            case "perlica":
+                return builtIn("perlica", "Perlica", "#facc15", "#12110a", true, "#2b2610");
+            case "frieren":
+                return builtIn("frieren", "Frieren", "#e2e8f0", "#0f1116", true, "#232936");
+            case "denia":
+                return builtIn("denia", "Denia", "#f472b6", "#140b12", true, "#2b1528");
+            case "columbina":
+                return builtIn("columbina", "Columbina", "#d946ef", "#130916", true, "#2b1233");
+            case "hutao":
+                return builtIn("hutao", "Hu Tao", "#f97316", "#0a0a0a", false, "#7c2d12");
+            case "yaemiko":
+                return builtIn("yaemiko", "Yae Miko", "#fb7185", "#160a14", true, "#33122c");
+            case "zibai":
+                return builtIn("zibai", "Zibai", "#34d399", "#081410", true, "#123026");
+            case "linnea":
+                return builtIn("linnea", "Linnea", "#fda4af", "#160c0f", true, "#321821");
+            case "kurumi":
+                return builtIn("kurumi", "Kurumi", "#dc2626", "#120608", true, "#2e0a10");
+            case "eula":
+                return builtIn("eula", "Eula", "#67e8f9", "#07111c", true, "#102842");
+            case "yoimiya":
+                return builtIn("yoimiya", "Yoimiya", "#fb923c", "#1a0d08", true, "#35180d");
+            case "shorekeeper":
+                return builtIn("shorekeeper", "Shorekeeper", "#60a5fa", "#060b18", true, "#0f1e3d");
+            case "phoebe":
+                return builtIn("phoebe", "Phoebe", "#fbbf24", "#080d1a", true, "#152347");
+            case "si":
+                return builtIn("si", "Si", "#4ade80", "#07140d", true, "#102e1f");
+            case "sigrika":
+                return builtIn("sigrika", "Sigrika", "#f59e0b", "#120d1a", true, "#26183b");
+            case "hiyuki":
+                return builtIn("hiyuki", "Hiyuki", "#f43f5e", "#0b0e16", true, "#28101c");
+            case "iroha":
+                return builtIn("iroha", "Iroha", "#2dd4bf", "#090c18", true, "#171c3a");
+            case "aemeath":
+                return builtIn("aemeath", "Aemeath", "#ec4899", "#110a1a", true, "#1e1638");
+            case "mornye":
+                return builtIn("mornye", "Mornye", "#a5b4fc", "#080b1a", true, "#161e40");
+            case "cyrene":
+                return builtIn("cyrene", "Cyrene", "#e879f9", "#12081c", true, "#2a123d");
+            case "skirk":
+                return builtIn("skirk", "Skirk", "#8b5cf6", "#070816", true, "#1b123b");
+            case "citlali":
+                return builtIn("citlali", "Citlali", "#f0abfc", "#0e0918", true, "#26183f");
+            case "off":
+            case "default":
+                return new ShareFastLaneTheme(
+                    "off",
+                    "",
+                    Color.parseColor("#f97316"),
+                    Color.parseColor("#0a0a0a"),
+                    false,
+                    Color.parseColor("#7c2d12"),
+                    false,
+                    null,
+                    null
+                );
+            default:
+                return null;
+        }
+    }
+
+    private static ShareFastLaneTheme builtIn(
+        String id,
+        String name,
+        String accent,
+        String bg,
+        boolean gradientEnabled,
+        String gradientEnd
+    ) {
+        return new ShareFastLaneTheme(
+            id,
+            name,
+            Color.parseColor(accent),
+            Color.parseColor(bg),
+            gradientEnabled,
+            Color.parseColor(gradientEnd),
+            true,
+            "companion-branding/" + id + "/banner-1.jpg",
+            "companion-branding/" + id + "/icon-1.jpg"
+        );
+    }
+
+    public static void saveShareFastLaneThemeJson(Context context, String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(rawJson);
+            String charId = obj.optString("characterId", "hutao").trim().toLowerCase(Locale.US);
+            if (charId.isEmpty()) charId = "hutao";
+            String charName = obj.optString("characterName", "").trim();
+            String accent = normalizeHexColor(obj.optString("accent", null));
+            String bg = normalizeHexColor(obj.optString("background", null));
+            boolean gradientEnabled = obj.optBoolean("gradientEnabled", false);
+            String gradientEnd = normalizeHexColor(obj.optString("gradientEnd", null));
+            boolean brandingSync = obj.optBoolean("brandingSync", true);
+            String bannerPath = sanitizeBrandingAssetPath(obj.optString("bannerPath", null));
+            String iconPath = sanitizeBrandingAssetPath(obj.optString("iconPath", null));
+            boolean christmasEnabled = obj.optBoolean("christmasEnabled", false);
+            String snowIntensity = normalizeSnowIntensity(obj.optString("snowIntensity", "normal"));
+            boolean snowEnabled = christmasEnabled && obj.optBoolean("snowEnabled", christmasEnabled);
+
+            SharedPreferences.Editor editor = fastLanePrefs(context).edit()
+                .putString(KEY_THEME_CHARACTER_ID, charId)
+                .putString(KEY_THEME_CHARACTER_NAME, charName)
+                .putBoolean(KEY_THEME_GRADIENT_ENABLED, gradientEnabled)
+                .putBoolean(KEY_THEME_BRANDING_SYNC, brandingSync)
+                .putBoolean(KEY_THEME_CHRISTMAS_ENABLED, christmasEnabled)
+                .putString(KEY_THEME_SNOW_INTENSITY, snowIntensity)
+                .putBoolean(KEY_THEME_SNOW_ENABLED, snowEnabled);
+
+            if (accent != null) editor.putString(KEY_THEME_ACCENT, accent);
+            else editor.remove(KEY_THEME_ACCENT);
+            if (bg != null) editor.putString(KEY_THEME_BACKGROUND, bg);
+            else editor.remove(KEY_THEME_BACKGROUND);
+            if (gradientEnd != null) editor.putString(KEY_THEME_GRADIENT_END, gradientEnd);
+            else editor.remove(KEY_THEME_GRADIENT_END);
+            if (bannerPath != null) editor.putString(KEY_THEME_BANNER_PATH, bannerPath);
+            else editor.remove(KEY_THEME_BANNER_PATH);
+            if (iconPath != null) editor.putString(KEY_THEME_ICON_PATH, iconPath);
+            else editor.remove(KEY_THEME_ICON_PATH);
+
+            editor.apply();
+        } catch (JSONException ignored) {
+        }
+    }
+
+    public static ShareFastLaneTheme resolveShareFastLaneTheme(Context context) {
+        SharedPreferences sp = fastLanePrefs(context);
+        String savedCharId = sp.getString(KEY_THEME_CHARACTER_ID, null);
+        String charId;
+        if (savedCharId != null && !savedCharId.trim().isEmpty()) {
+            charId = savedCharId.trim().toLowerCase(Locale.US);
+        } else {
+            String launcherChar = context.getApplicationContext()
+                .getSharedPreferences("HutaoTikPrefs", Context.MODE_PRIVATE)
+                .getString("active_launcher_character_id", "default");
+            charId = (launcherChar != null && !launcherChar.trim().isEmpty() && !"default".equals(launcherChar))
+                ? launcherChar.trim().toLowerCase(Locale.US)
+                : "hutao";
+        }
+
+        ShareFastLaneTheme builtIn = lookupBuiltInCharacterTheme(charId);
+        if (builtIn == null) {
+            builtIn = lookupBuiltInCharacterTheme("hutao");
+        }
+
+        String savedName = sp.getString(KEY_THEME_CHARACTER_NAME, null);
+        String charName = (savedName != null && !savedName.isEmpty())
+            ? savedName
+            : ("off".equals(charId) ? "" : builtIn.characterName);
+
+        boolean hasSyncedColors = sp.contains(KEY_THEME_ACCENT) || sp.contains(KEY_THEME_BACKGROUND);
+        int accent = parseHexColorOrDefault(sp.getString(KEY_THEME_ACCENT, null), builtIn.accentColor);
+        int bg = parseHexColorOrDefault(sp.getString(KEY_THEME_BACKGROUND, null), builtIn.backgroundColor);
+        boolean gradientEnabled = hasSyncedColors
+            ? sp.getBoolean(KEY_THEME_GRADIENT_ENABLED, builtIn.gradientEnabled)
+            : builtIn.gradientEnabled;
+        int gradientEnd = parseHexColorOrDefault(sp.getString(KEY_THEME_GRADIENT_END, null), builtIn.gradientEndColor);
+        boolean brandingSync = sp.contains(KEY_THEME_BRANDING_SYNC)
+            ? sp.getBoolean(KEY_THEME_BRANDING_SYNC, builtIn.brandingSync)
+            : builtIn.brandingSync;
+
+        if ("off".equals(charId)) {
+            brandingSync = false;
+            charName = "";
+        }
+
+        String bannerPath = null;
+        String iconPath = null;
+        if (brandingSync && !"off".equals(charId)) {
+            bannerPath = sanitizeBrandingAssetPath(sp.getString(KEY_THEME_BANNER_PATH, null));
+            iconPath = sanitizeBrandingAssetPath(sp.getString(KEY_THEME_ICON_PATH, null));
+            if (bannerPath == null) bannerPath = "companion-branding/" + charId + "/banner-1.jpg";
+            if (iconPath == null) iconPath = "companion-branding/" + charId + "/icon-1.jpg";
+        }
+
+        boolean christmasEnabled = sp.getBoolean(KEY_THEME_CHRISTMAS_ENABLED, false);
+        String snowIntensity = normalizeSnowIntensity(sp.getString(KEY_THEME_SNOW_INTENSITY, "normal"));
+        boolean snowEnabled = christmasEnabled && sp.getBoolean(KEY_THEME_SNOW_ENABLED, christmasEnabled);
+
+        return new ShareFastLaneTheme(
+            charId,
+            charName,
+            accent,
+            bg,
+            gradientEnabled,
+            gradientEnd,
+            brandingSync,
+            bannerPath,
+            iconPath,
+            christmasEnabled,
+            snowIntensity,
+            snowEnabled
+        );
     }
 
     public static void saveDownloadFolderName(Context context, String folderName) {

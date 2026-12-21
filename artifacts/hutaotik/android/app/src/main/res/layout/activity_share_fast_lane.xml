@@ -6,220 +6,305 @@
     android:clickable="true"
     android:focusable="true">
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/fast_lane_sheet"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:background="@drawable/fast_lane_sheet_bg"
         android:clickable="true"
-        android:focusable="true"
-        android:orientation="vertical"
-        android:paddingStart="18dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="18dp"
-        android:paddingBottom="20dp">
+        android:focusable="true">
 
-        <!-- Drag handle -->
+        <!-- Character theme atmospheric banner backdrop -->
+        <ImageView
+            android:id="@+id/fast_lane_theme_banner"
+            android:layout_width="match_parent"
+            android:layout_height="156dp"
+            android:alpha="0.38"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <!-- Smooth fade from banner into sheet background -->
         <View
-            android:layout_width="40dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/fast_lane_handle_bg" />
+            android:id="@+id/fast_lane_theme_banner_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="156dp"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
 
-        <!-- Top header: platform & close -->
+        <!-- Subtle admin-controlled Christmas frosted top trim -->
+        <View
+            android:id="@+id/fast_lane_festive_trim"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="top"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="20dp">
 
+            <!-- Drag handle -->
             <View
-                android:id="@+id/fast_lane_platform_dot"
-                android:layout_width="10dp"
-                android:layout_height="10dp"
-                android:layout_marginEnd="8dp"
-                android:background="#F97316" />
+                android:id="@+id/fast_lane_handle"
+                android:layout_width="40dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/fast_lane_handle_bg" />
 
-            <TextView
-                android:id="@+id/fast_lane_platform_label"
-                android:layout_width="wrap_content"
+            <!-- Top header: character avatar, platform & close -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="HutaoTik Fast Lane"
-                android:textColor="#FAFAFA"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/fast_lane_mode_tag"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Background Save"
-                android:textColor="#A1A1AA"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/fast_lane_close_btn"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:contentDescription="Dismiss"
-                android:gravity="center"
-                android:text="✕"
-                android:textColor="#A1A1AA"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Media summary card -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/fast_lane_thumb_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="10dp">
-
-            <FrameLayout
-                android:layout_width="60dp"
-                android:layout_height="76dp"
-                android:background="#121216">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <ImageView
-                    android:id="@+id/fast_lane_thumbnail"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="Video preview"
-                    android:scaleType="centerCrop" />
+                    android:id="@+id/fast_lane_character_avatar"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="9dp"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
 
-                <ProgressBar
-                    android:id="@+id/fast_lane_spinner"
-                    style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_gravity="center"
-                    android:indeterminate="true" />
-            </FrameLayout>
+                <View
+                    android:id="@+id/fast_lane_platform_dot"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="#F97316" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/fast_lane_platform_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="HutaoTik Fast Lane"
+                            android:textColor="#FAFAFA"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/fast_lane_character_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:paddingStart="6dp"
+                            android:paddingTop="1dp"
+                            android:paddingEnd="6dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="#FAFAFA"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/fast_lane_mode_tag"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Background Save"
+                        android:textColor="#A1A1AA"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <TextView
-                    android:id="@+id/fast_lane_title"
-                    android:layout_width="match_parent"
+                    android:id="@+id/fast_lane_close_btn"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Dismiss"
+                    android:gravity="center"
+                    android:text="✕"
+                    android:textColor="#A1A1AA"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Media summary card -->
+            <LinearLayout
+                android:id="@+id/fast_lane_media_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/fast_lane_thumb_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp">
+
+                <FrameLayout
+                    android:id="@+id/fast_lane_thumb_frame"
+                    android:layout_width="60dp"
+                    android:layout_height="76dp"
+                    android:background="#121216">
+
+                    <ImageView
+                        android:id="@+id/fast_lane_thumbnail"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Video preview"
+                        android:scaleType="centerCrop" />
+
+                    <ProgressBar
+                        android:id="@+id/fast_lane_spinner"
+                        style="?android:attr/progressBarStyleSmall"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:indeterminate="true" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:text="Reading shared link…"
-                    android:textColor="#FAFAFA"
-                    android:textSize="14sp"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/fast_lane_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="Reading shared link…"
+                        android:textColor="#FAFAFA"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/fast_lane_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Checking available qualities…"
+                        android:textColor="#A1A1AA"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/fast_lane_folder_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Folder: HutaoTik Downloads"
+                        android:textColor="#FB923C"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Quality selector section -->
+            <TextView
+                android:id="@+id/fast_lane_quality_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Quality"
+                android:textColor="#D4D4D8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <HorizontalScrollView
+                android:id="@+id/fast_lane_quality_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:overScrollMode="never"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/fast_lane_quality_container"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- Error / info banner -->
+            <TextView
+                android:id="@+id/fast_lane_error_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="#FCA5A5"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <!-- Bottom CTA row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/fast_lane_open_app_btn"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/fast_lane_secondary_btn"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="Open App"
+                    android:textColor="#E4E4E7"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/fast_lane_subtitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Checking available qualities…"
-                    android:textColor="#A1A1AA"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/fast_lane_folder_label"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Folder: HutaoTik Downloads"
-                    android:textColor="#FB923C"
-                    android:textSize="11sp"
+                    android:id="@+id/fast_lane_save_btn"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1.5"
+                    android:background="@drawable/fast_lane_primary_btn"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="Save in Background"
+                    android:textColor="#18181B"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Quality selector section -->
-        <TextView
-            android:id="@+id/fast_lane_quality_heading"
+        <!-- Falling snow overlay (touches pass through to controls underneath) -->
+        <com.hutaotik.app.ChristmasSnowView
+            android:id="@+id/fast_lane_snow_view"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Quality"
-            android:textColor="#D4D4D8"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <HorizontalScrollView
-            android:id="@+id/fast_lane_quality_scroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/fast_lane_quality_container"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <!-- Error / info banner -->
-        <TextView
-            android:id="@+id/fast_lane_error_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textColor="#FCA5A5"
-            android:textSize="12sp"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no"
             android:visibility="gone" />
-
-        <!-- Bottom CTA row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/fast_lane_open_app_btn"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_marginEnd="10dp"
-                android:layout_weight="1"
-                android:background="@drawable/fast_lane_secondary_btn"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Open App"
-                android:textColor="#E4E4E7"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/fast_lane_save_btn"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1.5"
-                android:background="@drawable/fast_lane_primary_btn"
-                android:gravity="center"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Save in Background"
-                android:textColor="#18181B"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-    </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

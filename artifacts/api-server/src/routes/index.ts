@@ -26,6 +26,7 @@ import cloudBroadcastsRouter from "./cloud-broadcasts";
 import spotifyRouter from "./spotify";
 import pollsRouter from "./polls";
 import eventBannerRouter from "./event-banner";
+import seasonalThemeRouter from "./seasonal-theme";
 
 const router: IRouter = Router();
 
@@ -56,5 +57,6 @@ router.use(cloudBroadcastsRouter);
 router.use(spotifyRouter);
 router.use(pollsRouter);
 router.use(eventBannerRouter);
+router.use(seasonalThemeRouter);
 
 export default router;
