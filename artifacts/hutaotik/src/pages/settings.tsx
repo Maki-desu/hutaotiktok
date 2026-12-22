@@ -809,6 +809,21 @@ export default function Settings() {
       customCompanionAssets,
     );
     setCompanionBrandingSelections(nextSelections);
+    if (kind === "icon" && externalIdentitySync) {
+      void applyExternalAppIdentity({
+        characterId: companionCharacter,
+        iconId: assetId,
+        syncEnabled: true,
+        applyNativeLauncher: !webMode,
+      }).then((result) => {
+        if (result.nativeUpdated) {
+          toast({
+            title: `${activeCompanionMeta.name} launcher icon updated`,
+            description: "Your home screen and share menu icon will refresh momentarily.",
+          });
+        }
+      });
+    }
   };
   const handleAddCustomCompanionAsset = async (
     kind: CompanionBrandingKind,

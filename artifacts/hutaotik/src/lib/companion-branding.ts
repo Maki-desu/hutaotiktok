@@ -149,6 +149,7 @@ export const COMPANION_BRANDING_PACKS: Readonly<
   cyrene: createPack("cyrene", 8, 4),
   skirk: createPack("skirk", 12, 11),
   citlali: createPack("citlali", 11, 18),
+  miyabi: createPack("miyabi", 12, 12),
 };
 
 export function isActiveCompanionCharacterId(

@@ -47,6 +47,7 @@ describe("companion-orbit-motifs", () => {
       "cyrene",
       "skirk",
       "citlali",
+      "miyabi",
     ];
 
     for (const id of customIds) {
@@ -101,5 +102,7 @@ describe("companion-orbit-motifs", () => {
     expect(getCompanionOrbitSpec("skirk").motifs[1].label).toMatch(/frost blade/i);
     expect(getCompanionOrbitSpec("citlali").motifs[0].label).toMatch(/night-spirit halo/i);
     expect(getCompanionOrbitSpec("citlali").motifs[1].label).toMatch(/dream pillow charm/i);
+    expect(getCompanionOrbitSpec("miyabi").motifs[0].label).toMatch(/frost katana/i);
+    expect(getCompanionOrbitSpec("miyabi").motifs[1].label).toMatch(/tailless fox-fire/i);
   });
 });

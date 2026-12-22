@@ -4,7 +4,31 @@ import {
   loadCompanionCharacter,
   type CompanionCharacterId,
 } from "./companion-character";
-import { resolveEffectiveCompanionBranding } from "./companion-branding";
+import {
+  COMPANION_BRANDING_PACKS,
+  resolveEffectiveCompanionBranding,
+} from "./companion-branding";
+
+export function resolveNativeLauncherKey(
+  characterId: CompanionCharacterId,
+  iconId?: string | null,
+): string {
+  if (characterId === "off") return "default";
+  if (typeof iconId === "string" && iconId.length > 0) {
+    const prefix = `${characterId}-icon-`;
+    if (iconId.startsWith(prefix)) {
+      const rawIndex = iconId.slice(prefix.length);
+      if (/^\d+$/.test(rawIndex)) {
+        const index = Number(rawIndex);
+        const maxIcons = COMPANION_BRANDING_PACKS[characterId]?.icons.length ?? 1;
+        if (index >= 2 && index <= maxIcons) {
+          return `${characterId}_${index}`;
+        }
+      }
+    }
+  }
+  return characterId;
+}
 
 export const EXTERNAL_IDENTITY_SYNC_STORAGE_KEY =
   "hutaotik-companion-external-identity-sync-v1";
@@ -225,6 +249,7 @@ export interface ExternalIdentitySyncResult {
 export async function applyExternalAppIdentity(options?: {
   characterId?: CompanionCharacterId;
   iconSrc?: string | null;
+  iconId?: string | null;
   defaultTitle?: string;
   syncEnabled?: boolean;
   applyNativeLauncher?: boolean;
@@ -243,12 +268,20 @@ export async function applyExternalAppIdentity(options?: {
   const themeColor = meta.theme?.accent || "#f97316";
   const backgroundColor = meta.theme?.background || "#0a0a0a";
 
+  const effectiveBranding =
+    effectiveCharId !== "off"
+      ? resolveEffectiveCompanionBranding(effectiveCharId, true)
+      : null;
+
   const resolvedIconSrc =
     options?.iconSrc !== undefined
       ? options.iconSrc
-      : effectiveCharId !== "off"
-        ? resolveEffectiveCompanionBranding(effectiveCharId, true).iconSrc
-        : null;
+      : effectiveBranding?.iconSrc ?? null;
+
+  const resolvedIconId =
+    options?.iconId !== undefined
+      ? options.iconId
+      : effectiveBranding?.iconId ?? null;
 
   if (typeof document !== "undefined") {
     document.title = appName;
@@ -276,7 +309,9 @@ export async function applyExternalAppIdentity(options?: {
   });
 
   const nativeTargetId =
-    syncEnabled && effectiveCharId !== "off" ? effectiveCharId : "default";
+    syncEnabled && effectiveCharId !== "off"
+      ? resolveNativeLauncherKey(effectiveCharId, resolvedIconId)
+      : "default";
   let nativeUpdated = false;
   if (options?.applyNativeLauncher !== false && supportsNativeLauncherIdentity()) {
     const bridge = getNativeLauncherBridge();

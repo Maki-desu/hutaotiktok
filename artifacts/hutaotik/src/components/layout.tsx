@@ -434,6 +434,7 @@ export function Layout({ children }: { children: ReactNode }) {
       void applyExternalAppIdentity({
         characterId: activeCompanionId,
         iconSrc: logoSrc,
+        iconId: companionBranding.iconId,
         defaultTitle: publicSettings?.siteTitle || "HutaoTik",
         applyNativeLauncher: !webMode,
       });
@@ -443,7 +444,7 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => {
       unsubExternal();
     };
-  }, [activeCompanionId, logoSrc, publicSettings?.siteTitle, webMode]);
+  }, [activeCompanionId, logoSrc, companionBranding.iconId, publicSettings?.siteTitle, webMode]);
 
   const profileUrl = normalizeUrl(publicSettings?.tiktokProfileUrl);
 

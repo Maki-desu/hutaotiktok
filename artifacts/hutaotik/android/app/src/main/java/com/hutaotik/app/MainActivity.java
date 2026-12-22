@@ -93,11 +93,18 @@ public class MainActivity extends BridgeActivity {
     private static final int REQUEST_CODE_NOTIFICATIONS = 9998;
     private static final int REQUEST_CODE_MEDIA_GALLERY = 9997;
     private static final String LAUNCHER_IDENTITY_PREF = "active_launcher_character_id";
+    private static final String LAUNCHER_ALIAS_KEY_PREF = "active_launcher_alias_key";
     private static final String[] DYNAMIC_LAUNCHER_CHARACTERS = new String[] {
         "lily", "robin", "yangyang", "phrolova", "furina", "sandrone", "perlica",
         "frieren", "denia", "columbina", "hutao", "yaemiko", "zibai", "linnea",
         "kurumi", "eula", "yoimiya", "shorekeeper", "phoebe", "si", "sigrika",
-        "hiyuki", "iroha", "aemeath", "mornye", "skirk", "citlali"
+        "hiyuki", "iroha", "aemeath", "mornye", "skirk", "citlali", "miyabi"
+    };
+    private static final int[] DYNAMIC_LAUNCHER_ICON_COUNTS = new int[] {
+        5, 3, 4, 7, 5, 4, 5,
+        6, 4, 5, 5, 3, 7, 9,
+        11, 10, 9, 10, 8, 9, 13,
+        12, 9, 7, 11, 11, 18, 12
     };
     private static final String FACEBOOK_FOLDER_PREF = "facebook_download_folder_uri";
     private static final AtomicReference<String> pendingSharedText = new AtomicReference<>();
@@ -196,6 +203,124 @@ public class MainActivity extends BridgeActivity {
     private volatile AtomicBoolean activeUpdatePollCancelled;
     private volatile boolean youtubeUpdateChecked;
 
+    private static String normalizeDynamicCharacterKey(String characterId) {
+        String normalized = characterId == null ? "default" : characterId.trim().toLowerCase(Locale.US);
+        if (normalized.isEmpty() || "default".equals(normalized) || "off".equals(normalized)) {
+            return "default";
+        }
+        String baseChar = normalized;
+        int iconIndex = 1;
+        int iconMarker = normalized.indexOf("-icon-");
+        int underscoreMarker = normalized.lastIndexOf('_');
+        if (iconMarker > 0) {
+            baseChar = normalized.substring(0, iconMarker);
+            try {
+                iconIndex = Integer.parseInt(normalized.substring(iconMarker + 6));
+            } catch (NumberFormatException ignored) {
+                iconIndex = 1;
+            }
+        } else if (underscoreMarker > 0 && underscoreMarker < normalized.length() - 1) {
+            String suffix = normalized.substring(underscoreMarker + 1);
+            try {
+                iconIndex = Integer.parseInt(suffix);
+                baseChar = normalized.substring(0, underscoreMarker);
+            } catch (NumberFormatException ignored) {
+                iconIndex = 1;
+            }
+        }
+        for (int i = 0; i < DYNAMIC_LAUNCHER_CHARACTERS.length; i++) {
+            String known = DYNAMIC_LAUNCHER_CHARACTERS[i];
+            if (known.equals(baseChar)) {
+                int maxIcons = i < DYNAMIC_LAUNCHER_ICON_COUNTS.length ? DYNAMIC_LAUNCHER_ICON_COUNTS[i] : 1;
+                if (iconIndex >= 2 && iconIndex <= maxIcons) {
+                    return known + "_" + iconIndex;
+                }
+                return known;
+            }
+        }
+        return "default";
+    }
+
+    private String extractBaseCharacterKey(String aliasKey) {
+        if (aliasKey == null || aliasKey.isEmpty() || "default".equals(aliasKey)) {
+            return "default";
+        }
+        int underscore = aliasKey.indexOf('_');
+        return underscore > 0 ? aliasKey.substring(0, underscore) : aliasKey;
+    }
+
+    private void setComponentEnabledIfChanged(
+        PackageManager pm,
+        ComponentName cn,
+        boolean shouldEnable,
+        boolean manifestEnabled
+    ) {
+        int current = pm.getComponentEnabledSetting(cn);
+        boolean currentlyEnabled =
+            current == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+            (current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && manifestEnabled);
+        if (currentlyEnabled != shouldEnable) {
+            pm.setComponentEnabledSetting(
+                cn,
+                shouldEnable
+                    ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            );
+        }
+    }
+
+    private void applyAliasGroup(
+        PackageManager pm,
+        String pkg,
+        String defaultAlias,
+        String prefix,
+        String savedKey
+    ) {
+        String targetAlias = "default".equals(savedKey) ? defaultAlias : (prefix + savedKey);
+        boolean targetIsDefault = defaultAlias.equals(targetAlias);
+        // Enable target FIRST so there is never a moment with zero matching launcher/share targets.
+        setComponentEnabledIfChanged(
+            pm,
+            new ComponentName(pkg, pkg + targetAlias),
+            true,
+            targetIsDefault
+        );
+        if (!targetIsDefault) {
+            setComponentEnabledIfChanged(
+                pm,
+                new ComponentName(pkg, pkg + defaultAlias),
+                false,
+                true
+            );
+        }
+        for (int i = 0; i < DYNAMIC_LAUNCHER_CHARACTERS.length; i++) {
+            String known = DYNAMIC_LAUNCHER_CHARACTERS[i];
+            int maxIcons = i < DYNAMIC_LAUNCHER_ICON_COUNTS.length ? DYNAMIC_LAUNCHER_ICON_COUNTS[i] : 1;
+            for (int idx = 1; idx <= maxIcons; idx++) {
+                String alias = idx == 1 ? (prefix + known) : (prefix + known + "_" + idx);
+                if (!alias.equals(targetAlias)) {
+                    setComponentEnabledIfChanged(
+                        pm,
+                        new ComponentName(pkg, pkg + alias),
+                        false,
+                        false
+                    );
+                }
+            }
+        }
+    }
+
+    private void syncShareTargetAliasOnCreate() {
+        if ("com.hutaotik.admin".equals(getPackageName())) return;
+        SharedPreferences prefs = getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE);
+        String rawAliasKey = prefs.getString(LAUNCHER_ALIAS_KEY_PREF, null);
+        String savedKey = normalizeDynamicCharacterKey(
+            rawAliasKey != null ? rawAliasKey : prefs.getString(LAUNCHER_IDENTITY_PREF, "default")
+        );
+        applyAliasGroup(getPackageManager(), getPackageName(), ".ShareDefault", ".Share_", savedKey);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -210,6 +335,11 @@ public class MainActivity extends BridgeActivity {
             HutaoPushListenerService.startIfPermitted(this);
         } catch (Throwable t) {
             Log.w(TAG, "Background notification job scheduling failed safely.", t);
+        }
+        try {
+            syncShareTargetAliasOnCreate();
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not sync share-sheet alias on startup.", t);
         }
         DownloadForegroundService.setProgressRelay((taskId, percent, loaded, total, eta, status) -> {
             MainActivity act = activeInstance;
@@ -1064,10 +1194,19 @@ public class MainActivity extends BridgeActivity {
                         if (!isGenericMediaTitleJava(resolvedBase)) {
                             task.updateTitle("YouTube · " + resolvedBase);
                         }
-                        Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, output, safeName, folderName, mime);
+                        MediaFolderSaver.SavedFileResult saved = MediaFolderSaver.saveFileToUserFolderWithResult(
+                            appCtx,
+                            output,
+                            safeName,
+                            folderName,
+                            mime
+                        );
+                        String finalSavedName = saved.filename != null ? saved.filename : safeName;
                         task.updateProgress(100, output.length(), output.length(), -1, "Saved to device folder");
-                        task.markCompleted(safeName, savedUri, mime);
-                        sendYouTubeResult(requestId, new JSONObject());
+                        task.markCompleted(finalSavedName, saved.uri, mime);
+                        JSONObject resultJson = new JSONObject();
+                        resultJson.put("filename", finalSavedName);
+                        sendYouTubeResult(requestId, resultJson);
                     } catch (java.util.concurrent.CancellationException cancelled) {
                         task.markCancelledSilently();
                         sendYouTubeError(requestId, new Exception("Download cancelled."));
@@ -2251,59 +2390,30 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public String getActiveLauncherCharacter() {
-            return getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE)
-                .getString(LAUNCHER_IDENTITY_PREF, "default");
+            SharedPreferences prefs = getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE);
+            String aliasKey = prefs.getString(LAUNCHER_ALIAS_KEY_PREF, null);
+            return aliasKey != null ? aliasKey : prefs.getString(LAUNCHER_IDENTITY_PREF, "default");
         }
 
         @JavascriptInterface
         public boolean setAppLauncherIdentity(String characterId) {
             if (!supportsDynamicLauncherIcon()) return false;
-            String normalized = characterId == null ? "default" : characterId.trim().toLowerCase(Locale.US);
-            String targetAlias = ".LauncherDefault";
-            String savedKey = "default";
-            for (String known : DYNAMIC_LAUNCHER_CHARACTERS) {
-                if (known.equals(normalized)) {
-                    targetAlias = ".Launcher_" + known;
-                    savedKey = known;
-                    break;
-                }
-            }
-
+            String savedKey = normalizeDynamicCharacterKey(characterId);
+            String baseCharacterKey = extractBaseCharacterKey(savedKey);
             try {
                 PackageManager pm = getPackageManager();
                 String pkg = getPackageName();
-                ComponentName targetComponent = new ComponentName(pkg, pkg + targetAlias);
-                pm.setComponentEnabledSetting(
-                    targetComponent,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                );
-
-                if (!".LauncherDefault".equals(targetAlias)) {
-                    pm.setComponentEnabledSetting(
-                        new ComponentName(pkg, pkg + ".LauncherDefault"),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                    );
-                }
-                for (String known : DYNAMIC_LAUNCHER_CHARACTERS) {
-                    String alias = ".Launcher_" + known;
-                    if (!alias.equals(targetAlias)) {
-                        pm.setComponentEnabledSetting(
-                            new ComponentName(pkg, pkg + alias),
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP
-                        );
-                    }
-                }
+                applyAliasGroup(pm, pkg, ".LauncherDefault", ".Launcher_", savedKey);
+                applyAliasGroup(pm, pkg, ".ShareDefault", ".Share_", savedKey);
 
                 getSharedPreferences("HutaoTikPrefs", MODE_PRIVATE)
                     .edit()
-                    .putString(LAUNCHER_IDENTITY_PREF, savedKey)
+                    .putString(LAUNCHER_IDENTITY_PREF, baseCharacterKey)
+                    .putString(LAUNCHER_ALIAS_KEY_PREF, savedKey)
                     .apply();
                 return true;
             } catch (Throwable e) {
-                Log.e(TAG, "Could not switch launcher alias to " + targetAlias, e);
+                Log.e(TAG, "Could not switch launcher/share alias to " + savedKey, e);
                 return false;
             }
         }

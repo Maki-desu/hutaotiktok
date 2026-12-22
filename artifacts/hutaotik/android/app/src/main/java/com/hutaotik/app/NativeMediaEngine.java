@@ -372,6 +372,8 @@ public final class NativeMediaEngine {
                 return builtIn("skirk", "Skirk", "#8b5cf6", "#070816", true, "#1b123b");
             case "citlali":
                 return builtIn("citlali", "Citlali", "#f0abfc", "#0e0918", true, "#26183f");
+            case "miyabi":
+                return builtIn("miyabi", "Miyabi", "#06b6d4", "#061116", true, "#0f2a33");
             case "off":
             case "default":
                 return new ShareFastLaneTheme(
@@ -464,6 +466,10 @@ public final class NativeMediaEngine {
             String launcherChar = context.getApplicationContext()
                 .getSharedPreferences("HutaoTikPrefs", Context.MODE_PRIVATE)
                 .getString("active_launcher_character_id", "default");
+            if (launcherChar != null) {
+                int us = launcherChar.indexOf('_');
+                if (us > 0) launcherChar = launcherChar.substring(0, us);
+            }
             charId = (launcherChar != null && !launcherChar.trim().isEmpty() && !"default".equals(launcherChar))
                 ? launcherChar.trim().toLowerCase(Locale.US)
                 : "hutao";
@@ -1280,9 +1286,16 @@ public final class NativeMediaEngine {
                 ext = "mkv"; mime = "video/x-matroska";
             }
             String finalName = sanitizeFilename(baseTitle, isAudio ? "youtube_audio" : "youtube_video", ext);
-            Uri savedUri = MediaFolderSaver.saveFileToUserFolder(appCtx, output, finalName, folderName, mime);
+            MediaFolderSaver.SavedFileResult saved = MediaFolderSaver.saveFileToUserFolderWithResult(
+                appCtx,
+                output,
+                finalName,
+                folderName,
+                mime
+            );
+            String actualSavedName = saved.filename != null ? saved.filename : finalName;
             task.updateProgress(100, output.length(), output.length(), -1, "Saved");
-            task.markCompleted(finalName, savedUri, mime);
+            task.markCompleted(actualSavedName, saved.uri, mime);
         } finally {
             deleteDir(outputDir);
         }

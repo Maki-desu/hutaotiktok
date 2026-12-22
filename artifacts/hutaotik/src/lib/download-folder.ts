@@ -337,10 +337,28 @@ export async function saveBlobToDevice(
   }
 
   const executeWebFileSave = async () => {
-    // 2. Desktop File System Access API
+    // 2. Desktop File System Access API (auto-rename instead of overwriting existing files)
     if (currentDirHandle) {
       try {
-        const fileHandle = await currentDirHandle.getFileHandle(filename, { create: true });
+        const resolveUniqueName = async (dir: FileSystemDirectoryHandle, rawName: string): Promise<string> => {
+          const dot = rawName.lastIndexOf(".");
+          const base = dot > 0 && dot < rawName.length - 1 ? rawName.slice(0, dot) : rawName;
+          const ext = dot > 0 && dot < rawName.length - 1 ? rawName.slice(dot) : "";
+          for (let i = 1; i <= 999; i++) {
+            const candidate = i === 1 ? rawName : `${base} (${i})${ext}`;
+            try {
+              await dir.getFileHandle(candidate, { create: false });
+            } catch (err) {
+              if (err instanceof DOMException && err.name === "NotFoundError") {
+                return candidate;
+              }
+              return candidate;
+            }
+          }
+          return `${base} (${Date.now()})${ext}`;
+        };
+        const uniqueFilename = await resolveUniqueName(currentDirHandle, filename);
+        const fileHandle = await currentDirHandle.getFileHandle(uniqueFilename, { create: true });
         const writable = await (fileHandle as unknown as {
           createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
         }).createWritable();

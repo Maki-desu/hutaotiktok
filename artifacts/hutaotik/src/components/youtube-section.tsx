@@ -508,13 +508,14 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     try {
       if (nativeOnDevice && !trimCheck.active) {
         try {
-          await downloadYouTubeOnDevice(
-            url,
-            activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
-            filename,
-            targetFolder,
-            setDownloadProgress,
-          );
+          const savedFilename =
+            (await downloadYouTubeOnDevice(
+              url,
+              activeSelection.type === "audio" ? "audio" : activeSelection.formatStr,
+              filename,
+              targetFolder,
+              setDownloadProgress,
+            )) || filename;
           saveLocalHistoryRecord({
             title: info.title || "YouTube Video",
             author: info.channelName,
@@ -525,11 +526,11 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             downloadUrl,
             platform: "youtube",
           });
-          setDownloadSuccessInfo({ filename, folder: targetFolder });
+          setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder });
           emitMascotReaction("download_complete");
           toast({
             title: "YouTube Download Complete!",
-            description: `Your download is complete and saved to Documents/${targetFolder}/${filename}`,
+            description: `Your download is complete and saved to Documents/${targetFolder}/${savedFilename}`,
           });
           return;
         } catch (nativeErr: unknown) {

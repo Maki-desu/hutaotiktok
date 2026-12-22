@@ -170,6 +170,11 @@ export const CHARACTER_TAP_QUOTES: Record<ActiveCharacterId, readonly string[]> 
     "Stay cozy and let HutaoTik handle the fetch — no rushing!",
     "Oh? Another clip to save? Try the custom filename template~",
   ],
+  miyabi: [
+    "A single clean strike. Paste the link and leave the rest to Section 6.",
+    "Tailless grows restless when files stay messy — keep them crisp.",
+    "Consider this my training for precision. Ready to download.",
+  ],
 };
 
 export const CHARACTER_CHEER_QUOTES: Partial<Record<ActiveCharacterId, readonly string[]>> = {
@@ -182,6 +187,7 @@ export const CHARACTER_CHEER_QUOTES: Partial<Record<ActiveCharacterId, readonly 
   yoimiya: ["Boom! Download complete and sparkling crisp!", "Saved! Ready to light up your gallery!"],
   skirk: ["Swift and clean. Saved without a single flaw.", "Done. Your clip is secured."],
   citlali: ["All saved! See? Nothing to worry about~", "Done and cozy! Back to my plushies now~"],
+  miyabi: ["Target secured. Cleanly saved without hesitation.", "Mission complete. Ready for the next link."],
 };
 
 export function loadCompanionReactionsEnabled(): boolean {

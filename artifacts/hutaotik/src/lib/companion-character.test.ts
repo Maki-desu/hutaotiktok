@@ -72,6 +72,7 @@ describe("companion-character", () => {
     expect(getCompanionDisplayTitle("cyrene")).toBe("Cyrene");
     expect(getCompanionDisplayTitle("skirk")).toBe("Skirk");
     expect(getCompanionDisplayTitle("citlali")).toBe("Citlali");
+    expect(getCompanionDisplayTitle("miyabi")).toBe("Miyabi");
 
     storage.set(COMPANION_STORAGE_KEY, "unknown-character");
     expect(loadCompanionCharacter()).toBe("hutao");
@@ -105,6 +106,7 @@ describe("companion-character", () => {
       "cyrene",
       "skirk",
       "citlali",
+      "miyabi",
       "off",
     ]);
     for (const id of COMPANION_CHARACTER_IDS) {
@@ -114,8 +116,8 @@ describe("companion-character", () => {
   });
 
   it("groups every active companion under its franchise category", () => {
-    expect(COMPANION_CATEGORIES).toEqual(["genshin", "wuwa", "hsr", "endfield", "anime"]);
-    expect(COMPANION_CATEGORY_OPTIONS).toHaveLength(5);
+    expect(COMPANION_CATEGORIES).toEqual(["genshin", "wuwa", "hsr", "endfield", "zzz", "anime"]);
+    expect(COMPANION_CATEGORY_OPTIONS).toHaveLength(6);
 
     const activeCount = COMPANION_CHARACTER_OPTIONS.filter((o) => o.id !== "off").length;
     const groupedTotal = COMPANION_CATEGORIES.reduce(
@@ -159,6 +161,9 @@ describe("companion-character", () => {
     );
     expect(getCompanionsByCategory("endfield").map((c) => c.id)).toEqual(
       expect.arrayContaining(["perlica", "si"]),
+    );
+    expect(getCompanionsByCategory("zzz").map((c) => c.id)).toEqual(
+      expect.arrayContaining(["miyabi"]),
     );
     expect(getCompanionsByCategory("anime").map((c) => c.id)).toEqual(
       expect.arrayContaining(["frieren", "kurumi", "iroha"]),
@@ -212,7 +217,7 @@ describe("companion-character", () => {
       expect(theme!.gradientEnd).toMatch(/^#[0-9a-f]{6}$/i);
       accents.add(theme!.accent.toLowerCase());
     }
-    expect(accents.size).toBe(28);
+    expect(accents.size).toBe(29);
     expect(getCompanionTheme("frieren")?.accent).toBe("#e2e8f0");
     expect(getCompanionTheme("perlica")?.accent).toBe("#facc15");
     expect(getCompanionTheme("sandrone")?.accent).toBe("#c98a5b");
@@ -240,9 +245,10 @@ describe("companion-character", () => {
     expect(getCompanionTheme("cyrene")?.accent).toBe("#e879f9");
     expect(getCompanionTheme("skirk")?.accent).toBe("#8b5cf6");
     expect(getCompanionTheme("citlali")?.accent).toBe("#f0abfc");
+    expect(getCompanionTheme("miyabi")?.accent).toBe("#06b6d4");
   });
 
-  it("ships all 5 lightweight animated GIF and static PNG poses for all 28 companions", () => {
+  it("ships all 5 lightweight animated GIF and static PNG poses for all 29 companions", () => {
     const publicDir = path.resolve(import.meta.dirname, "../../public");
     expect(COMPANION_POSES).toEqual(["peek", "curious", "blush", "thinking", "bell"]);
 

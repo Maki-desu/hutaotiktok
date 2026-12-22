@@ -44,7 +44,68 @@ public final class MediaFolderSaver {
         return segments.toArray(new String[0]);
     }
 
+    public static final class SavedFileResult {
+        public final Uri uri;
+        public final String filename;
+
+        public SavedFileResult(Uri uri, String filename) {
+            this.uri = uri;
+            this.filename = filename;
+        }
+    }
+
+    private static String[] splitFilenameParts(String filename) {
+        int dot = filename.lastIndexOf('.');
+        if (dot > 0 && dot < filename.length() - 1) {
+            return new String[] { filename.substring(0, dot), filename.substring(dot) };
+        }
+        return new String[] { filename, "" };
+    }
+
+    private static String resolveUniqueDocumentFilename(DocumentFile targetDir, String safeFilename) {
+        if (targetDir.findFile(safeFilename) == null) {
+            return safeFilename;
+        }
+        String[] parts = splitFilenameParts(safeFilename);
+        String base = parts[0];
+        String ext = parts[1];
+        for (int i = 2; i <= 999; i++) {
+            String candidate = base + " (" + i + ")" + ext;
+            if (targetDir.findFile(candidate) == null) {
+                return candidate;
+            }
+        }
+        return base + " (" + System.currentTimeMillis() + ")" + ext;
+    }
+
+    private static String resolveUniqueLocalFilename(File directory, String safeFilename) {
+        File candidateFile = new File(directory, safeFilename);
+        if (!candidateFile.exists()) {
+            return safeFilename;
+        }
+        String[] parts = splitFilenameParts(safeFilename);
+        String base = parts[0];
+        String ext = parts[1];
+        for (int i = 2; i <= 999; i++) {
+            String candidate = base + " (" + i + ")" + ext;
+            if (!new File(directory, candidate).exists()) {
+                return candidate;
+            }
+        }
+        return base + " (" + System.currentTimeMillis() + ")" + ext;
+    }
+
     public static Uri saveFileToUserFolder(
+        Context context,
+        File source,
+        String filename,
+        String folderName,
+        String mimeType
+    ) throws Exception {
+        return saveFileToUserFolderWithResult(context, source, filename, folderName, mimeType).uri;
+    }
+
+    public static SavedFileResult saveFileToUserFolderWithResult(
         Context context,
         File source,
         String filename,
@@ -86,18 +147,20 @@ public final class MediaFolderSaver {
                         }
                     }
                 }
-                DocumentFile oldFile = targetDir.findFile(safeFilename);
-                if (oldFile != null && !oldFile.delete()) {
-                    throw new IllegalStateException("Could not replace the existing download.");
-                }
-                DocumentFile destination = targetDir.createFile(resolvedMime, safeFilename);
+                // Never delete an existing download when filenames collide; save side-by-side with (2), (3), etc.
+                String uniqueFilename = resolveUniqueDocumentFilename(targetDir, safeFilename);
+                DocumentFile destination = targetDir.createFile(resolvedMime, uniqueFilename);
                 if (destination != null) {
                     try {
                         try (OutputStream stream = appContext.getContentResolver().openOutputStream(destination.getUri())) {
                             if (stream == null) throw new IllegalStateException("Could not open the destination file.");
                             copyFile(source, stream);
                         }
-                        return destination.getUri();
+                        String actualName = destination.getName();
+                        return new SavedFileResult(
+                            destination.getUri(),
+                            (actualName != null && !actualName.trim().isEmpty()) ? actualName : uniqueFilename
+                        );
                     } catch (Exception e) {
                         destination.delete();
                         throw e;
@@ -157,7 +220,23 @@ public final class MediaFolderSaver {
                 ContentValues completed = new ContentValues();
                 completed.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 appContext.getContentResolver().update(destination, completed, null, null);
-                return destination;
+                String actualName = safeFilename;
+                try (android.database.Cursor cursor = appContext.getContentResolver().query(
+                    destination,
+                    new String[] { MediaStore.MediaColumns.DISPLAY_NAME },
+                    null,
+                    null,
+                    null
+                )) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        String queried = cursor.getString(0);
+                        if (queried != null && !queried.trim().isEmpty()) {
+                            actualName = queried.trim();
+                        }
+                    }
+                } catch (Throwable ignoredQuery) {
+                }
+                return new SavedFileResult(destination, actualName);
             } catch (Exception e) {
                 appContext.getContentResolver().delete(destination, null, null);
                 throw e;
@@ -185,7 +264,8 @@ public final class MediaFolderSaver {
         if (!directory.exists() && !directory.mkdirs()) {
             throw new IllegalStateException("Could not create the download folder.");
         }
-        File outFile = new File(directory, safeFilename);
+        String uniqueFilename = resolveUniqueLocalFilename(directory, safeFilename);
+        File outFile = new File(directory, uniqueFilename);
         try (OutputStream stream = new FileOutputStream(outFile)) {
             copyFile(source, stream);
         }
@@ -195,7 +275,7 @@ public final class MediaFolderSaver {
             new String[] { resolvedMime },
             null
         );
-        return null;
+        return new SavedFileResult(null, uniqueFilename);
     }
 
     public static String inferMimeType(String filename) {

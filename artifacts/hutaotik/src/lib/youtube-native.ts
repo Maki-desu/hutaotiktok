@@ -21,6 +21,7 @@ export interface NativeYouTubeInfo {
 
 interface NativeYouTubeResponse extends Partial<NativeYouTubeInfo> {
   error?: string;
+  filename?: string;
 }
 
 interface NativeYouTubeBridge {
@@ -111,9 +112,9 @@ export function downloadYouTubeOnDevice(
   filename: string,
   folderName: string,
   onProgress?: (progress: DownloadProgressState) => void,
-): Promise<void> {
+): Promise<string | undefined> {
   return requestNativeYouTube(
     (bridge, requestId) => bridge.downloadYouTube(url, formatStr, filename, folderName, requestId),
     onProgress,
-  ).then(() => undefined);
+  ).then((response) => response.filename);
 }

@@ -29,6 +29,7 @@ export const COMPANION_CHARACTER_IDS = [
   "cyrene",
   "skirk",
   "citlali",
+  "miyabi",
   "off",
 ] as const;
 
@@ -39,6 +40,7 @@ export const COMPANION_CATEGORIES = [
   "wuwa",
   "hsr",
   "endfield",
+  "zzz",
   "anime",
 ] as const;
 
@@ -55,6 +57,7 @@ export const COMPANION_CATEGORY_OPTIONS: readonly CompanionCategoryMeta[] = [
   { id: "wuwa", label: "Wuthering Waves", shortLabel: "WuWa" },
   { id: "hsr", label: "Honkai: Star Rail", shortLabel: "HSR" },
   { id: "endfield", label: "Arknights: Endfield", shortLabel: "Endfield" },
+  { id: "zzz", label: "Zenless Zone Zero", shortLabel: "ZZZ" },
   { id: "anime", label: "Anime", shortLabel: "Anime" },
 ] as const;
 
@@ -330,6 +333,12 @@ export const COMPANION_CHARACTER_OPTIONS: readonly CompanionCharacterMeta[] = [
     background: "#0e0918",
     gradientEnabled: true,
     gradientEnd: "#26183f",
+  }),
+  createCharacterOption("miyabi", "Miyabi", "zzz", {
+    accent: "#06b6d4",
+    background: "#061116",
+    gradientEnabled: true,
+    gradientEnd: "#0f2a33",
   }),
   {
     id: "off",

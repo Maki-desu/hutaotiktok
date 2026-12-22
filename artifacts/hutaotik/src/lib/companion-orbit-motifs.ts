@@ -807,6 +807,26 @@ const CITLALI_DREAM_CHARM = svgDataUri(
     `</g>`,
 );
 
+// ── Miyabi (ZZZ): Frost katana & Tailless fox-fire orb ───────────────────────
+const MIYABI_FROST_KATANA = svgDataUri(
+  `<g transform="translate(12 12) rotate(-38)">` +
+    `<path d="M-0.9 -10.4 C0.8 -6.6 1.4 -2 1.2 4.2 L-0.8 4.2 C-0.5 -2 -1 -6.2 -0.9 -10.4 Z" fill="#cffafe" stroke="#06b6d4" stroke-width="0.7" stroke-linejoin="round"/>` +
+    `<path d="M0 -8.8 L0.6 3.2" stroke="#ffffff" stroke-width="0.65" stroke-linecap="round" opacity="0.9"/>` +
+    `<rect x="-3.4" y="4" width="6.8" height="1.5" rx="0.75" fill="#1e293b" stroke="#06b6d4" stroke-width="0.55"/>` +
+    `<rect x="-1" y="5.5" width="2" height="4.4" rx="0.6" fill="#0f172a" stroke="#64748b" stroke-width="0.45"/>` +
+    `<circle cx="0" cy="4.75" r="0.75" fill="#ef4444"/>` +
+    `</g>`,
+);
+
+const MIYABI_FOXFIRE_ORB = svgDataUri(
+  `<g transform="translate(12 12)">` +
+    `<path d="M0 -9.2 C2.8 -6 5.6 -3 5.6 1.2 C5.6 5.1 3.1 7.8 0 7.8 C-3.1 7.8 -5.6 5.1 -5.6 1.2 C-5.6 -2.2 -3.4 -4.8 -1.8 -6.6 C-1.4 -4.8 -0.6 -3.8 0.2 -3.2 C-0.4 -5.4 -0.4 -7.4 0 -9.2 Z" fill="#22d3ee" fill-opacity="0.88" stroke="#0891b2" stroke-width="0.7" stroke-linejoin="round"/>` +
+    `<path d="M0 -4 C1.8 -2 3.1 0 3.1 2.2 C3.1 4.4 1.7 5.8 0 5.8 C-1.7 5.8 -3.1 4.4 -3.1 2.2 C-3.1 0 -1.6 -2 0 -4 Z" fill="#ecfeff" opacity="0.92"/>` +
+    `<circle cx="-1.3" cy="2" r="0.8" fill="#ef4444"/>` +
+    `<circle cx="1.3" cy="2" r="0.8" fill="#ef4444"/>` +
+    `</g>`,
+);
+
 function makePairSpec(
   characterId: CompanionCharacterId,
   first: Omit<CompanionOrbitMotif, "id">,
@@ -1245,6 +1265,21 @@ export const COMPANION_ORBIT_SPECS: Readonly<
       src: CITLALI_DREAM_CHARM,
       sizeBoost: 4,
       glowColor: "rgba(103, 232, 249, 0.86)",
+    },
+  ),
+  miyabi: makePairSpec(
+    "miyabi",
+    {
+      label: "Frost katana blade",
+      src: MIYABI_FROST_KATANA,
+      sizeBoost: 4,
+      glowColor: "rgba(6, 182, 212, 0.88)",
+    },
+    {
+      label: "Tailless fox-fire orb",
+      src: MIYABI_FOXFIRE_ORB,
+      sizeBoost: 4,
+      glowColor: "rgba(34, 211, 238, 0.86)",
     },
   ),
 };
