@@ -144,10 +144,12 @@ export function AdminMonitoringPanel({
         if (deviceFilter === "outdated" && device.status !== "outdated") return false;
         if (!q) return true;
         const haystack = [
+          device.username ?? "",
           device.deviceModel ?? "",
           device.androidVersion ?? "",
           device.versionName ?? "",
           device.installId ?? "",
+          device.platform ?? "",
         ]
           .join(" ")
           .toLowerCase();
@@ -383,7 +385,7 @@ export function AdminMonitoringPanel({
                 </p>
                 {stats.versionBreakdown.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
-                    No device check-ins recorded yet. Devices appear here once users open HutaoTik.
+                    No users checked in yet. Users appear here once they enter a username in Taotik.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -465,7 +467,7 @@ export function AdminMonitoringPanel({
                     <Input
                       value={deviceSearch}
                       onChange={(e) => setDeviceSearch(e.target.value)}
-                      placeholder="Search device model, Android OS, version, or ID…"
+                      placeholder="Search username, device, OS, version, or ID…"
                       className="h-9 rounded-xl pl-8 text-xs"
                     />
                   </div>
@@ -511,10 +513,20 @@ export function AdminMonitoringPanel({
                             />
                             <Smartphone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                             <p className="truncate font-semibold text-foreground">
-                              {device.deviceModel || "Android Device"}
-                              {device.androidVersion
-                                ? ` · Android ${device.androidVersion}`
-                                : ""}
+                              {device.username ? (
+                                <span className="text-primary mr-1.5">@{device.username}</span>
+                              ) : null}
+                              <span>
+                                {device.deviceModel ||
+                                  (device.platform === "web"
+                                    ? "Web User"
+                                    : device.platform === "windows"
+                                      ? "Windows PC"
+                                      : "Android Device")}
+                                {device.androidVersion
+                                  ? ` · Android ${device.androidVersion}`
+                                  : ""}
+                              </span>
                             </p>
                           </div>
                           <p className="mt-0.5 pl-3.5 text-[11px] text-muted-foreground tabular-nums">

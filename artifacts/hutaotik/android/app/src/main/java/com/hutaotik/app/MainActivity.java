@@ -429,6 +429,9 @@ public class MainActivity extends BridgeActivity {
                 HutaoPushListenerService.startIfPermitted(this);
                 promptUnrestrictedBackgroundBatteryOnce();
             }
+            if (NativeMediaEngine.isFloatingWindowEnabled(this)) {
+                FloatingWindowService.startOrUpdate(this);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -2041,6 +2044,97 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setShareFastLaneTheme(String json) {
             NativeMediaEngine.saveShareFastLaneThemeJson(MainActivity.this, json);
+            FloatingWindowService.refreshThemeAndIcon(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean supportsFloatingWindow() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String getFloatingWindowPrefs() {
+            return NativeMediaEngine.getFloatingWindowPrefsJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void setFloatingWindowPrefs(String json) {
+            NativeMediaEngine.saveFloatingWindowPrefsJson(MainActivity.this, json);
+            runOnUiThread(() -> {
+                if (NativeMediaEngine.isFloatingWindowEnabled(MainActivity.this)) {
+                    FloatingWindowService.startOrUpdate(MainActivity.this);
+                } else {
+                    FloatingWindowService.stop(MainActivity.this);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setFloatingWindowTheme(String json) {
+            NativeMediaEngine.saveShareFastLaneThemeJson(MainActivity.this, json);
+            FloatingWindowService.refreshThemeAndIcon(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getFloatingWindowPermissions() {
+            JSONObject obj = new JSONObject();
+            try {
+                obj.put("overlayGranted", FloatingWindowService.canDrawOverlays(MainActivity.this));
+                obj.put("accessibilityGranted", HutaoAccessibilityService.isServiceEnabled(MainActivity.this));
+                obj.put("running", FloatingWindowService.isServiceRunning());
+            } catch (JSONException ignored) {
+            }
+            return obj.toString();
+        }
+
+        @JavascriptInterface
+        public boolean requestFloatingOverlayPermission() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+            if (FloatingWindowService.canDrawOverlays(MainActivity.this)) {
+                FloatingWindowService.startOrUpdate(MainActivity.this);
+                return true;
+            }
+            try {
+                Intent intent = new Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())
+                );
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(intent);
+                    } catch (Throwable err) {
+                        Log.e(TAG, "Could not open overlay permission settings.", err);
+                    }
+                });
+                return true;
+            } catch (Throwable t) {
+                Log.e(TAG, "Overlay permission intent failed.", t);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean openFloatingAccessibilitySettings() {
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(intent);
+                    } catch (Throwable err) {
+                        Log.e(TAG, "Could not open accessibility settings.", err);
+                    }
+                });
+                return true;
+            } catch (Throwable t) {
+                Log.e(TAG, "Accessibility settings intent failed.", t);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean launchFloatingBubbleTest(String fallbackUrl) {
+            runOnUiThread(() -> FloatingWindowService.detectAndOpenSheet(MainActivity.this, fallbackUrl));
+            return true;
         }
 
         @JavascriptInterface
@@ -2411,6 +2505,7 @@ public class MainActivity extends BridgeActivity {
                     .putString(LAUNCHER_IDENTITY_PREF, baseCharacterKey)
                     .putString(LAUNCHER_ALIAS_KEY_PREF, savedKey)
                     .apply();
+                FloatingWindowService.refreshThemeAndIcon(MainActivity.this);
                 return true;
             } catch (Throwable e) {
                 Log.e(TAG, "Could not switch launcher/share alias to " + savedKey, e);
@@ -2695,6 +2790,113 @@ public class MainActivity extends BridgeActivity {
                 } catch (JSONException ignored) {}
                 return res.toString();
             }
+        }
+
+        @JavascriptInterface
+        public String listDownloadedFiles(String folderName) {
+            JSONObject res = new JSONObject();
+            JSONArray files = new JSONArray();
+            String rootFolder = (folderName != null && !folderName.trim().isEmpty())
+                ? folderName.trim()
+                : "Taotik Downloads";
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    String[] projection = new String[] {
+                        MediaStore.MediaColumns._ID,
+                        MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        MediaStore.MediaColumns.SIZE,
+                        MediaStore.MediaColumns.DATE_MODIFIED
+                    };
+                    String selection = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
+                    String[] selectionArgs = new String[] { "%" + rootFolder + "%" };
+                    try (Cursor cursor = getContentResolver().query(
+                        collection,
+                        projection,
+                        selection,
+                        selectionArgs,
+                        MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
+                    )) {
+                        if (cursor != null) {
+                            int idCol = cursor.getColumnIndex(MediaStore.MediaColumns._ID);
+                            int nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                            int relCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                            int sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE);
+                            int modCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                            int count = 0;
+                            while (cursor.moveToNext() && count < 300) {
+                                if (idCol < 0 || nameCol < 0) continue;
+                                long id = cursor.getLong(idCol);
+                                String displayName = cursor.getString(nameCol);
+                                if (displayName == null || displayName.trim().isEmpty()) continue;
+                                String relPath = (relCol >= 0 && cursor.getString(relCol) != null)
+                                    ? cursor.getString(relCol)
+                                    : rootFolder;
+                                String subfolder = "";
+                                int idx = relPath.indexOf(rootFolder);
+                                if (idx >= 0) {
+                                    String tail = relPath.substring(idx + rootFolder.length()).replaceAll("^/+|/+$", "");
+                                    subfolder = tail;
+                                }
+                                JSONObject item = new JSONObject();
+                                item.put("id", "ms_" + id);
+                                item.put("filename", displayName);
+                                item.put("folderName", rootFolder);
+                                if (!subfolder.isEmpty()) item.put("subfolderName", subfolder);
+                                item.put("sizeBytes", sizeCol >= 0 ? cursor.getLong(sizeCol) : 0L);
+                                item.put("modifiedAt", (modCol >= 0 ? cursor.getLong(modCol) : 0L) * 1000L);
+                                item.put("uri", ContentUris.withAppendedId(collection, id).toString());
+                                files.put(item);
+                                count++;
+                            }
+                        }
+                    }
+                }
+                res.put("source", "android-fs");
+                res.put("files", files);
+            } catch (Throwable e) {
+                try {
+                    res.put("source", "android-fs");
+                    res.put("files", files);
+                    res.put("error", e.getMessage());
+                } catch (JSONException ignored) {}
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String deleteDownloadedFile(String filenameOrUri, String folderName) {
+            JSONObject res = new JSONObject();
+            try {
+                if (filenameOrUri == null || filenameOrUri.trim().isEmpty()) {
+                    res.put("ok", false);
+                    res.put("error", "Missing file target.");
+                    return res.toString();
+                }
+                String target = filenameOrUri.trim();
+                int deleted = 0;
+                if (target.startsWith("content://")) {
+                    deleted = getContentResolver().delete(Uri.parse(target), null, null);
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    String safeFolder = (folderName != null && !folderName.trim().isEmpty())
+                        ? folderName.trim()
+                        : "Taotik Downloads";
+                    deleted = getContentResolver().delete(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        MediaStore.MediaColumns.DISPLAY_NAME + " = ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                        new String[] { target, "%" + safeFolder + "%" }
+                    );
+                }
+                res.put("ok", deleted > 0);
+                if (deleted == 0) res.put("error", "File not found in device Downloads.");
+            } catch (Throwable e) {
+                try {
+                    res.put("ok", false);
+                    res.put("error", e.getMessage() != null ? e.getMessage() : "Delete failed.");
+                } catch (JSONException ignored) {}
+            }
+            return res.toString();
         }
     }
 

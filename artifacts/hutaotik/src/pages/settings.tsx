@@ -3,6 +3,7 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
+  ChevronRight,
   Film,
   Gauge,
   HardDrive,
@@ -13,11 +14,14 @@ import {
   Minus,
   MonitorSmartphone,
   Palette,
+  PictureInPicture2,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Share2,
+  ShieldCheck,
+  Sliders,
   Smile,
   Snowflake,
   Sparkles,
@@ -50,6 +54,7 @@ import {
   getCompanionTheme,
   loadCompanionCharacter,
   loadCompanionThemeSync,
+  onCompanionCharacterChanged,
   saveCompanionCharacter,
   saveCompanionThemeSync,
   type CompanionCategoryId,
@@ -188,6 +193,21 @@ import {
   SHARE_FAST_LANE_PRESETS,
   ShareFastLaneSheet,
 } from "@/components/share-fast-lane-sheet";
+import {
+  dispatchFloatingWindowPreviewToggle,
+  getFloatingWindowPermissions,
+  getFloatingWindowPlatformKind,
+  launchFloatingBubbleTest,
+  loadFloatingWindowPrefs,
+  openFloatingAccessibilitySettings,
+  requestFloatingOverlayPermission,
+  resolveFloatingWindowIconMeta,
+  saveFloatingWindowPrefs,
+  syncFloatingWindowThemeToNative,
+  type FloatingWindowIconMeta,
+  type FloatingWindowPermissions,
+  type FloatingWindowPrefs,
+} from "@/lib/floating-window";
 
 const COLOR_PRESETS: {
   id: string;
@@ -312,7 +332,20 @@ const UI_STYLE_PREVIEW_SWATCHES: Record<UiStyle, string> = {
     "border-white/25 bg-gradient-to-tr from-primary/25 via-cyan-400/15 to-violet-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
 };
 
+type SettingsCategoryId = "appearance" | "display" | "tools" | "system";
+
+const SETTINGS_CATEGORIES: {
+  id: SettingsCategoryId;
+  label: string;
+}[] = [
+  { id: "appearance", label: "Appearance" },
+  { id: "display", label: "Display" },
+  { id: "tools", label: "Tools" },
+  { id: "system", label: "System" },
+];
+
 export default function Settings() {
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>("appearance");
   const seasonalTheme = useSeasonalTheme({ poll: false });
   const [customization, setCustomization] = useState<ThemeCustomization | null>(
     () => loadThemeCustomization(),
@@ -405,8 +438,42 @@ export default function Settings() {
   const [fastLaneSampleUrl, setFastLaneSampleUrl] = useState<string>(
     SHARE_FAST_LANE_PRESETS[0].url,
   );
+  const [floatingPrefs, setFloatingPrefs] = useState<FloatingWindowPrefs>(() =>
+    loadFloatingWindowPrefs(),
+  );
+  const [floatingPerms, setFloatingPerms] = useState<FloatingWindowPermissions>(() =>
+    getFloatingWindowPermissions(),
+  );
+  const [floatingIconMeta, setFloatingIconMeta] = useState<FloatingWindowIconMeta>(() =>
+    resolveFloatingWindowIconMeta(),
+  );
+  const floatingPlatform = getFloatingWindowPlatformKind();
+  const [floatingPreviewActive, setFloatingPreviewActive] = useState(false);
   const { toast } = useToast();
   const { openMediaPicker } = useHutaoMediaPicker();
+
+  const refreshFloatingState = useCallback(() => {
+    setFloatingPerms(getFloatingWindowPermissions());
+    setFloatingIconMeta(resolveFloatingWindowIconMeta());
+  }, []);
+
+  useEffect(() => {
+    const onFocus = () => refreshFloatingState();
+    window.addEventListener("focus", onFocus);
+    const unsubChar = onCompanionCharacterChanged(() => {
+      refreshFloatingState();
+      syncFloatingWindowThemeToNative();
+    });
+    const unsubBranding = onCompanionBrandingChanged(() => {
+      refreshFloatingState();
+      syncFloatingWindowThemeToNative();
+    });
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      unsubChar();
+      unsubBranding();
+    };
+  }, [refreshFloatingState]);
 
   const refreshCacheInfo = useCallback(async () => {
     setLoadingCache(true);
@@ -784,7 +851,7 @@ export default function Settings() {
       toast({
         title: saved
           ? `App identity synced to ${result.appName}`
-          : "App identity reset to HutaoTik",
+          : "App identity reset to Taotik",
         description: result.nativeUpdated
           ? "Your Android home screen icon and app name will refresh momentarily."
           : supportsNativeLauncherIdentity()
@@ -920,26 +987,70 @@ export default function Settings() {
   const pcMode = isDesktopPcEdition();
 
   return (
-    <div className={pcMode ? "mx-auto max-w-2xl lg:max-w-none space-y-5" : "mx-auto max-w-2xl space-y-5"}>
-      <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
-          <Palette className="h-5 w-5 text-primary" />
-          Settings
-        </h1>
-        <p className="text-xs text-muted-foreground">
-          {activeStyleMeta.shortLabel}
-          <span aria-hidden="true" className="mx-1.5 opacity-50">
-            ·
-          </span>
-          {activeThemeName}
-          <span aria-hidden="true" className="mx-1.5 opacity-50">
-            ·
-          </span>
-          {perfSummaryLabel}
-        </p>
+    <div className={pcMode ? "mx-auto max-w-2xl lg:max-w-none space-y-4" : "mx-auto max-w-2xl space-y-4"}>
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
+              <Palette className="h-5 w-5 text-primary" />
+              Settings
+            </h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {activeStyleMeta.shortLabel}
+              <span aria-hidden="true" className="mx-1.5 opacity-50">
+                ·
+              </span>
+              {activeThemeName}
+              <span aria-hidden="true" className="mx-1.5 opacity-50">
+                ·
+              </span>
+              {perfSummaryLabel}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="settings-open-taopreferences"
+            onClick={() => {
+              window.location.hash = "#/taopreferences";
+            }}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-secondary/60"
+          >
+            <Sliders className="h-3.5 w-3.5 text-primary" />
+            <span>Taopreferences</span>
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+          </button>
+        </div>
+
+        {/* Clean 4-category tab bar */}
+        <div
+          role="tablist"
+          aria-label="Settings categories"
+          className="grid grid-cols-[1.28fr_0.94fr_0.78fr_0.92fr] gap-1 rounded-2xl border border-border/80 bg-card/80 p-1 sm:grid-cols-4"
+        >
+          {SETTINGS_CATEGORIES.map((cat) => {
+            const selected = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                data-testid={`settings-tab-${cat.id}`}
+                onClick={() => setActiveCategory(cat.id)}
+                className={`flex items-center justify-center rounded-xl px-1.5 py-2 text-[11px] font-semibold transition-all cursor-pointer sm:px-2 sm:text-xs ${
+                  selected
+                    ? "bg-primary/15 text-primary shadow-sm ring-1 ring-primary/30"
+                    : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                }`}
+              >
+                <span className="whitespace-nowrap">{cat.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </header>
 
-      <div className="space-y-2.5">
+      <div className={activeCategory === "appearance" ? "space-y-2.5" : "hidden"}>
         {/* 1. Interface Style */}
         <SettingsAccordion
           title="Interface Style"
@@ -1126,7 +1237,7 @@ export default function Settings() {
                   </span>
                   <span className="block text-[11px] leading-tight text-muted-foreground">
                     {companionCharacter === "off"
-                      ? "Uses HutaoTik on home screen & browser tab"
+                      ? "Uses Taotik on home screen & browser tab"
                       : `Shows ${activeCompanionMeta.name} icon & name on Android home screen & browser tab`}
                   </span>
                 </label>
@@ -1285,14 +1396,14 @@ export default function Settings() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="flex h-8 w-14 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[10px] font-bold tracking-tight text-muted-foreground">
-                        HutaoTik
+                        Taotik
                       </span>
                       <div className="min-w-0">
                         <span className="block text-xs font-semibold text-foreground">
                           {offOption.name}
                         </span>
                         <span className="block truncate text-[11px] text-muted-foreground">
-                          Hide character theme &amp; use default HutaoTik title
+                          Hide character theme &amp; use default Taotik title
                         </span>
                       </div>
                     </div>
@@ -1720,6 +1831,86 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
 
+        {/* Font Style (Appearance) */}
+        <SettingsAccordion
+          title="Font Style"
+          icon={<Type className="h-4 w-4" />}
+          iconMotion="nod"
+          animationDelay="50ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {getFontStylePreset(fontStyle).name}
+            </span>
+          }
+        >
+          <div className="pb-4 pt-1">
+            <div className="grid grid-cols-2 gap-2">
+              {FONT_STYLE_PRESETS.map((preset) => {
+                const selected = fontStyle === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`font-option-${preset.id}`}
+                    onClick={() => handleSelectFontStyle(preset.id)}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-primary bg-primary/12"
+                        : "border-border bg-background/70 hover:border-primary/45"
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span
+                        className="block truncate text-sm font-bold text-foreground leading-tight"
+                        style={{ fontFamily: preset.display }}
+                      >
+                        {preset.name}
+                      </span>
+                      <span
+                        className="mt-0.5 block truncate text-[11px] text-muted-foreground"
+                        style={{ fontFamily: preset.sans }}
+                      >
+                        Taotik
+                      </span>
+                    </span>
+                    {selected && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </SettingsAccordion>
+
+        {/* App Branding (Appearance) */}
+        <SettingsAccordion
+          title="App Branding"
+          icon={<ImagePlus className="h-4 w-4" />}
+          iconMotion="nod"
+          animationDelay="75ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {customBrandingCount > 0
+                ? `${customBrandingCount} custom`
+                : "Default"}
+            </span>
+          }
+        >
+          <div className="space-y-2 pb-4 pt-1">
+            {renderBrandingControl("banner", "Lobby Banner", "wide")}
+            {renderBrandingControl("logo", "App Logo", "square")}
+            {!webMode && renderBrandingControl("launcherIcon", "Launcher Icon", "square")}
+            {brandingError && (
+              <p role="alert" className="text-xs text-destructive">
+                {brandingError}
+              </p>
+            )}
+          </div>
+        </SettingsAccordion>
+      </div>
+
+      <div className={activeCategory === "display" ? "space-y-2.5" : "hidden"}>
         {/* 3. Performance & Visual Effects */}
         <SettingsAccordion
           title="Performance & Effects"
@@ -2023,7 +2214,7 @@ export default function Settings() {
                   {activeTransitionMeta.shortLabel}
                 </span>
                 <span className="text-[11px] text-primary font-semibold">
-                  HutaoTik
+                  Taotik
                 </span>
               </div>
               <button
@@ -2181,7 +2372,7 @@ export default function Settings() {
                     }}
                   >
                     <span className="font-syne text-xs font-bold text-foreground">
-                      HutaoTik
+                      Taotik
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white">
                       <MenuIcon className="h-3 w-3 text-primary" />
@@ -2261,85 +2452,9 @@ export default function Settings() {
             )}
           </div>
         </SettingsAccordion>
+      </div>
 
-        {/* 7. Font Style */}
-        <SettingsAccordion
-          title="Font Style"
-          icon={<Type className="h-4 w-4" />}
-          iconMotion="nod"
-          animationDelay="150ms"
-          summary={
-            <span className="text-xs text-muted-foreground">
-              {getFontStylePreset(fontStyle).name}
-            </span>
-          }
-        >
-          <div className="pb-4 pt-1">
-            <div className="grid grid-cols-2 gap-2">
-              {FONT_STYLE_PRESETS.map((preset) => {
-                const selected = fontStyle === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    data-testid={`font-option-${preset.id}`}
-                    onClick={() => handleSelectFontStyle(preset.id)}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
-                      selected
-                        ? "border-primary bg-primary/12"
-                        : "border-border bg-background/70 hover:border-primary/45"
-                    }`}
-                  >
-                    <span className="min-w-0">
-                      <span
-                        className="block truncate text-sm font-bold text-foreground leading-tight"
-                        style={{ fontFamily: preset.display }}
-                      >
-                        {preset.name}
-                      </span>
-                      <span
-                        className="mt-0.5 block truncate text-[11px] text-muted-foreground"
-                        style={{ fontFamily: preset.sans }}
-                      >
-                        HutaoTik
-                      </span>
-                    </span>
-                    {selected && (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </SettingsAccordion>
-
-        {/* 8. App Branding */}
-        <SettingsAccordion
-          title="App Branding"
-          icon={<ImagePlus className="h-4 w-4" />}
-          iconMotion="nod"
-          animationDelay="175ms"
-          summary={
-            <span className="text-xs text-muted-foreground">
-              {customBrandingCount > 0
-                ? `${customBrandingCount} custom`
-                : "Default"}
-            </span>
-          }
-        >
-          <div className="space-y-2 pb-4 pt-1">
-            {renderBrandingControl("banner", "Lobby Banner", "wide")}
-            {renderBrandingControl("logo", "App Logo", "square")}
-            {!webMode && renderBrandingControl("launcherIcon", "Launcher Icon", "square")}
-            {brandingError && (
-              <p role="alert" className="text-xs text-destructive">
-                {brandingError}
-              </p>
-            )}
-          </div>
-        </SettingsAccordion>
-
+      <div className={activeCategory === "tools" ? "space-y-2.5" : "hidden"}>
         {/* 8.5. Share-Sheet Fast Lane */}
         <SettingsAccordion
           title="Share-Sheet Fast Lane"
@@ -2387,7 +2502,7 @@ export default function Settings() {
                       : "Share-Sheet Fast Lane disabled",
                     description: checked
                       ? "Sharing links opens the compact overlay."
-                      : "Sharing links opens the full HutaoTik app instead.",
+                      : "Sharing links opens the full Taotik app instead.",
                   });
                 }}
               />
@@ -2512,6 +2627,315 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
 
+        {/* 8b. Floating Window */}
+        <SettingsAccordion
+          title="Floating Window"
+          icon={<PictureInPicture2 className="h-4 w-4" />}
+          iconMotion="lift"
+          animationDelay="190ms"
+          summary={
+            <span className="text-xs text-muted-foreground">
+              {floatingPrefs.enabled
+                ? `${floatingIconMeta.characterName} · On`
+                : "Off"}
+            </span>
+          }
+        >
+          <div className="space-y-3 pb-4 pt-1">
+            {/* Active Character Theme icon preview */}
+            <div className="flex items-center gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-background p-[2px]"
+                style={{ border: `2.5px solid ${floatingIconMeta.accent}` }}
+              >
+                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-card">
+                  {floatingIconMeta.iconSrc ? (
+                    <img
+                      src={floatingIconMeta.iconSrc}
+                      alt={floatingIconMeta.characterName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-sm font-bold text-foreground">
+                      {floatingIconMeta.characterName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-foreground">
+                  {floatingIconMeta.characterName} Floating Icon
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Automatically matches your selected Character Theme icon.
+                </p>
+              </div>
+              <span
+                className="shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold"
+                style={{
+                  color: floatingIconMeta.accent,
+                  backgroundColor: `${floatingIconMeta.accent}22`,
+                }}
+              >
+                {floatingPlatform === "android"
+                  ? "Android"
+                  : floatingPlatform === "windows"
+                    ? "Windows PC"
+                    : "Preview"}
+              </span>
+            </div>
+
+            {/* Master optional toggle */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="floating-window-enabled-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Enable Floating Icon
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Keep a draggable icon over apps like X (Twitter). Tap it to
+                  detect the video and open the download sheet without copying
+                  links.
+                </p>
+              </div>
+              <Switch
+                id="floating-window-enabled-switch"
+                data-testid="floating-window-enabled-switch"
+                checked={floatingPrefs.enabled}
+                onCheckedChange={(checked) => {
+                  syncFloatingWindowThemeToNative();
+                  const next = saveFloatingWindowPrefs({ enabled: checked });
+                  setFloatingPrefs(next);
+                  if (floatingPlatform === "android" && checked) {
+                    const perms = getFloatingWindowPermissions();
+                    setFloatingPerms(perms);
+                    if (!perms.overlayGranted) {
+                      toast({
+                        title: "Overlay permission needed",
+                        description:
+                          "Allow Display over other apps so the floating icon can appear above X and other apps.",
+                      });
+                    }
+                  } else if (floatingPlatform === "web") {
+                    setFloatingPreviewActive(checked);
+                    dispatchFloatingWindowPreviewToggle(checked);
+                  } else {
+                    refreshFloatingState();
+                    toast({
+                      title: checked
+                        ? "Floating Window enabled"
+                        : "Floating Window disabled",
+                      description: checked
+                        ? `Showing ${floatingIconMeta.characterName} floating icon.`
+                        : "Floating icon hidden.",
+                    });
+                  }
+                }}
+              />
+            </div>
+
+            {/* Auto-detect URL toggle */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="floating-window-autodetect-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Auto-Detect Video on Tap
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  {floatingPlatform === "windows"
+                    ? "Checks your active browser address bar and clipboard when clicked."
+                    : "Reads visible video links (with clipboard fallback) when tapped."}
+                </p>
+              </div>
+              <Switch
+                id="floating-window-autodetect-switch"
+                data-testid="floating-window-autodetect-switch"
+                checked={floatingPrefs.autoDetectOnTap}
+                onCheckedChange={(checked) => {
+                  const next = saveFloatingWindowPrefs({
+                    autoDetectOnTap: checked,
+                  });
+                  setFloatingPrefs(next);
+                }}
+              />
+            </div>
+
+            {/* Auto-hide to side edge toggle */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="floating-window-autohide-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Hide to Side When Idle
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Tucks the icon partially off the left or right edge so it stays
+                  out of your way. Tap or hover to bring it back out.
+                </p>
+              </div>
+              <Switch
+                id="floating-window-autohide-switch"
+                data-testid="floating-window-autohide-switch"
+                checked={floatingPrefs.autoHideToEdge}
+                onCheckedChange={(checked) => {
+                  const next = saveFloatingWindowPrefs({
+                    autoHideToEdge: checked,
+                  });
+                  setFloatingPrefs(next);
+                }}
+              />
+            </div>
+
+            {/* Only appear in supported apps toggle */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/70 px-3 py-2.5">
+              <div className="min-w-0">
+                <label
+                  htmlFor="floating-window-supported-only-switch"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Only Show in Supported Apps
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  {floatingPlatform === "android"
+                    ? "Shows only when X, TikTok, YouTube, Instagram, Facebook, Reddit, Pinterest, Threads, Spotify, or TeraBox is open (requires Screen Detection permission)."
+                    : "Shows only when a supported app or browser tab (X, TikTok, YouTube, Instagram, etc.) is active."}
+                </p>
+              </div>
+              <Switch
+                id="floating-window-supported-only-switch"
+                data-testid="floating-window-supported-only-switch"
+                checked={floatingPrefs.onlyInSupportedApps}
+                onCheckedChange={(checked) => {
+                  const next = saveFloatingWindowPrefs({
+                    onlyInSupportedApps: checked,
+                  });
+                  setFloatingPrefs(next);
+                }}
+              />
+            </div>
+
+            {/* Android permissions checklist */}
+            {floatingPlatform === "android" && (
+              <div className="space-y-2 rounded-xl border border-border bg-background/70 p-3">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                  <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                  <span>Android Permissions</span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">
+                      Display over other apps
+                    </p>
+                    <p className="text-muted-foreground">
+                      Required for the floating bubble
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="floating-overlay-perm-btn"
+                    onClick={() => {
+                      requestFloatingOverlayPermission();
+                      setTimeout(refreshFloatingState, 600);
+                    }}
+                    className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      floatingPerms.overlayGranted
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-primary text-primary-foreground"
+                    }`}
+                  >
+                    {floatingPerms.overlayGranted ? "Granted" : "Allow"}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground">
+                      Screen URL Detection
+                    </p>
+                    <p className="text-muted-foreground">
+                      Optional accessibility helper for browsers & apps
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="floating-accessibility-perm-btn"
+                    onClick={() => {
+                      openFloatingAccessibilitySettings();
+                      setTimeout(refreshFloatingState, 600);
+                    }}
+                    className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      floatingPerms.accessibilityGranted
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "border border-border bg-card text-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    {floatingPerms.accessibilityGranted ? "Active" : "Enable"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Preview / Test row */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="floating-window-preview-btn"
+                onClick={() => {
+                  const next = !floatingPreviewActive;
+                  setFloatingPreviewActive(next);
+                  dispatchFloatingWindowPreviewToggle(next);
+                }}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/12 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+                <span>
+                  {floatingPreviewActive
+                    ? "Hide Preview Icon"
+                    : "Preview Floating Icon"}
+                </span>
+              </button>
+
+              {floatingPlatform !== "web" && (
+                <button
+                  type="button"
+                  data-testid="floating-window-test-btn"
+                  onClick={() => {
+                    syncFloatingWindowThemeToNative();
+                    launchFloatingBubbleTest(
+                      SHARE_FAST_LANE_PRESETS.find((p) => p.id === "twitter")
+                        ?.url ?? "",
+                    );
+                  }}
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 cursor-pointer"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>
+                    {floatingPlatform === "windows"
+                      ? "Test Floating Sheet"
+                      : "Test Detect"}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {floatingPlatform === "web" && (
+              <p className="text-[11px] text-muted-foreground">
+                System-wide floating overlay works inside Taotik APK (Android)
+                and Taotik PC (Windows). Use Preview above to try the icon
+                inside this browser.
+              </p>
+            )}
+          </div>
+        </SettingsAccordion>
+      </div>
+
+      <div className={activeCategory === "system" ? "space-y-2.5" : "hidden"}>
         {/* 9. Storage & Cache */}
         <SettingsAccordion
           title="Storage & Cache"

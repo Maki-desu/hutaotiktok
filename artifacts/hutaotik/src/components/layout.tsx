@@ -12,11 +12,13 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  HardDrive,
   History as HistoryIcon,
   Home as HomeIcon,
   Lightbulb,
   Menu,
   Settings as SettingsIcon,
+  Sliders,
   Smartphone,
   Snowflake,
   Sparkles,
@@ -95,6 +97,8 @@ function normalizeUrl(url: string | null | undefined): string | undefined {
 
 const prefetchedRouteChunks = new Set<string>();
 const ROUTE_CHUNK_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  "/downloads": () => import("@/pages/downloads"),
+  "/taopreferences": () => import("@/pages/taopreferences"),
   "/history": () => import("@/pages/history"),
   "/taotools": () => import("@/pages/taotools"),
   "/updates": () => import("@/pages/updates"),
@@ -298,6 +302,20 @@ export const USER_NAV_ITEMS = [
     testId: "nav-home",
   },
   {
+    path: "/downloads",
+    label: "Downloads",
+    description: "View & delete saved files",
+    icon: HardDrive,
+    testId: "nav-downloads",
+  },
+  {
+    path: "/taopreferences",
+    label: "Taopreferences",
+    description: "Themes, presets, subfolders & floating icon",
+    icon: Sliders,
+    testId: "nav-taopreferences",
+  },
+  {
     path: "/history",
     label: "History",
     description: "Past downloads & re-download",
@@ -415,9 +433,12 @@ export function Layout({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const rawSiteTitle = publicSettings?.siteTitle;
+  const resolvedSiteTitle =
+    !rawSiteTitle || rawSiteTitle.toLowerCase() === "hutaotik" ? "Taotik" : rawSiteTitle;
   const brandTitle = getCompanionDisplayTitle(
     activeCompanionId,
-    publicSettings?.siteTitle || "HutaoTik",
+    resolvedSiteTitle,
   );
 
   const logoSrc =
@@ -435,7 +456,7 @@ export function Layout({ children }: { children: ReactNode }) {
         characterId: activeCompanionId,
         iconSrc: logoSrc,
         iconId: companionBranding.iconId,
-        defaultTitle: publicSettings?.siteTitle || "HutaoTik",
+        defaultTitle: resolvedSiteTitle,
         applyNativeLauncher: !webMode,
       });
     };
@@ -569,7 +590,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <span className="liquid-glass-orb liquid-glass-orb--warm" />
       </div>
 
-      {/* ── Desktop Studio Left Sidebar (HutaoTik PC only) ── */}
+      {/* ── Desktop Studio Left Sidebar (Taotik PC only) ── */}
       {pcMode && (
       <aside
         data-testid="desktop-sidebar"
@@ -700,7 +721,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
       )}
 
-      {/* ── Main Right Column (PC Desktop) / Full Column (HutaoTik Android & Web) ── */}
+      {/* ── Main Right Column (PC Desktop) / Full Column (Taotik Android & Web) ── */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* ── Hero / Banner (always shown on Android & Web; hidden on lg+ in PC mode) ── */}
         <div
@@ -933,7 +954,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <CompanionMascot pose="peek" variant="hero" slot="hero" />
       </div>
 
-      {/* ── Desktop Framed Companion Header (HutaoTik PC only, lg+) ─────── */}
+      {/* ── Desktop Framed Companion Header (Taotik PC only, lg+) ─────── */}
       {pcMode && (
       <div
         data-testid="desktop-framed-header"

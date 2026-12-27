@@ -74,6 +74,10 @@ public final class NativeMediaEngine {
     public static final String KEY_THEME_CHRISTMAS_ENABLED = "theme_christmas_enabled";
     public static final String KEY_THEME_SNOW_INTENSITY = "theme_snow_intensity";
     public static final String KEY_THEME_SNOW_ENABLED = "theme_snow_enabled";
+    public static final String KEY_FLOATING_WINDOW_ENABLED = "floating_window_enabled";
+    public static final String KEY_FLOATING_AUTO_DETECT = "floating_auto_detect";
+    public static final String KEY_FLOATING_AUTO_HIDE_EDGE = "floating_auto_hide_edge";
+    public static final String KEY_FLOATING_ONLY_SUPPORTED_APPS = "floating_only_supported_apps";
     public static final String FOLDER_NAME_PREF = "download_folder_name";
 
     private static final ExecutorService NATIVE_TOOLS_INIT_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -195,6 +199,56 @@ public final class NativeMediaEngine {
                 .putString(KEY_DEFAULT_QUALITY, dq)
                 .putBoolean(KEY_AUTO_SAVE_ON_SHARE, autoSave)
                 .apply();
+        } catch (JSONException ignored) {
+        }
+    }
+
+    public static boolean isFloatingWindowEnabled(Context context) {
+        return fastLanePrefs(context).getBoolean(KEY_FLOATING_WINDOW_ENABLED, false);
+    }
+
+    public static boolean isFloatingAutoDetectEnabled(Context context) {
+        return fastLanePrefs(context).getBoolean(KEY_FLOATING_AUTO_DETECT, true);
+    }
+
+    public static boolean isFloatingAutoHideEnabled(Context context) {
+        return fastLanePrefs(context).getBoolean(KEY_FLOATING_AUTO_HIDE_EDGE, true);
+    }
+
+    public static boolean isFloatingOnlySupportedAppsEnabled(Context context) {
+        return fastLanePrefs(context).getBoolean(KEY_FLOATING_ONLY_SUPPORTED_APPS, true);
+    }
+
+    public static String getFloatingWindowPrefsJson(Context context) {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("enabled", isFloatingWindowEnabled(context));
+            obj.put("autoDetectOnTap", isFloatingAutoDetectEnabled(context));
+            obj.put("autoHideToEdge", isFloatingAutoHideEnabled(context));
+            obj.put("onlyInSupportedApps", isFloatingOnlySupportedAppsEnabled(context));
+        } catch (JSONException ignored) {
+        }
+        return obj.toString();
+    }
+
+    public static void saveFloatingWindowPrefsJson(Context context, String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(rawJson);
+            SharedPreferences.Editor editor = fastLanePrefs(context).edit();
+            if (obj.has("enabled")) {
+                editor.putBoolean(KEY_FLOATING_WINDOW_ENABLED, obj.optBoolean("enabled", false));
+            }
+            if (obj.has("autoDetectOnTap")) {
+                editor.putBoolean(KEY_FLOATING_AUTO_DETECT, obj.optBoolean("autoDetectOnTap", true));
+            }
+            if (obj.has("autoHideToEdge")) {
+                editor.putBoolean(KEY_FLOATING_AUTO_HIDE_EDGE, obj.optBoolean("autoHideToEdge", true));
+            }
+            if (obj.has("onlyInSupportedApps")) {
+                editor.putBoolean(KEY_FLOATING_ONLY_SUPPORTED_APPS, obj.optBoolean("onlyInSupportedApps", true));
+            }
+            editor.apply();
         } catch (JSONException ignored) {
         }
     }

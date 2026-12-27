@@ -35,6 +35,16 @@ import {
   type ClipTrimSelection,
 } from "@/lib/downloader-enhancements";
 import { emitMascotReaction } from "@/lib/companion-quotes";
+import { SubfolderPickerButton } from "@/components/subfolder-picker-button";
+import {
+  resolveSaveFolderWithSubfolder,
+  type SubfolderRule,
+} from "@/lib/subfolder-prefs";
+import {
+  formatSmartFallbackNotice,
+  resolveSmartQualityFallback,
+} from "@/lib/smart-quality";
+import { loadShareFastLanePrefs } from "@/lib/share-fast-lane";
 
 interface YTFormat {
   formatStr: string;
@@ -179,6 +189,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
     startInput: "",
     endInput: "",
   });
+  const [selectedSubfolder, setSelectedSubfolder] = useState<SubfolderRule | null>(null);
 
   const { toast } = useToast();
 
@@ -186,6 +197,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
   useEffect(() => {
     setViewMode(isYouTubePurePlaylistUrl(url) ? "playlist" : "video");
     setYtTrim({ enabled: false, startInput: "", endInput: "" });
+    setSelectedSubfolder(null);
   }, [url]);
 
   useEffect(() => {
@@ -251,11 +263,16 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       setDownloadError(null);
       setLoading(false);
       setDownloadSuccessInfo(null);
-      setSelected(
-        !cached.videoLimited && cached.formats.length > 0
-          ? { type: "video", formatStr: cached.formats[0].formatStr }
-          : { type: "audio" },
-      );
+      const preferred = loadShareFastLanePrefs().defaultQuality;
+      if (preferred === "audio" || cached.videoLimited || cached.formats.length === 0) {
+        setSelected({ type: "audio" });
+      } else {
+        const match = resolveSmartQualityFallback(cached.formats, preferred);
+        setSelected({
+          type: "video",
+          formatStr: match.item?.formatStr ?? cached.formats[0].formatStr,
+        });
+      }
       return;
     }
 
@@ -302,7 +319,23 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         notifyWebFetchComplete("YouTube", data.title);
         setInfo(data);
         if (!data.videoLimited && data.formats.length > 0) {
-          setSelected({ type: "video", formatStr: data.formats[0].formatStr });
+          const preferred = loadShareFastLanePrefs().defaultQuality;
+          if (preferred === "audio") {
+            setSelected({ type: "audio" });
+          } else {
+            const match = resolveSmartQualityFallback(data.formats, preferred);
+            setSelected({
+              type: "video",
+              formatStr: match.item?.formatStr ?? data.formats[0].formatStr,
+            });
+            const notice = formatSmartFallbackNotice(match);
+            if (notice && preferred !== "best") {
+              toast({
+                title: "Smart Quality Fallback",
+                description: notice,
+              });
+            }
+          }
         } else {
           setSelected({ type: "audio" });
         }
@@ -414,7 +447,8 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
       if (onOpenFolderPicker) onOpenFolderPicker();
       return;
     }
-    const targetFolder = folderName?.trim() || "HutaoTik Downloads";
+    const baseTargetFolder = folderName?.trim() || "Taotik Downloads";
+    const targetFolder = resolveSaveFolderWithSubfolder(baseTargetFolder, selectedSubfolder);
 
     if (overrideSelection) {
       setSelected(overrideSelection);
@@ -525,6 +559,9 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             sourceUrl: url,
             downloadUrl,
             platform: "youtube",
+            filename: savedFilename,
+            folderName: baseTargetFolder,
+            subfolderName: selectedSubfolder?.name,
           });
           setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder });
           emitMascotReaction("download_complete");
@@ -589,6 +626,10 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
         sourceUrl: url,
         downloadUrl,
         platform: "youtube",
+        filename,
+        folderName: baseTargetFolder,
+        subfolderName: selectedSubfolder?.name,
+        sizeBytes: blob.size,
       });
 
       setDownloadSuccessInfo({ filename, folder: targetFolder });
@@ -806,7 +847,16 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
           </button>
         </div>
 
-        <div className="border-t border-border/50 pt-3">
+        <div className="border-t border-border/50 pt-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <SubfolderPickerButton
+              platform="youtube"
+              baseFolder={folderName?.trim() || "Taotik Downloads"}
+              selectedSubfolder={selectedSubfolder}
+              onSelect={setSelectedSubfolder}
+              compact
+            />
+          </div>
           <DownloadOptionsBar
             platform="youtube"
             title={info.title}
@@ -821,7 +871,7 @@ export function YoutubeSection({ url, folderName, onOpenFolderPicker }: Props) {
             trim={ytTrim}
             onTrimChange={setYtTrim}
             allowSubtitles
-            folderName={folderName}
+            folderName={resolveSaveFolderWithSubfolder(folderName?.trim() || "Taotik Downloads", selectedSubfolder)}
           />
         </div>
       </div>

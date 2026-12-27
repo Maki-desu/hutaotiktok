@@ -22,12 +22,26 @@ import {
   syncShareFastLanePrefsToAndroid,
   syncShareFastLaneThemeToAndroid,
 } from "@/lib/share-fast-lane";
+import {
+  syncFloatingWindowPrefsToNative,
+  syncFloatingWindowThemeToNative,
+} from "@/lib/floating-window";
+import { FloatingWindowPreviewHost } from "@/components/floating-window-preview";
 import { onCompanionCharacterChanged } from "@/lib/companion-character";
 import { onCompanionBrandingChanged } from "@/lib/companion-branding";
 import { ChristmasSnowCanvas } from "@/components/christmas-snow-overlay";
 import { onSeasonalThemeChanged, useSeasonalTheme } from "@/lib/seasonal-theme";
 import { getStoredFolderName, setStoredFolderName } from "@/lib/download-folder";
+import { UsernameGate } from "@/components/username-gate";
+import {
+  loadUserProfile,
+  onUserProfileChanged,
+  syncUserProfileToServer,
+  type TaotikUserProfile,
+} from "@/lib/user-profile";
 
+const Downloads = lazy(() => import("@/pages/downloads"));
+const Taopreferences = lazy(() => import("@/pages/taopreferences"));
 const History = lazy(() => import("@/pages/history"));
 const Updates = lazy(() => import("@/pages/updates"));
 const Suggestions = lazy(() => import("@/pages/suggestions"));
@@ -89,7 +103,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
           <div className="w-12 h-12 rounded-full bg-destructive/20 flex items-center justify-center text-destructive">
             ⚠️
           </div>
-          <h1 className="text-xl font-bold">HutaoTik App Error</h1>
+          <h1 className="text-xl font-bold">Taotik App Error</h1>
           <p className="text-xs text-muted-foreground max-w-sm">{this.state.error || "An unexpected error occurred."}</p>
           <button
             type="button"
@@ -191,6 +205,12 @@ export function Router() {
   let transientScreen: ReactNode = null;
   if (!isPersistentUserRoute(cleanRoute)) {
     switch (cleanRoute) {
+      case "/downloads":
+        transientScreen = <Downloads />;
+        break;
+      case "/taopreferences":
+        transientScreen = <Taopreferences />;
+        break;
       case "/history":
         transientScreen = <History />;
         break;
@@ -303,27 +323,40 @@ function App() {
   const [standaloneRoute, setStandaloneRoute] = useState<string>(() =>
     normalizeCleanRoute(window.location.hash),
   );
+  const [userProfile, setUserProfile] = useState<TaotikUserProfile | null>(() =>
+    loadUserProfile(),
+  );
 
   useEffect(() => {
     syncShareFastLanePrefsToAndroid();
+    syncFloatingWindowPrefsToNative();
     const storedFolder = getStoredFolderName();
     if (storedFolder) {
       setStoredFolderName(storedFolder);
     }
+    const existingProfile = loadUserProfile();
+    if (existingProfile) {
+      void syncUserProfileToServer(existingProfile);
+    }
+    const unsubProfile = onUserProfileChanged((next) => setUserProfile(next));
     const unsubChar = onCompanionCharacterChanged(() => {
       syncShareFastLaneThemeToAndroid();
+      syncFloatingWindowThemeToNative();
     });
     const unsubBranding = onCompanionBrandingChanged(() => {
       syncShareFastLaneThemeToAndroid();
+      syncFloatingWindowThemeToNative();
     });
     const unsubSeasonal = onSeasonalThemeChanged(() => {
       syncShareFastLaneThemeToAndroid();
+      syncFloatingWindowThemeToNative();
     });
     const handleHashChange = () => {
       setStandaloneRoute(normalizeCleanRoute(window.location.hash));
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => {
+      unsubProfile();
       unsubChar();
       unsubBranding();
       unsubSeasonal();
@@ -359,6 +392,8 @@ function App() {
                   <Suspense fallback={<RouteFallback />}>
                     <AdminPublisher />
                   </Suspense>
+                ) : !userProfile ? (
+                  <UsernameGate onComplete={(profile) => setUserProfile(profile)} />
                 ) : (
                   <>
                     {!webMode && <SplashIntro />}
@@ -367,6 +402,7 @@ function App() {
                       <Layout>
                         <Router />
                       </Layout>
+                      <FloatingWindowPreviewHost />
                       {!webMode && <AppUpdateChecker />}
                     </NotificationGate>
                   </>

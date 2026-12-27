@@ -94,6 +94,7 @@ export async function ensureAppUpdatesSchema(
       `);
       await executor.execute(sql`
         ALTER TABLE app_installations
+          ADD COLUMN IF NOT EXISTS username text,
           ADD COLUMN IF NOT EXISTS apk_sha256 text,
           ADD COLUMN IF NOT EXISTS recognized_version_code integer
       `);
@@ -716,6 +717,7 @@ router.post("/app-updates/:id/track-download", async (req, res): Promise<void> =
 
 export interface AdminFleetDevice {
   installId: string;
+  username: string | null;
   versionCode: number;
   recognizedVersionCode: number | null;
   effectiveVersionCode: number;
@@ -762,7 +764,7 @@ export function buildAdminFleetSnapshot(params: {
   const activeInstallations = params.installations
     .filter((device) => {
       const platform = (device.platform ?? "android").trim().toLowerCase();
-      if (platform === "web") return false;
+      if (platform === "web" && !device.username?.trim()) return false;
       const ageMs = nowMs - device.lastSeenAt.getTime();
       return ageMs <= thirtyDaysMs;
     })
@@ -843,6 +845,7 @@ export function buildAdminFleetSnapshot(params: {
 
     devices.push({
       installId: device.installId,
+      username: device.username?.trim() || null,
       versionCode: device.versionCode,
       recognizedVersionCode: recognizedCode,
       effectiveVersionCode,
@@ -947,7 +950,16 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
     return;
   }
 
-  if (platform === "web") {
+  const rawUsername =
+    typeof req.body?.username === "string"
+      ? req.body.username.replace(/\s+/g, " ").trim().slice(0, 24)
+      : "";
+  const username =
+    rawUsername.length >= 2 && /^[a-zA-Z0-9._\- ]+$/.test(rawUsername)
+      ? rawUsername
+      : null;
+
+  if (platform === "web" && !username) {
     res.status(204).end();
     return;
   }
@@ -957,6 +969,7 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
     .insert(appInstallationsTable)
     .values({
       installId,
+      username,
       versionCode,
       versionName: versionName.trim(),
       platform,
@@ -969,6 +982,7 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
     .onConflictDoUpdate({
       target: appInstallationsTable.installId,
       set: {
+        ...(username ? { username } : {}),
         versionCode,
         versionName: versionName.trim(),
         platform,
@@ -982,7 +996,7 @@ router.post("/app-updates/check-in", async (req, res): Promise<void> => {
 
   emitFleetEvent(
     "device_checkin",
-    `${deviceModel || "Android device"} · v${versionName.trim()}`,
+    `${username ? `@${username} · ` : ""}${deviceModel || (platform === "web" ? "Web Browser" : platform === "windows" ? "Windows PC" : "Android device")} · v${versionName.trim()}`,
   );
   res.status(204).end();
 });

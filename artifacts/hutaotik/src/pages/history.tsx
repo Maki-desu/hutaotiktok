@@ -71,6 +71,7 @@ import {
 import { apiUrl } from "@/lib/api-url";
 import { fetchTikTokFromTikwm } from "@/lib/tikwm";
 import { fetchTwitterFromFx } from "@/lib/twitter-fx";
+import { resolveSmartQualityFallback } from "@/lib/smart-quality";
 import { useToast } from "@/hooks/use-toast";
 
 type PlatformFilter = "all" | LocalHistoryRecord["platform"];
@@ -178,7 +179,7 @@ export default function History() {
   };
 
   const handleRedownload = async (record: LocalHistoryRecord) => {
-    const folderName = getStoredFolderName() || "HutaoTik Downloads";
+    const folderName = getStoredFolderName() || "Taotik Downloads";
     let downloadUrl: string | null = record.downloadUrl ?? record.sourceUrl ?? null;
 
     if (!record.sourceUrl && !record.downloadUrl) {
@@ -317,9 +318,8 @@ export default function History() {
       if (record.platform === "twitter" && record.sourceUrl) {
         setProgressState({ percent: 6, status: "Fetching fresh X link…" });
         const info = await fetchTwitterFromFx(record.sourceUrl, AbortSignal.timeout(30_000));
-        const requestedHeight = Number.parseInt(record.quality, 10);
         const selectedFormat =
-          info.formats.find((format) => format.height === requestedHeight) ?? info.formats[0];
+          resolveSmartQualityFallback(info.formats, record.quality).item ?? info.formats[0];
         if (!selectedFormat) {
           throw new Error("No downloadable media is currently available for this X post.");
         }
@@ -446,9 +446,8 @@ export default function History() {
           const nativeInfo = await fetchYouTubeInfoOnDevice(record.sourceUrl);
           let formatStr = "audio";
           if (!isYouTubeAudio) {
-            const requestedHeight = Number.parseInt(record.quality, 10);
             const selectedFormat =
-              nativeInfo.formats.find((format) => format.qualityLabel === `${requestedHeight}p`) ??
+              resolveSmartQualityFallback(nativeInfo.formats, record.quality).item ??
               nativeInfo.formats[0];
             if (!selectedFormat) {
               throw new Error("No directly playable YouTube MP4 format is currently available.");

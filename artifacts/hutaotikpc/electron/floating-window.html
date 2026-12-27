@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob: file:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+    />
+    <title>Taotik Floating Icon</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-drag: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      #bubble {
+        width: 58px;
+        height: 58px;
+        border-radius: 999px;
+        padding: 3px;
+        background: #0d0b14;
+        border: 3px solid #f97316;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+        cursor: grab;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 140ms ease, border-color 180ms ease, opacity 200ms ease, border-radius 180ms ease;
+      }
+      #bubble.tucked {
+        opacity: 0.46;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      }
+      #bubble.tucked.side-left {
+        border-top-left-radius: 14px;
+        border-bottom-left-radius: 14px;
+      }
+      #bubble.tucked.side-right {
+        border-top-right-radius: 14px;
+        border-bottom-right-radius: 14px;
+      }
+      #bubble:active {
+        cursor: grabbing;
+        transform: scale(0.93);
+      }
+      #bubble-inner {
+        width: 100%;
+        height: 100%;
+        border-radius: 999px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #18181b;
+      }
+      #bubble-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #bubble-fallback {
+        font-size: 18px;
+        font-weight: 800;
+        color: #fafafa;
+        letter-spacing: -0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bubble" title="Taotik — click to detect & download video">
+      <div id="bubble-inner">
+        <img id="bubble-img" alt="Taotik" style="display: none" />
+        <span id="bubble-fallback">T</span>
+      </div>
+    </div>
+    <script>
+      const bubble = document.getElementById("bubble");
+      const img = document.getElementById("bubble-img");
+      const fallback = document.getElementById("bubble-fallback");
+
+      function applyTheme(payload) {
+        if (!payload) return;
+        const accent = payload.accent || "#f97316";
+        const bg = payload.background || "#0a0a0a";
+        bubble.style.borderColor = accent;
+        bubble.style.background = bg;
+        const label = payload.characterName
+          ? `${payload.characterName} — click to detect & download video`
+          : "Taotik — click to detect & download video";
+        bubble.title = label;
+
+        if (payload.iconDataUrl) {
+          img.src = payload.iconDataUrl;
+          img.style.display = "block";
+          fallback.style.display = "none";
+        } else {
+          img.style.display = "none";
+          fallback.style.display = "inline";
+          fallback.textContent = (payload.characterName || "T").slice(0, 1).toUpperCase();
+        }
+      }
+
+      window.HutaoFloating?.onThemeUpdate(applyTheme);
+      window.HutaoFloating?.onTuckState((state) => {
+        const tucked = Boolean(state?.tucked);
+        const side = state?.side === "left" ? "left" : "right";
+        bubble.classList.toggle("tucked", tucked);
+        bubble.classList.toggle("side-left", tucked && side === "left");
+        bubble.classList.toggle("side-right", tucked && side === "right");
+      });
+
+      bubble.addEventListener("pointerenter", () => {
+        window.HutaoFloating?.setBubbleHovered(true);
+      });
+      bubble.addEventListener("pointerleave", () => {
+        window.HutaoFloating?.setBubbleHovered(false);
+      });
+
+      let dragging = false;
+      let moved = false;
+      let lastX = 0;
+      let lastY = 0;
+      let downX = 0;
+      let downY = 0;
+
+      bubble.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        dragging = true;
+        moved = false;
+        lastX = e.screenX;
+        lastY = e.screenY;
+        downX = e.screenX;
+        downY = e.screenY;
+        bubble.setPointerCapture(e.pointerId);
+      });
+
+      bubble.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const totalDist = Math.hypot(e.screenX - downX, e.screenY - downY);
+        if (totalDist > 5) moved = true;
+        if (moved) {
+          const dx = e.screenX - lastX;
+          const dy = e.screenY - lastY;
+          if (dx !== 0 || dy !== 0) {
+            window.HutaoFloating?.moveBubbleBy(dx, dy);
+          }
+        }
+        lastX = e.screenX;
+        lastY = e.screenY;
+      });
+
+      bubble.addEventListener("pointerup", (e) => {
+        if (!dragging) return;
+        dragging = false;
+        if (moved) {
+          window.HutaoFloating?.bubbleDragEnd();
+        } else {
+          window.HutaoFloating?.activateBubble();
+        }
+      });
+
+      bubble.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        window.HutaoFloating?.showBubbleContextMenu();
+      });
+    </script>
+  </body>
+</html>

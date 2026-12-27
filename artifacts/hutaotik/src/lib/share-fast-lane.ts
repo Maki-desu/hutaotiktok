@@ -20,6 +20,7 @@ import {
   getEffectiveSeasonalTheme,
   type SnowIntensity,
 } from "@/lib/seasonal-theme";
+import { resolveSmartQualityFallback } from "@/lib/smart-quality";
 
 export type ShareFastLanePlatform =
   | "tiktok"
@@ -32,7 +33,14 @@ export type ShareFastLanePlatform =
   | "threads"
   | "terabox";
 
-export type FastLaneDefaultQuality = "best" | "1080p" | "720p" | "480p" | "audio";
+export type FastLaneDefaultQuality =
+  | "best"
+  | "4k"
+  | "1080p60"
+  | "1080p"
+  | "720p"
+  | "480p"
+  | "audio";
 
 export interface ShareFastLanePrefs {
   enabled: boolean;
@@ -95,7 +103,9 @@ export const FAST_LANE_DEFAULT_QUALITY_OPTIONS: ReadonlyArray<{
   label: string;
   hint: string;
 }> = [
-  { id: "best", label: "Highest", hint: "Best HD / Original" },
+  { id: "best", label: "Highest", hint: "Best HD / Original (Smart Fallback)" },
+  { id: "4k", label: "4K", hint: "2160p with closest-lower fallback" },
+  { id: "1080p60", label: "1080p60", hint: "Smooth 60fps or 1080p fallback" },
   { id: "1080p", label: "1080p", hint: "Full HD when available" },
   { id: "720p", label: "720p", hint: "Balanced size & speed" },
   { id: "480p", label: "480p", hint: "Fast & data-light" },
@@ -106,6 +116,7 @@ interface NativeShareFastLaneBridge {
   getShareFastLanePrefs?: () => string;
   setShareFastLanePrefs?: (json: string) => void;
   setShareFastLaneTheme?: (json: string) => void;
+  setFloatingWindowTheme?: (json: string) => void;
   launchShareFastLaneSample?: (url: string) => boolean;
 }
 
@@ -127,6 +138,8 @@ export function isFastLaneDefaultQuality(
 ): value is FastLaneDefaultQuality {
   return (
     value === "best" ||
+    value === "4k" ||
+    value === "1080p60" ||
     value === "1080p" ||
     value === "720p" ||
     value === "480p" ||
@@ -268,9 +281,11 @@ export function buildShareFastLaneThemePayload(): ShareFastLaneThemePayload {
 
 export function syncShareFastLaneThemeToAndroid(): void {
   const bridge = getNativeShareBridge();
-  if (bridge?.setShareFastLaneTheme) {
+  if (bridge?.setShareFastLaneTheme || bridge?.setFloatingWindowTheme) {
     try {
-      bridge.setShareFastLaneTheme(JSON.stringify(buildShareFastLaneThemePayload()));
+      const json = JSON.stringify(buildShareFastLaneThemePayload());
+      bridge.setShareFastLaneTheme?.(json);
+      bridge.setFloatingWindowTheme?.(json);
     } catch {
       /* ignore */
     }
@@ -503,27 +518,14 @@ export function resolveDefaultQualityOptionId(
     return videoOrGeneral[0].id;
   }
 
-  const targetHeight =
-    preferred === "1080p" ? 1080 : preferred === "720p" ? 720 : 480;
-
-  const exact = videoOrGeneral.find((opt) => opt.height === targetHeight);
-  if (exact) return exact.id;
-
-  const withHeights = videoOrGeneral.filter(
-    (opt): opt is FastLaneQualityOption & { height: number } =>
-      typeof opt.height === "number" && opt.height > 0,
+  const fallback = resolveSmartQualityFallback(
+    options.map((opt) => ({
+      ...opt,
+      qualityLabel: opt.label,
+    })),
+    preferred,
   );
-  if (withHeights.length > 0) {
-    const atOrBelow = withHeights
-      .filter((opt) => opt.height <= targetHeight)
-      .sort((a, b) => b.height - a.height);
-    if (atOrBelow.length > 0) return atOrBelow[0].id;
-
-    const closest = [...withHeights].sort(
-      (a, b) => Math.abs(a.height - targetHeight) - Math.abs(b.height - targetHeight),
-    );
-    return closest[0].id;
-  }
+  if (fallback.item) return fallback.item.id;
 
   return videoOrGeneral[0].id;
 }

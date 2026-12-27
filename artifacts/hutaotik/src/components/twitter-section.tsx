@@ -38,6 +38,16 @@ import {
 import { notifyWebFetchComplete } from "@/lib/notifications";
 import { useToast } from "@/hooks/use-toast";
 import { isWebEdition } from "@/lib/web-edition";
+import { SubfolderPickerButton } from "@/components/subfolder-picker-button";
+import {
+  resolveSaveFolderWithSubfolder,
+  type SubfolderRule,
+} from "@/lib/subfolder-prefs";
+import {
+  formatSmartFallbackNotice,
+  resolveSmartQualityFallback,
+} from "@/lib/smart-quality";
+import { loadShareFastLanePrefs } from "@/lib/share-fast-lane";
 
 interface TwitterFormat {
   height: number | null;
@@ -121,6 +131,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
     folder: string;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [selectedSubfolder, setSelectedSubfolder] = useState<SubfolderRule | null>(null);
   const { toast } = useToast();
 
   const downloading = downloadingMode !== null;
@@ -129,10 +140,13 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
     const cached = twitterInfoCache.get(url);
     if (cached) {
       setInfo(cached);
-      setSelectedHeight(cached.formats.length > 0 ? cached.formats[0].height : null);
+      const preferred = loadShareFastLanePrefs().defaultQuality;
+      const match = resolveSmartQualityFallback(cached.formats, preferred);
+      setSelectedHeight(match.item?.height ?? (cached.formats[0]?.height ?? null));
       setError(null);
       setLoading(false);
       setDownloadSuccessInfo(null);
+      setSelectedSubfolder(null);
       return;
     }
 
@@ -143,6 +157,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
     setSelectedHeight(null);
     setError(null);
     setDownloadSuccessInfo(null);
+    setSelectedSubfolder(null);
 
     const requestInfo = async (): Promise<TwitterInfo> => {
       if (isNativeTwitterFetchAvailable()) {
@@ -182,7 +197,16 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
         notifyWebFetchComplete("X", data.title);
         setInfo(data);
         if (data.formats.length > 0) {
-          setSelectedHeight(data.formats[0].height);
+          const preferred = loadShareFastLanePrefs().defaultQuality;
+          const match = resolveSmartQualityFallback(data.formats, preferred);
+          setSelectedHeight(match.item?.height ?? data.formats[0].height);
+          const notice = formatSmartFallbackNotice(match);
+          if (notice && preferred !== "best" && preferred !== "audio") {
+            toast({
+              title: "Smart Quality Fallback",
+              description: notice,
+            });
+          }
         }
       })
       .catch((cause: unknown) => {
@@ -274,6 +298,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
     const selectedFormat = info.formats.find((format) => format.height === selectedHeight);
     const qualityLabel = selectedFormat?.qualityLabel ?? "Best available";
     const filename = `${safeTitle}${selectedHeight === null ? "" : ` - ${selectedHeight}p`}.mp4`;
+    const targetFolder = resolveSaveFolderWithSubfolder(folderName, selectedSubfolder);
 
     try {
       let usedApiUrl: string | null = null;
@@ -290,7 +315,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
             await downloadUrlInBackgroundNative({
               url: targetUrl,
               filename,
-              folderName,
+              folderName: targetFolder,
               title: `X · ${safeTitle}`,
               mimeType: "video/mp4",
               onProgress: setDownloadProgress,
@@ -307,13 +332,13 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
             if (!selectedFormat?.downloadUrl) {
               const fallbackInfo = await fetchTwitterFromFx(url);
               const fallbackFormat =
-                fallbackInfo.formats.find((format) => format.height === selectedHeight) ??
+                resolveSmartQualityFallback(fallbackInfo.formats, selectedHeight ?? "best").item ??
                 fallbackInfo.formats[0];
               if (fallbackFormat?.downloadUrl?.startsWith("https://")) {
                 await downloadUrlInBackgroundNative({
                   url: fallbackFormat.downloadUrl,
                   filename,
-                  folderName,
+                  folderName: targetFolder,
                   title: `X · ${safeTitle}`,
                   mimeType: "video/mp4",
                   onProgress: setDownloadProgress,
@@ -331,7 +356,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
         if (!nativeSucceeded) {
           const { blob, usedApiUrl: fallbackUrl } = await fetchSourceMp4Blob(safeTitle, selectedFormat, 88);
           usedApiUrl = fallbackUrl;
-          await saveBlobToDevice(blob, filename, folderName, setDownloadProgress, {
+          await saveBlobToDevice(blob, filename, targetFolder, setDownloadProgress, {
             startPercent: 88,
             endPercent: 100,
           });
@@ -339,7 +364,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
       } else {
         const { blob, usedApiUrl: fetchedApiUrl } = await fetchSourceMp4Blob(safeTitle, selectedFormat, 88);
         usedApiUrl = fetchedApiUrl;
-        await saveBlobToDevice(blob, filename, folderName, setDownloadProgress, {
+        await saveBlobToDevice(blob, filename, targetFolder, setDownloadProgress, {
           startPercent: 88,
           endPercent: 100,
         });
@@ -354,11 +379,14 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
         sourceUrl: url,
         downloadUrl: usedApiUrl ?? url,
         platform: "twitter",
+        filename,
+        folderName,
+        subfolderName: selectedSubfolder?.name,
       });
-      setDownloadSuccessInfo({ filename, folder: folderName });
+      setDownloadSuccessInfo({ filename, folder: targetFolder });
       toast({
         title: "X Download Complete!",
-        description: `Saved ${filename} to ${folderName}`,
+        description: `Saved ${filename} to ${targetFolder}`,
       });
     } catch (cause: unknown) {
       toast({
@@ -389,6 +417,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
       .substring(0, 60) || "X GIF";
     const selectedFormat = info.formats.find((format) => format.height === selectedHeight);
     const filename = `${safeTitle}.gif`;
+    const targetFolder = resolveSaveFolderWithSubfolder(folderName, selectedSubfolder);
 
     try {
       let savedFilename = filename;
@@ -399,7 +428,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
         const result = await convertVideoBlobToGifNative(
           blob,
           filename,
-          folderName,
+          targetFolder,
           15,
           setDownloadProgress,
           55,
@@ -429,7 +458,7 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
           status: "Downloading animated GIF…",
         });
         if (gifBlob.size === 0) throw new Error("The server returned an empty GIF file.");
-        await saveBlobToDevice(gifBlob, filename, folderName, setDownloadProgress, {
+        await saveBlobToDevice(gifBlob, filename, targetFolder, setDownloadProgress, {
           startPercent: 88,
           endPercent: 100,
         });
@@ -444,11 +473,14 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
         sourceUrl: url,
         downloadUrl: url,
         platform: "twitter",
+        filename: savedFilename,
+        folderName,
+        subfolderName: selectedSubfolder?.name,
       });
-      setDownloadSuccessInfo({ filename: savedFilename, folder: folderName });
+      setDownloadSuccessInfo({ filename: savedFilename, folder: targetFolder });
       toast({
         title: "X GIF Saved!",
-        description: `Saved ${savedFilename} inside ${folderName}`,
+        description: `Saved ${savedFilename} inside ${targetFolder}`,
       });
     } catch (cause: unknown) {
       toast({
@@ -569,6 +601,15 @@ export function TwitterSection({ url, folderName, onOpenFolderPicker }: Props) {
                 {format.qualityLabel}
               </button>
             ))}
+          </div>
+          <div className="mt-2.5">
+            <SubfolderPickerButton
+              platform="twitter"
+              baseFolder={folderName || "Taotik Downloads"}
+              selectedSubfolder={selectedSubfolder}
+              onSelect={setSelectedSubfolder}
+              compact
+            />
           </div>
         </div>
       )}

@@ -1,7 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">HutaoTik</string>
-    <string name="title_activity_main">HutaoTik</string>
+    <string name="app_name">Taotik</string>
+    <string name="title_activity_main">Taotik</string>
     <string name="package_name">com.hutaotik.app</string>
     <string name="custom_url_scheme">com.hutaotik.app</string>
+    <string name="floating_accessibility_description">Detects supported video links visible on screen only when you tap the Taotik floating icon.</string>
 </resources>

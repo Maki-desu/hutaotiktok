@@ -30,17 +30,16 @@ import {
   onCompanionCharacterChanged,
   type CompanionCharacterId,
 } from "@/lib/companion-character";
-import {
-  loadCompanionBrandingSync,
-  loadCustomCompanionBrandingAssets,
-  onCompanionBrandingChanged,
-  resolveEffectiveCompanionBranding,
-  type CustomCompanionBrandingMap,
-} from "@/lib/companion-branding";
 import { loadThemeCustomization } from "@/lib/theme-customization";
 import { ChristmasSnowCanvas, FestiveTrim } from "@/components/christmas-snow-overlay";
 import { useSeasonalTheme } from "@/lib/seasonal-theme";
 import { useToast } from "@/hooks/use-toast";
+import { SubfolderPickerButton } from "@/components/subfolder-picker-button";
+import {
+  resolveSaveFolderWithSubfolder,
+  type SubfolderPlatformId,
+  type SubfolderRule,
+} from "@/lib/subfolder-prefs";
 
 export interface ShareFastLanePreset {
   id: "tiktok" | "instagram" | "youtube" | "twitter";
@@ -172,21 +171,12 @@ export function ShareFastLaneSheet({
   const [companionId, setCompanionId] = useState<CompanionCharacterId>(() =>
     loadCompanionCharacter(),
   );
-  const [brandingSync, setBrandingSync] = useState<boolean>(() =>
-    loadCompanionBrandingSync(),
-  );
-  const [customBranding, setCustomBranding] = useState<CustomCompanionBrandingMap>({});
-  const [brandingTick, setBrandingTick] = useState(0);
+  const [selectedSubfolder, setSelectedSubfolder] = useState<SubfolderRule | null>(null);
 
   useEffect(() => {
     const unsubChar = onCompanionCharacterChanged((next) => setCompanionId(next));
-    const unsubBranding = onCompanionBrandingChanged(() => {
-      setBrandingSync(loadCompanionBrandingSync());
-      setBrandingTick((n) => n + 1);
-    });
     return () => {
       unsubChar();
-      unsubBranding();
     };
   }, []);
 
@@ -194,8 +184,7 @@ export function ShareFastLaneSheet({
     if (!open) return;
     setUrlInput(initialUrl);
     setCompanionId(loadCompanionCharacter());
-    setBrandingSync(loadCompanionBrandingSync());
-    void loadCustomCompanionBrandingAssets().then(setCustomBranding);
+    setSelectedSubfolder(null);
   }, [open, initialUrl]);
 
   useEffect(() => {
@@ -284,7 +273,8 @@ export function ShareFastLaneSheet({
 
   if (!open) return null;
 
-  const folderName = getStoredFolderName() || "HutaoTik Downloads";
+  const baseFolderName = getStoredFolderName() || "Taotik Downloads";
+  const folderName = resolveSaveFolderWithSubfolder(baseFolderName, selectedSubfolder);
   const durationBadge = formatDurationBadge(previewMeta?.durationSeconds);
 
   const handleBackgroundSave = () => {
@@ -332,27 +322,15 @@ export function ShareFastLaneSheet({
   const activeTheme =
     loadThemeCustomization() ??
     (themeSyncEnabled && companionMeta.theme ? companionMeta.theme : null);
-  const effectiveBranding =
-    brandingSync && isCharacterActive
-      ? resolveEffectiveCompanionBranding(
-          companionMeta.id,
-          true,
-          undefined,
-          customBranding,
-        )
-      : null;
-  void brandingTick;
 
   const sheetSurfaceStyle = activeTheme
     ? {
         background: activeTheme.gradientEnabled
-          ? `linear-gradient(155deg, ${activeTheme.background} 0%, ${activeTheme.background} 52%, ${activeTheme.gradientEnd} 100%)`
+          ? `linear-gradient(155deg, ${activeTheme.background} 0%, ${activeTheme.background} 55%, ${activeTheme.gradientEnd} 100%)`
           : activeTheme.background,
-        borderColor: `${activeTheme.accent}52`,
+        borderColor: "rgba(255, 255, 255, 0.1)",
       }
     : undefined;
-
-  const bannerFadeColor = activeTheme?.background ?? "#121216";
 
   const content = (
     <div
@@ -374,27 +352,8 @@ export function ShareFastLaneSheet({
         data-testid="share-fast-lane-sheet"
         data-companion={companionMeta.id}
         style={sheetSurfaceStyle}
-        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-x-hidden overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border border-border bg-card text-foreground shadow-2xl"
+        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-x-hidden overflow-y-auto rounded-t-[26px] sm:rounded-[26px] border border-white/10 bg-card text-foreground shadow-2xl"
       >
-        {effectiveBranding?.bannerSrc && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-32 overflow-hidden"
-          >
-            <img
-              src={effectiveBranding.bannerSrc}
-              alt=""
-              className="h-full w-full object-cover opacity-40"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background: `linear-gradient(180deg, transparent 0%, ${bannerFadeColor}b3 58%, ${bannerFadeColor} 100%)`,
-              }}
-            />
-          </div>
-        )}
-
         <FestiveTrim active={seasonalTheme.festiveActive} />
         <ChristmasSnowCanvas
           active={seasonalTheme.snowActive}
@@ -403,48 +362,40 @@ export function ShareFastLaneSheet({
           className="z-20"
         />
 
-        <div className="relative z-10 px-5 pt-2.5 pb-5">
+        <div className="relative z-10 px-5 pt-3 pb-5">
           <div
             aria-hidden="true"
-            className="mx-auto mb-3 h-1 w-10 rounded-full bg-primary/50"
+            className="mx-auto mb-4 h-1 w-9 rounded-full bg-foreground/20"
           />
 
-        {/* Header */}
+        {/* Minimal Header (theme colors only — no avatar or banner) */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            {effectiveBranding?.iconSrc ? (
-              <img
-                src={effectiveBranding.iconSrc}
-                alt={companionMeta.name}
-                className="h-7 w-7 shrink-0 rounded-lg border border-primary/45 object-cover shadow-xs"
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: target?.accentColor ?? activeTheme?.accent ?? "#f97316",
-                }}
-              />
-            )}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{
+                backgroundColor: target?.accentColor ?? activeTheme?.accent ?? "#f97316",
+              }}
+            />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <span
                   id="fast-lane-sheet-title"
-                  className="truncate text-xs font-bold text-foreground"
+                  className="truncate text-sm font-bold text-foreground"
                 >
                   {target?.label ?? "Unsupported Link"}
                 </span>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-primary uppercase">
-                  <Sparkles className="h-2.5 w-2.5" />
-                  {previewMeta?.isGif ? "Animated GIF" : "Fast Lane"}
-                </span>
+                {isCharacterActive && (
+                  <span className="inline-flex shrink-0 items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    {companionMeta.name}
+                  </span>
+                )}
               </div>
-              {isCharacterActive && (
-                <p className="truncate text-[10px] font-semibold text-primary">
-                  {companionMeta.name} theme
-                </p>
-              )}
+              <p className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                <Sparkles className="h-2.5 w-2.5" />
+                <span>{previewMeta?.isGif ? "Animated GIF" : "Fast Lane"}</span>
+              </p>
             </div>
           </div>
           <button
@@ -452,14 +403,14 @@ export function ShareFastLaneSheet({
             data-testid="fast-lane-close-btn"
             aria-label="Close Fast Lane sheet"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/80 bg-secondary/80 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground cursor-pointer backdrop-blur-xs"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground/8 text-muted-foreground transition-colors hover:bg-foreground/15 hover:text-foreground cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Quick App Switcher (TikTok / Instagram / YouTube / X GIF) */}
-        <div className="mt-3 grid grid-cols-4 gap-1.5">
+        <div className="mt-3.5 grid grid-cols-4 gap-1.5">
           {SHARE_FAST_LANE_PRESETS.map((preset) => {
             const active = target?.platform === preset.id;
             return (
@@ -468,10 +419,10 @@ export function ShareFastLaneSheet({
                 type="button"
                 data-testid={`fast-lane-sample-${preset.id}`}
                 onClick={() => setUrlInput(preset.url)}
-                className={`h-8 rounded-xl border px-2 text-[11px] font-semibold transition-all cursor-pointer truncate ${
+                className={`h-8 rounded-xl px-2 text-[11px] font-semibold transition-all cursor-pointer truncate ${
                   active
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border/80 bg-secondary/60 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    ? "bg-primary/18 text-primary ring-1 ring-inset ring-primary/50"
+                    : "bg-foreground/6 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                 }`}
               >
                 {preset.label}
@@ -481,7 +432,7 @@ export function ShareFastLaneSheet({
         </div>
 
         {/* Editable Shared URL bar */}
-        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-border/80 bg-secondary/60 px-3 py-1.5 backdrop-blur-xs">
+        <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-foreground/6 px-3 py-2">
           <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <input
             type="url"
@@ -494,13 +445,13 @@ export function ShareFastLaneSheet({
           />
         </div>
 
-        {/* Compact Preview Card */}
-        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-primary/25 bg-card/75 p-2.5 backdrop-blur-xs">
+        {/* Clean Preview Card */}
+        <div className="mt-3.5 flex items-center gap-3 rounded-2xl bg-foreground/5 p-2.5">
           <div
-            className="relative flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10"
+            className="relative flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl"
             style={{
               background: target
-                ? `linear-gradient(135deg, ${target.accentColor}33 0%, #1e1e26 70%, #0f0f14 100%)`
+                ? `linear-gradient(135deg, ${target.accentColor}2a 0%, #1e1e26 70%, #0f0f14 100%)`
                 : "linear-gradient(135deg, #27272e 0%, #16161b 100%)",
             }}
           >
@@ -543,18 +494,29 @@ export function ShareFastLaneSheet({
                   : previewMeta?.author ?? target.label
                 : "Supports TikTok, Instagram, YouTube, X, Pinterest & more"}
             </p>
-            <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11px] font-medium text-primary">
-              <FolderOpen className="h-3 w-3 shrink-0" />
-              <span className="truncate">Folder: {folderName}</span>
+            <p className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[11px] text-muted-foreground">
+              <FolderOpen className="h-3 w-3 shrink-0 text-primary/80" />
+              <span className="truncate">Saving to {folderName}</span>
             </p>
+            {target && (
+              <div className="mt-1.5">
+                <SubfolderPickerButton
+                  platform={target.platform as SubfolderPlatformId}
+                  baseFolder={baseFolderName}
+                  selectedSubfolder={selectedSubfolder}
+                  onSelect={setSelectedSubfolder}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
 
         {/* Quality Picker Chips */}
         {target ? (
-          <div className="mt-3.5">
-            <p className="mb-2 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-              Quality &amp; Format
+          <div className="mt-4">
+            <p className="mb-2 text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+              Quality
             </p>
             <div
               className="grid grid-cols-2 gap-2"
@@ -569,10 +531,10 @@ export function ShareFastLaneSheet({
                     data-testid={`fast-lane-quality-${option.id}`}
                     aria-pressed={selected}
                     onClick={() => setSelectedQualityId(option.id)}
-                    className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all cursor-pointer ${
+                    className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-all cursor-pointer ${
                       selected
-                        ? "border-primary bg-primary/15 text-foreground shadow-xs"
-                        : "border-border/80 bg-secondary/65 text-foreground/85 hover:border-primary/40"
+                        ? "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/70"
+                        : "bg-foreground/5 text-foreground/85 ring-1 ring-inset ring-foreground/8 hover:bg-foreground/8"
                     }`}
                   >
                     <span className="min-w-0">
@@ -598,7 +560,7 @@ export function ShareFastLaneSheet({
           <p
             role="alert"
             data-testid="fast-lane-error"
-            className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+            className="mt-3 rounded-xl bg-amber-500/12 px-3 py-2 text-xs text-amber-300"
           >
             Enter a TikTok, Instagram, YouTube, X, Facebook, Pinterest, Reddit,
             Threads, or TeraBox link.
@@ -606,13 +568,13 @@ export function ShareFastLaneSheet({
         )}
 
         {/* Action Footer */}
-        <div className="mt-4 flex items-center gap-2.5">
+        <div className="mt-5 flex items-center gap-2.5">
           <button
             type="button"
             data-testid="fast-lane-open-app-btn"
             disabled={!urlInput.trim()}
             onClick={handleOpenApp}
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-secondary/75 px-3.5 text-xs font-bold text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-45 cursor-pointer"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-foreground/8 px-4 text-xs font-bold text-foreground transition-colors hover:bg-foreground/14 disabled:opacity-45 cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Open App</span>

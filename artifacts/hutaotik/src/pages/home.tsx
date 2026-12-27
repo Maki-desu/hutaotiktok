@@ -165,6 +165,11 @@ import {
   isWebEdition,
   openPcDownloadsFolder,
 } from "@/lib/web-edition";
+import { SubfolderPickerButton } from "@/components/subfolder-picker-button";
+import {
+  resolveSaveFolderWithSubfolder,
+  type SubfolderRule,
+} from "@/lib/subfolder-prefs";
 
 const tiktokInfoCache = createTimedCache<Awaited<ReturnType<typeof fetchTiktokVideo>>>(300_000, 60);
 
@@ -243,11 +248,12 @@ export default function Home() {
   const storageRootLabel = pcMode ? "Downloads" : "Documents";
 
   // Download Folder Selection (Defaults to pre-created app folder on device storage)
-  const [folderName, setFolderName] = useState<string | null>(getStoredFolderName() || "HutaoTik Downloads");
+  const [folderName, setFolderName] = useState<string | null>(getStoredFolderName() || "Taotik Downloads");
+  const [selectedSubfolder, setSelectedSubfolder] = useState<SubfolderRule | null>(null);
 
   useEffect(() => {
     if (!webMode && !getStoredFolderName()) {
-      createAndSetDeviceFolder("HutaoTik Downloads").then((name) => {
+      createAndSetDeviceFolder("Taotik Downloads").then((name) => {
         setFolderName(name);
       });
     }
@@ -914,6 +920,8 @@ export default function Home() {
       const requestUrl = apiUrl(`/api/proxy-download?${proxyParams.toString()}`);
       const mimeType = quality === "audio" ? "audio/mpeg" : "video/mp4";
 
+      const effectiveFolder = resolveSaveFolderWithSubfolder(folderName, selectedSubfolder);
+      let savedSizeBytes: number | undefined;
       if (!trimCheck.active && isNativeBackgroundDownloadAvailable() && (downloadUrl.startsWith("https://") || requestUrl.startsWith("https://"))) {
         const primaryNativeUrl = downloadUrl.startsWith("https://") ? downloadUrl : requestUrl;
         const fallbackNativeUrl =
@@ -924,7 +932,7 @@ export default function Home() {
           await downloadUrlInBackgroundNative({
             url: primaryNativeUrl,
             filename,
-            folderName,
+            folderName: effectiveFolder,
             title: `TikTok · ${safeTitle || video.authorUsername || "Video"}`,
             mimeType,
             onProgress: setDownloadProgress,
@@ -939,7 +947,7 @@ export default function Home() {
           await downloadUrlInBackgroundNative({
             url: fallbackNativeUrl,
             filename,
-            folderName,
+            folderName: effectiveFolder,
             title: `TikTok · ${safeTitle || video.authorUsername || "Video"}`,
             mimeType,
             onProgress: setDownloadProgress,
@@ -954,7 +962,8 @@ export default function Home() {
           endPercent: 88,
           status: quality === "audio" ? "Downloading TikTok audio…" : "Downloading TikTok video…",
         });
-        await saveBlobToDevice(blob, filename, folderName, setDownloadProgress, {
+        savedSizeBytes = blob.size;
+        await saveBlobToDevice(blob, filename, effectiveFolder, setDownloadProgress, {
           startPercent: 88,
           endPercent: 100,
         });
@@ -969,16 +978,20 @@ export default function Home() {
         sourceUrl: submittedByPlatform.tiktok || urlsByPlatform.tiktok,
         downloadUrl,
         platform: "tiktok",
+        filename,
+        folderName,
+        subfolderName: selectedSubfolder?.name,
+        sizeBytes: savedSizeBytes,
       });
 
-      setDownloadSuccessInfo({ filename, folder: folderName });
+      setDownloadSuccessInfo({ filename, folder: effectiveFolder });
       emitMascotReaction("download_complete");
 
       toast({
         title: "Download Complete!",
         description: webMode
           ? `Downloaded ${filename} to your browser downloads.`
-          : `Your download is complete and saved to ${storageRootLabel}/${folderName}/${filename}`,
+          : `Your download is complete and saved to ${storageRootLabel}/${effectiveFolder}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Download failed";
@@ -1081,7 +1094,8 @@ export default function Home() {
       const safeTitle = (video.title || "photos").replace(/[^a-z0-9\s]/gi, "").trim() || "photos";
       const filename = `${safeTitle}.zip`;
 
-      await saveBlobToDevice(blob, filename, folderName, (p) => {
+      const effectiveZipFolder = resolveSaveFolderWithSubfolder(folderName, selectedSubfolder);
+      await saveBlobToDevice(blob, filename, effectiveZipFolder, (p) => {
         setDownloadProgress(p);
         updateLiveDownloadNotif(zipTaskId, p);
       }, {
@@ -1098,16 +1112,20 @@ export default function Home() {
         sourceUrl: submittedByPlatform.tiktok || urlsByPlatform.tiktok,
         downloadUrl: null,
         platform: "tiktok",
+        filename,
+        folderName,
+        subfolderName: selectedSubfolder?.name,
+        sizeBytes: blob.size,
       });
 
-      finishLiveDownloadNotif(zipTaskId, true, filename, folderName);
-      setDownloadSuccessInfo({ filename, folder: folderName });
+      finishLiveDownloadNotif(zipTaskId, true, filename, effectiveZipFolder);
+      setDownloadSuccessInfo({ filename, folder: effectiveZipFolder });
 
       toast({
         title: "ZIP Download Complete!",
         description: webMode
           ? `Downloaded ${filename} to your browser downloads.`
-          : `Your download is complete and saved to ${storageRootLabel}/${folderName}/${filename}`,
+          : `Your download is complete and saved to ${storageRootLabel}/${effectiveZipFolder}/${filename}`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "ZIP creation failed";
@@ -2300,7 +2318,16 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="px-4 pb-3">
+              <div className="px-4 pb-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <SubfolderPickerButton
+                    platform="tiktok"
+                    baseFolder={folderName || "Taotik Downloads"}
+                    selectedSubfolder={selectedSubfolder}
+                    onSelect={setSelectedSubfolder}
+                    compact
+                  />
+                </div>
                 <DownloadOptionsBar
                   platform="tiktok"
                   title={video.title || "TikTok Video"}
@@ -2315,7 +2342,7 @@ export default function Home() {
                   trim={tiktokTrim}
                   onTrimChange={setTiktokTrim}
                   allowSubtitles
-                  folderName={folderName}
+                  folderName={resolveSaveFolderWithSubfolder(folderName || "Taotik Downloads", selectedSubfolder)}
                 />
               </div>
 

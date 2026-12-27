@@ -160,6 +160,23 @@ public class ChristmasSnowView extends View {
     }
 
     @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+        int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+        int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        int heightSize = MeasureSpec.getSize(heightMeasureSpec);
+
+        int measuredWidth = (widthMode == MeasureSpec.EXACTLY)
+            ? widthSize
+            : getSuggestedMinimumWidth();
+        int measuredHeight = (heightMode == MeasureSpec.EXACTLY)
+            ? heightSize
+            : getSuggestedMinimumHeight();
+
+        setMeasuredDimension(measuredWidth, measuredHeight);
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         lastWidth = w;

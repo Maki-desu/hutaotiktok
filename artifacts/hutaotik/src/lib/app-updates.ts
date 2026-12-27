@@ -30,6 +30,7 @@ export interface ReleaseExpirationStatus {
 
 export interface AdminUpdateDevice {
   installId: string;
+  username?: string | null;
   versionCode: number;
   recognizedVersionCode: number | null;
   effectiveVersionCode: number;

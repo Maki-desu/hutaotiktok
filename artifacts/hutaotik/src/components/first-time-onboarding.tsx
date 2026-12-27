@@ -128,7 +128,7 @@ export function FirstTimeOnboarding() {
       data-testid="first-time-onboarding"
       role="dialog"
       aria-modal="true"
-      aria-label="Welcome to HutaoTik"
+      aria-label="Welcome to Taotik"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-in fade-in duration-200"
     >
       <div className="relative w-full max-w-lg rounded-3xl border border-primary/35 bg-background p-5 sm:p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
@@ -170,7 +170,7 @@ export function FirstTimeOnboarding() {
                 Pick Your Companion
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Choose a pixel companion to hang out in HutaoTik and match your theme colors. You can switch anytime in Settings.
+                Choose a pixel companion to hang out in Taotik and match your theme colors. You can switch anytime in Settings.
               </p>
             </div>
 
@@ -238,7 +238,7 @@ export function FirstTimeOnboarding() {
                 Confirm Your Look
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Fine-tune how HutaoTik looks and reacts when you tap your pixel companion.
+                Fine-tune how Taotik looks and reacts when you tap your pixel companion.
               </p>
             </div>
 
@@ -305,7 +305,7 @@ export function FirstTimeOnboarding() {
                 Ready in 1 Tap
               </h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Here&apos;s everything waiting for you inside HutaoTik:
+                Here&apos;s everything waiting for you inside Taotik:
               </p>
             </div>
 
@@ -383,7 +383,7 @@ export function FirstTimeOnboarding() {
               className="h-10 px-5 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Start Using HutaoTik</span>
+              <span>Start Using Taotik</span>
             </Button>
           )}
         </div>

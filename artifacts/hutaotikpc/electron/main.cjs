@@ -9,9 +9,11 @@ const {
   Menu,
   nativeImage,
   Notification,
+  screen,
   shell,
   session,
 } = require("electron");
+const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -54,6 +56,9 @@ if (process.platform === "win32") {
 
 let mainWindow = null;
 let taoMotionWindow = null;
+let floatingWindow = null;
+let floatingSheetWindow = null;
+let lastFloatingSource = "none";
 let pendingSharedText = "";
 let pendingNotificationRoute = "";
 let pendingBackgroundFetchRaw = "";
@@ -128,6 +133,12 @@ function loadPrefs() {
     activeCustomFolderName: "",
     activeCustomFolderPath: "",
     launcherCharacter: "default",
+    floatingWindow: {
+      enabled: false,
+      autoDetectOnTap: true,
+    },
+    floatingWindowTheme: null,
+    floatingWindowPos: null,
     notifications: {
       downloads: true,
       updates: true,
@@ -143,6 +154,7 @@ function loadPrefs() {
         ...defaults,
         ...parsed,
         customFolders: { ...(parsed.customFolders || {}) },
+        floatingWindow: { ...defaults.floatingWindow, ...(parsed.floatingWindow || {}) },
         notifications: { ...defaults.notifications, ...(parsed.notifications || {}) },
       };
       return prefsCache;
@@ -1709,7 +1721,248 @@ function registerIpcHandlers() {
       }
     }
 
+    pushFloatingThemeUpdate();
     event.returnValue = true;
+  });
+
+  // --- Floating Window (Windows PC) ---
+  ipcMain.on("hutaotik:supportsFloatingWindow", (event) => {
+    event.returnValue = true;
+  });
+
+  ipcMain.on("hutaotik:getFloatingWindowPrefs", (event) => {
+    const prefs = loadPrefs();
+    event.returnValue = JSON.stringify({
+      enabled: Boolean(prefs.floatingWindow?.enabled),
+      autoDetectOnTap: prefs.floatingWindow?.autoDetectOnTap !== false,
+      autoHideToEdge: prefs.floatingWindow?.autoHideToEdge !== false,
+      onlyInSupportedApps: prefs.floatingWindow?.onlyInSupportedApps !== false,
+    });
+  });
+
+  ipcMain.on("hutaotik:setFloatingWindowPrefs", (_event, rawJson) => {
+    try {
+      const parsed = JSON.parse(String(rawJson || "{}"));
+      const prefs = loadPrefs();
+      prefs.floatingWindow = {
+        enabled:
+          typeof parsed.enabled === "boolean"
+            ? parsed.enabled
+            : Boolean(prefs.floatingWindow?.enabled),
+        autoDetectOnTap:
+          typeof parsed.autoDetectOnTap === "boolean"
+            ? parsed.autoDetectOnTap
+            : prefs.floatingWindow?.autoDetectOnTap !== false,
+        autoHideToEdge:
+          typeof parsed.autoHideToEdge === "boolean"
+            ? parsed.autoHideToEdge
+            : prefs.floatingWindow?.autoHideToEdge !== false,
+        onlyInSupportedApps:
+          typeof parsed.onlyInSupportedApps === "boolean"
+            ? parsed.onlyInSupportedApps
+            : prefs.floatingWindow?.onlyInSupportedApps !== false,
+      };
+      savePrefs();
+      if (prefs.floatingWindow.enabled) {
+        createOrShowFloatingWindow();
+        if (prefs.floatingWindow.onlyInSupportedApps && process.platform === "win32") {
+          startFloatingAppWatcher();
+        } else {
+          stopFloatingAppWatcher();
+          floatingAppAllowed = true;
+          applyFloatingWindowVisibility();
+        }
+        if (prefs.floatingWindow.autoHideToEdge) {
+          scheduleFloatingAutoHide();
+        } else {
+          clearFloatingAutoHideTimer();
+          setFloatingWindowTucked(false);
+        }
+      } else {
+        destroyFloatingWindow();
+      }
+    } catch {
+      /* ignore malformed prefs */
+    }
+  });
+
+  ipcMain.on("hutaotik:setFloatingWindowTheme", (_event, rawJson) => {
+    saveFloatingThemeJson(rawJson);
+  });
+
+  ipcMain.on("hutaotik:setShareFastLaneTheme", (_event, rawJson) => {
+    saveFloatingThemeJson(rawJson);
+  });
+
+  ipcMain.on("hutaotik:getFloatingWindowPermissions", (event) => {
+    const prefs = loadPrefs();
+    event.returnValue = JSON.stringify({
+      overlayGranted: true,
+      accessibilityGranted: true,
+      running: Boolean(floatingWindow && !floatingWindow.isDestroyed() && prefs.floatingWindow?.enabled),
+    });
+  });
+
+  ipcMain.on("hutaotik:launchFloatingBubbleTest", (event, fallbackUrl) => {
+    openFloatingSheetWithDetection(String(fallbackUrl || "").trim());
+    event.returnValue = true;
+  });
+
+  ipcMain.on("floating:activate", () => {
+    if (floatingWindowTucked) {
+      setFloatingWindowTucked(false);
+      scheduleFloatingAutoHide();
+      return;
+    }
+    openFloatingSheetWithDetection("");
+    scheduleFloatingAutoHide();
+  });
+
+  ipcMain.on("floating:set-hover", (_event, hovered) => {
+    floatingWindowHovered = Boolean(hovered);
+    if (floatingWindowHovered) {
+      clearFloatingAutoHideTimer();
+      if (floatingWindowTucked) {
+        setFloatingWindowTucked(false);
+      }
+    } else {
+      scheduleFloatingAutoHide();
+    }
+  });
+
+  ipcMain.on("floating:move-by", (_event, dx, dy) => {
+    if (!floatingWindow || floatingWindow.isDestroyed()) return;
+    clearFloatingAutoHideTimer();
+    if (floatingWindowTucked) {
+      floatingWindowTucked = false;
+      floatingWindow.webContents.send("floating:tuck-state", { tucked: false, side: floatingWindowSide });
+    }
+    const [x, y] = floatingWindow.getPosition();
+    floatingWindow.setPosition(Math.round(x + (Number(dx) || 0)), Math.round(y + (Number(dy) || 0)));
+  });
+
+  ipcMain.on("floating:drag-end", () => {
+    if (!floatingWindow || floatingWindow.isDestroyed()) return;
+    const bounds = floatingWindow.getBounds();
+    const display = screen.getDisplayMatching(bounds);
+    const area = display.workArea;
+    const midX = bounds.x + bounds.width / 2;
+    const side = midX < area.x + area.width / 2 ? "left" : "right";
+    floatingWindowSide = side;
+    const pushedPastEdge =
+      (side === "left" && bounds.x < area.x + 2) ||
+      (side === "right" && bounds.x + bounds.width > area.x + area.width - 2);
+    const clampedY = Math.max(area.y + 10, Math.min(area.y + area.height - bounds.height - 10, bounds.y));
+    floatingWindow.setPosition(bounds.x, clampedY);
+    const prefs = loadPrefs();
+    const expandedX = side === "left" ? area.x + 10 : area.x + area.width - bounds.width - 10;
+    prefs.floatingWindowPos = { x: expandedX, y: clampedY, side };
+    savePrefs();
+    if (pushedPastEdge) {
+      setFloatingWindowTucked(true);
+    } else {
+      setFloatingWindowTucked(false);
+      scheduleFloatingAutoHide();
+    }
+  });
+
+  ipcMain.on("floating:context-menu", () => {
+    if (!floatingWindow || floatingWindow.isDestroyed()) return;
+    const prefs = loadPrefs();
+    const autoHideEnabled = prefs.floatingWindow?.autoHideToEdge !== false;
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "Detect & Download Video",
+        click: () => openFloatingSheetWithDetection(""),
+      },
+      {
+        label: floatingWindowTucked ? "Show Floating Icon" : "Tuck to Side",
+        click: () => {
+          if (floatingWindowTucked) {
+            setFloatingWindowTucked(false);
+            scheduleFloatingAutoHide();
+          } else {
+            clearFloatingAutoHideTimer();
+            setFloatingWindowTucked(true);
+          }
+        },
+      },
+      {
+        label: "Auto-Hide to Side",
+        type: "checkbox",
+        checked: autoHideEnabled,
+        click: (menuItem) => {
+          const next = Boolean(menuItem.checked);
+          const p = loadPrefs();
+          p.floatingWindow = { ...(p.floatingWindow || {}), autoHideToEdge: next };
+          savePrefs();
+          if (next) {
+            scheduleFloatingAutoHide();
+          } else {
+            clearFloatingAutoHideTimer();
+            setFloatingWindowTucked(false);
+          }
+        },
+      },
+      {
+        label: "Only in Supported Apps",
+        type: "checkbox",
+        checked: prefs.floatingWindow?.onlyInSupportedApps !== false,
+        click: (menuItem) => {
+          const next = Boolean(menuItem.checked);
+          const p = loadPrefs();
+          p.floatingWindow = { ...(p.floatingWindow || {}), onlyInSupportedApps: next };
+          savePrefs();
+          if (next && process.platform === "win32") {
+            startFloatingAppWatcher();
+          } else {
+            stopFloatingAppWatcher();
+            floatingAppAllowed = true;
+            applyFloatingWindowVisibility();
+          }
+        },
+      },
+      {
+        label: "Open Taotik",
+        click: () => focusMainApp(""),
+      },
+      { type: "separator" },
+      {
+        label: "Disable Floating Icon",
+        click: () => {
+          const p = loadPrefs();
+          p.floatingWindow = { ...(p.floatingWindow || {}), enabled: false };
+          savePrefs();
+          destroyFloatingWindow();
+        },
+      },
+    ]);
+    menu.popup({ window: floatingWindow });
+  });
+
+  ipcMain.on("floating:close-sheet", () => {
+    if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+      floatingSheetWindow.hide();
+    }
+  });
+
+  ipcMain.on("floating:open-main", (_event, rawUrl) => {
+    focusMainApp(String(rawUrl || "").trim());
+    if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+      floatingSheetWindow.hide();
+    }
+  });
+
+  ipcMain.handle("floating:detect-url", async () => {
+    return detectActiveVideoUrlOnWindows();
+  });
+
+  ipcMain.handle("floating:fetch-info", async (_event, rawUrl) => {
+    return fetchFloatingMediaInfo(String(rawUrl || "").trim());
+  });
+
+  ipcMain.handle("floating:start-download", async (_event, payload) => {
+    return downloadFloatingSelection(payload);
   });
 
   // --- PC Media Gallery ---
@@ -1778,6 +2031,96 @@ function registerIpcHandlers() {
       event.returnValue = JSON.stringify({
         ok: false,
         error: err instanceof Error ? err.message : "Could not read file.",
+      });
+    }
+  });
+
+  ipcMain.on("hutaotik:listDownloadedFiles", (event, folderName) => {
+    const cleanFolder = String(folderName || "").trim() || "Taotik Downloads";
+    const downloadsRoot = app.getPath("downloads");
+    const targetDirs = [path.resolve(downloadsRoot, cleanFolder)];
+    if (cleanFolder !== "Taotik Downloads") {
+      targetDirs.push(path.resolve(downloadsRoot, "Taotik Downloads"));
+    }
+    const files = [];
+    const seen = new Set();
+
+    const walk = (dir, baseDir) => {
+      if (!fs.existsSync(dir)) return;
+      let entries = [];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full, baseDir);
+        } else if (entry.isFile()) {
+          if (seen.has(full)) continue;
+          seen.add(full);
+          try {
+            const st = fs.statSync(full);
+            const relDir = path.relative(baseDir, dir).replace(/\\/g, "/");
+            files.push({
+              id: `pc_${Buffer.from(full).toString("base64url").slice(0, 24)}`,
+              filename: entry.name,
+              folderName: path.basename(baseDir),
+              subfolderName: relDir && relDir !== "." ? relDir : undefined,
+              sizeBytes: st.size,
+              modifiedAt: st.mtimeMs,
+              fullPath: full,
+            });
+          } catch {
+            /* ignore unreadable file */
+          }
+        }
+        if (files.length >= 400) return;
+      }
+    };
+
+    for (const dir of targetDirs) {
+      walk(dir, dir);
+    }
+    files.sort((a, b) => b.modifiedAt - a.modifiedAt);
+    event.returnValue = JSON.stringify({ source: "pc-fs", files });
+  });
+
+  ipcMain.on("hutaotik:deleteDownloadedFile", (event, target, folderName) => {
+    try {
+      const downloadsRoot = path.resolve(app.getPath("downloads"));
+      const rawTarget = String(target || "").trim();
+      const cleanFolder = String(folderName || "").trim() || "Taotik Downloads";
+      if (!rawTarget) {
+        event.returnValue = JSON.stringify({ ok: false, error: "Missing file target." });
+        return;
+      }
+      const candidate = path.isAbsolute(rawTarget)
+        ? path.resolve(rawTarget)
+        : path.resolve(downloadsRoot, cleanFolder, path.basename(rawTarget));
+      const relativeToDownloads = path.relative(downloadsRoot, candidate);
+      if (
+        !relativeToDownloads ||
+        relativeToDownloads.startsWith("..") ||
+        path.isAbsolute(relativeToDownloads)
+      ) {
+        event.returnValue = JSON.stringify({
+          ok: false,
+          error: "Refused to delete outside Downloads folder.",
+        });
+        return;
+      }
+      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+        event.returnValue = JSON.stringify({ ok: false, error: "File not found." });
+        return;
+      }
+      fs.unlinkSync(candidate);
+      event.returnValue = JSON.stringify({ ok: true });
+    } catch (err) {
+      event.returnValue = JSON.stringify({
+        ok: false,
+        error: err instanceof Error ? err.message : "Delete failed.",
       });
     }
   });
@@ -2090,10 +2433,744 @@ function openTaoMotionWindow() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Floating Window & Quick Download Sheet (Windows PC)
+// ---------------------------------------------------------------------------
+
+function saveFloatingThemeJson(rawJson) {
+  try {
+    const parsed = JSON.parse(String(rawJson || "{}"));
+    const prefs = loadPrefs();
+    prefs.floatingWindowTheme = parsed;
+    savePrefs();
+    pushFloatingThemeUpdate();
+  } catch {
+    /* ignore malformed theme */
+  }
+}
+
+function resolveFloatingIconDataUrl(characterId, iconPath) {
+  const distDir = getAppDistDir();
+  const candidates = [];
+  if (iconPath && typeof iconPath === "string" && !iconPath.includes("..") && !iconPath.includes("\\")) {
+    candidates.push(path.join(distDir, iconPath.replace(/^\/+/, "")));
+  }
+  const baseChar = String(characterId || "")
+    .toLowerCase()
+    .replace(/_\d+$/, "");
+  if (baseChar && baseChar !== "default" && baseChar !== "off") {
+    const variantMatch = String(characterId || "").match(/_(\d+)$/);
+    const idx = variantMatch ? variantMatch[1] : "1";
+    const brandingDir = path.join(distDir, "companion-branding", baseChar);
+    candidates.push(path.join(brandingDir, `icon-${idx}.jpg`));
+    candidates.push(path.join(brandingDir, `icon-${idx}.png`));
+    candidates.push(path.join(brandingDir, "icon-1.jpg"));
+    candidates.push(path.join(brandingDir, "icon-1.png"));
+  }
+  const fallback = getBuildIconPath();
+  if (fallback) candidates.push(fallback);
+
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const ext = path.extname(filePath).toLowerCase();
+        const mime =
+          ext === ".png"
+            ? "image/png"
+            : ext === ".webp"
+              ? "image/webp"
+              : ext === ".ico"
+                ? "image/x-icon"
+                : "image/jpeg";
+        const buf = fs.readFileSync(filePath);
+        return `data:${mime};base64,${buf.toString("base64")}`;
+      }
+    } catch {
+      /* continue */
+    }
+  }
+  return null;
+}
+
+function buildFloatingThemeState() {
+  const prefs = loadPrefs();
+  const theme = prefs.floatingWindowTheme || {};
+  const launcherKey = prefs.launcherCharacter || "default";
+  const charId = theme.characterId && theme.characterId !== "off" ? theme.characterId : launcherKey;
+  const effectiveCharId = charId === "default" ? "off" : charId;
+  const iconDataUrl = resolveFloatingIconDataUrl(effectiveCharId, theme.iconPath);
+  return {
+    characterId: effectiveCharId,
+    characterName: theme.characterName || (effectiveCharId !== "off" ? effectiveCharId : ""),
+    accent: theme.accent || "#f97316",
+    background: theme.background || "#0d0b14",
+    gradientEnabled: Boolean(theme.gradientEnabled),
+    gradientEnd: theme.gradientEnd || "#18181b",
+    iconDataUrl,
+    folderName: prefs.activeCustomFolderName || "HutaoTik Downloads",
+  };
+}
+
+function pushFloatingThemeUpdate() {
+  const payload = buildFloatingThemeState();
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    floatingWindow.webContents.send("floating:theme", payload);
+  }
+  if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+    floatingSheetWindow.webContents.send("floating:theme", payload);
+  }
+}
+
+let floatingWindowTucked = false;
+let floatingWindowHovered = false;
+let floatingWindowSide = "right";
+let floatingAutoHideTimer = null;
+let floatingAppWatchTimer = null;
+let floatingAppAllowed = true;
+let floatingWatchInFlight = false;
+
+const DESKTOP_BROWSER_PROCESSES = new Set([
+  "chrome",
+  "msedge",
+  "firefox",
+  "brave",
+  "opera",
+  "vivaldi",
+  "arc",
+  "duckduckgo",
+  "thorium",
+  "waterfox",
+  "librewolf",
+  "zen",
+]);
+
+function isSupportedDesktopForegroundWindow(info) {
+  if (!info) return false;
+  const proc = String(info.processName || "").toLowerCase().trim();
+  const title = String(info.title || "").trim();
+  const url = String(info.url || "").trim();
+
+  if (proc.includes("taotik") || proc.includes("hutaotik") || /\b(taotik|hutaotik)\b/i.test(title)) {
+    return false;
+  }
+
+  if (url) {
+    if (extractSupportedMediaLink(url)) return true;
+    const normalized = url.toLowerCase();
+    if (
+      /(?:^|\/\/|\.)(?:open\.)?spotify\.com(?:\/|$)/.test(normalized) ||
+      /(?:^|\/\/|\.)(?:1024)?terabox(?:app)?\.com(?:\/|$)/.test(normalized) ||
+      /(?:^|\/\/|\.)dubox\.com(?:\/|$)/.test(normalized)
+    ) {
+      return true;
+    }
+  }
+
+  if (proc.includes("spotify") || proc.includes("terabox") || proc.includes("dubox")) {
+    return true;
+  }
+
+  return /(?:^|[\s\-–—|(])(?:youtube|tiktok|instagram|facebook|pinterest|reddit|threads|spotify|terabox|twitter)(?:$|[\s\-–—|)])|\s\/\s+x(?:\s|$)/i.test(
+    title,
+  );
+}
+
+function readForegroundWindowInfoWin32() {
+  if (process.platform !== "win32") return Promise.resolve(null);
+  const psScript = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinFGInfo { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId); }'",
+    "$hwnd = [WinFGInfo]::GetForegroundWindow()",
+    "if ($hwnd -eq [IntPtr]::Zero) { exit 0 }",
+    "$pidOut = [uint32]0",
+    "[void][WinFGInfo]::GetWindowThreadProcessId($hwnd, [ref]$pidOut)",
+    "$p = Get-Process -Id $pidOut",
+    "$procName = if ($p) { [string]$p.ProcessName } else { '' }",
+    "$title = if ($p) { [string]$p.MainWindowTitle } else { '' }",
+    "$url = ''",
+    "$browsers = @('chrome','msedge','firefox','brave','opera','vivaldi','arc','duckduckgo','thorium','waterfox','librewolf','zen')",
+    "if ($browsers -contains $procName.ToLower()) {",
+    "  Add-Type -AssemblyName UIAutomationClient",
+    "  $el = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)",
+    "  if ($null -ne $el) {",
+    "    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)",
+    "    $edits = $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)",
+    "    foreach ($e in $edits) {",
+    "      $vp = $null",
+    "      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {",
+    "        $v = [string]$vp.Current.Value",
+    "        if ($v -match '^(https?://)?(www\\.|m\\.|mobile\\.|open\\.)?(x\\.com|twitter\\.com|tiktok\\.com|instagram\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|reddit\\.com|threads\\.net|pinterest\\.com|pin\\.it|spotify\\.com|terabox\\.com|1024terabox\\.com|teraboxapp\\.com|dubox\\.com)(/|$)') {",
+    "          $url = $v; break",
+    "        }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    "@{ processName = $procName; title = $title; url = $url } | ConvertTo-Json -Compress",
+  ].join("; ");
+
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript],
+      { timeout: 1800, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        try {
+          const line = String(stdout).trim().split(/\r?\n/).pop() || "";
+          if (!line) return resolve(null);
+          const parsed = JSON.parse(line);
+          resolve({
+            processName: String(parsed.processName || ""),
+            title: String(parsed.title || ""),
+            url: String(parsed.url || ""),
+          });
+        } catch {
+          resolve(null);
+        }
+      },
+    );
+  });
+}
+
+function applyFloatingWindowVisibility() {
+  if (!floatingWindow || floatingWindow.isDestroyed()) return;
+  const prefs = loadPrefs();
+  if (!prefs.floatingWindow?.enabled) {
+    floatingWindow.hide();
+    return;
+  }
+  const restrict = prefs.floatingWindow?.onlyInSupportedApps !== false && process.platform === "win32";
+  const shouldShow = !restrict || floatingAppAllowed;
+  if (shouldShow) {
+    if (!floatingWindow.isVisible()) {
+      floatingWindow.showInactive();
+      scheduleFloatingAutoHide();
+    }
+  } else {
+    clearFloatingAutoHideTimer();
+    if (floatingWindow.isVisible()) {
+      floatingWindow.hide();
+    }
+  }
+}
+
+async function pollFloatingForegroundApp() {
+  if (floatingWatchInFlight) return;
+  const prefs = loadPrefs();
+  if (!prefs.floatingWindow?.enabled || prefs.floatingWindow?.onlyInSupportedApps === false) {
+    stopFloatingAppWatcher();
+    floatingAppAllowed = true;
+    applyFloatingWindowVisibility();
+    return;
+  }
+  if (floatingSheetWindow && !floatingSheetWindow.isDestroyed() && floatingSheetWindow.isFocused()) {
+    return;
+  }
+  floatingWatchInFlight = true;
+  try {
+    const info = await readForegroundWindowInfoWin32();
+    if (!info) return;
+    const proc = info.processName.toLowerCase();
+    const isDesktopAppCheck = DESKTOP_BROWSER_PROCESSES.has(proc) || Boolean(proc);
+    if (!isDesktopAppCheck) return;
+    const nextAllowed = isSupportedDesktopForegroundWindow(info);
+    if (nextAllowed !== floatingAppAllowed) {
+      floatingAppAllowed = nextAllowed;
+      applyFloatingWindowVisibility();
+    }
+  } finally {
+    floatingWatchInFlight = false;
+  }
+}
+
+function startFloatingAppWatcher() {
+  stopFloatingAppWatcher();
+  if (process.platform !== "win32") {
+    floatingAppAllowed = true;
+    applyFloatingWindowVisibility();
+    return;
+  }
+  pollFloatingForegroundApp().catch(() => {});
+  floatingAppWatchTimer = setInterval(() => {
+    pollFloatingForegroundApp().catch(() => {});
+  }, 1200);
+}
+
+function stopFloatingAppWatcher() {
+  if (floatingAppWatchTimer) {
+    clearInterval(floatingAppWatchTimer);
+    floatingAppWatchTimer = null;
+  }
+  floatingWatchInFlight = false;
+}
+
+function clearFloatingAutoHideTimer() {
+  if (floatingAutoHideTimer) {
+    clearTimeout(floatingAutoHideTimer);
+    floatingAutoHideTimer = null;
+  }
+}
+
+function scheduleFloatingAutoHide() {
+  clearFloatingAutoHideTimer();
+  const prefs = loadPrefs();
+  if (prefs.floatingWindow?.autoHideToEdge === false || floatingWindowHovered) return;
+  floatingAutoHideTimer = setTimeout(() => {
+    setFloatingWindowTucked(true);
+  }, 2400);
+}
+
+function setFloatingWindowTucked(tucked) {
+  floatingWindowTucked = Boolean(tucked);
+  if (!floatingWindow || floatingWindow.isDestroyed()) return;
+  const bounds = floatingWindow.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const area = display.workArea;
+  const side = floatingWindowSide === "left" ? "left" : "right";
+  const tuckOffset = Math.round(bounds.width * 0.64);
+  const targetX = floatingWindowTucked
+    ? side === "left"
+      ? area.x - tuckOffset
+      : area.x + area.width - bounds.width + tuckOffset
+    : side === "left"
+      ? area.x + 10
+      : area.x + area.width - bounds.width - 10;
+  floatingWindow.setPosition(targetX, bounds.y);
+  floatingWindow.webContents.send("floating:tuck-state", {
+    tucked: floatingWindowTucked,
+    side,
+  });
+}
+
+function createOrShowFloatingWindow() {
+  const prefs = loadPrefs();
+  const restrictOnWin = prefs.floatingWindow?.onlyInSupportedApps !== false && process.platform === "win32";
+
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    pushFloatingThemeUpdate();
+    if (restrictOnWin) {
+      startFloatingAppWatcher();
+    } else {
+      stopFloatingAppWatcher();
+      floatingAppAllowed = true;
+    }
+    applyFloatingWindowVisibility();
+    return;
+  }
+
+  const primary = screen.getPrimaryDisplay().workArea;
+  const savedPos = prefs.floatingWindowPos;
+  const size = 72;
+  floatingWindowSide = savedPos?.side === "left" ? "left" : "right";
+  floatingWindowTucked = false;
+  floatingWindowHovered = false;
+  floatingAppAllowed = !restrictOnWin;
+  const startX =
+    savedPos && Number.isFinite(savedPos.x) ? savedPos.x : primary.x + primary.width - size - 16;
+  const startY =
+    savedPos && Number.isFinite(savedPos.y)
+      ? savedPos.y
+      : primary.y + Math.round(primary.height * 0.42);
+
+  floatingWindow = new BrowserWindow({
+    width: size,
+    height: size,
+    x: startX,
+    y: startY,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "floating-preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webSecurity: true,
+    },
+  });
+
+  floatingWindow.setAlwaysOnTop(true, "floating");
+  floatingWindow.loadFile(path.join(__dirname, "floating-window.html"));
+  floatingWindow.webContents.once("did-finish-load", () => {
+    if (floatingWindow && !floatingWindow.isDestroyed()) {
+      pushFloatingThemeUpdate();
+      if (restrictOnWin) {
+        startFloatingAppWatcher();
+      } else {
+        applyFloatingWindowVisibility();
+      }
+    }
+  });
+  floatingWindow.on("closed", () => {
+    clearFloatingAutoHideTimer();
+    stopFloatingAppWatcher();
+    floatingWindow = null;
+    floatingWindowTucked = false;
+    floatingWindowHovered = false;
+  });
+}
+
+function destroyFloatingWindow() {
+  clearFloatingAutoHideTimer();
+  stopFloatingAppWatcher();
+  floatingWindowTucked = false;
+  floatingWindowHovered = false;
+  floatingAppAllowed = true;
+  if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+    floatingSheetWindow.destroy();
+    floatingSheetWindow = null;
+  }
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    floatingWindow.destroy();
+    floatingWindow = null;
+  }
+}
+
+function extractSupportedMediaLink(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text) return null;
+  const match = text.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidate = match ? match[0].replace(/[),.;]+$/, "") : /^[\w.-]+\.[a-z]{2,}\/\S+/i.test(text) ? `https://${text}` : "";
+  if (!candidate) return null;
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "x.com" || host === "twitter.com" || host === "mobile.twitter.com" || host === "fxtwitter.com" || host === "vxtwitter.com") {
+    return { url: candidate, platform: "twitter", label: "X (Twitter)", accentColor: "#38bdf8" };
+  }
+  if (host.endsWith("tiktok.com")) {
+    return { url: candidate, platform: "tiktok", label: "TikTok", accentColor: "#ff4d6d" };
+  }
+  if (host === "instagram.com" || host.endsWith(".instagram.com")) {
+    return { url: candidate, platform: "instagram", label: "Instagram", accentColor: "#e879f9" };
+  }
+  if (host === "youtu.be" || host.endsWith("youtube.com")) {
+    return { url: candidate, platform: "youtube", label: "YouTube", accentColor: "#ef4444" };
+  }
+  if (host === "fb.watch" || host.endsWith("facebook.com")) {
+    return { url: candidate, platform: "facebook", label: "Facebook", accentColor: "#60a5fa" };
+  }
+  if (host === "pin.it" || host.endsWith("pinterest.com")) {
+    return { url: candidate, platform: "pinterest", label: "Pinterest", accentColor: "#f43f5e" };
+  }
+  if (host.endsWith("reddit.com")) {
+    return { url: candidate, platform: "reddit", label: "Reddit", accentColor: "#fb923c" };
+  }
+  if (host.endsWith("threads.net")) {
+    return { url: candidate, platform: "threads", label: "Threads", accentColor: "#e4e4e7" };
+  }
+  return null;
+}
+
+function readForegroundBrowserUrlWin32() {
+  if (process.platform !== "win32") return Promise.resolve("");
+  const psScript = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "Add-Type -AssemblyName UIAutomationClient",
+    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinFG { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); }'",
+    "$hwnd = [WinFG]::GetForegroundWindow()",
+    "if ($hwnd -eq [IntPtr]::Zero) { exit 0 }",
+    "$el = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)",
+    "if ($null -eq $el) { exit 0 }",
+    "$cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)",
+    "$edits = $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)",
+    "foreach ($e in $edits) {",
+    "  $vp = $null",
+    "  if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {",
+    "    $v = [string]$vp.Current.Value",
+    "    if ($v -match '^(https?://)?(www\\.|m\\.|mobile\\.)?(x\\.com|twitter\\.com|tiktok\\.com|instagram\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|reddit\\.com|threads\\.net|pinterest\\.com|pin\\.it)/') {",
+    "      Write-Output $v; break",
+    "    }",
+    "  }",
+    "}",
+  ].join("; ");
+
+  return new Promise((resolve) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript],
+      { timeout: 1800, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout) return resolve("");
+        resolve(String(stdout).trim().split(/\r?\n/)[0] || "");
+      },
+    );
+  });
+}
+
+async function detectActiveVideoUrlOnWindows() {
+  const prefs = loadPrefs();
+  if (prefs.floatingWindow?.autoDetectOnTap !== false) {
+    const browserUrl = await readForegroundBrowserUrlWin32();
+    const browserLink = extractSupportedMediaLink(browserUrl);
+    if (browserLink) {
+      lastFloatingSource = "browser";
+      return { ...browserLink, source: "browser" };
+    }
+  }
+  const clipLink = extractSupportedMediaLink(clipboard.readText());
+  if (clipLink) {
+    lastFloatingSource = "clipboard";
+    return { ...clipLink, source: "clipboard" };
+  }
+  lastFloatingSource = "manual";
+  return null;
+}
+
+function positionFloatingSheetNearBubble() {
+  if (!floatingSheetWindow || floatingSheetWindow.isDestroyed()) return;
+  const sheetW = 400;
+  const sheetH = 420;
+  const display =
+    floatingWindow && !floatingWindow.isDestroyed()
+      ? screen.getDisplayMatching(floatingWindow.getBounds())
+      : screen.getPrimaryDisplay();
+  const area = display.workArea;
+
+  let x = area.x + area.width - sheetW - 20;
+  let y = area.y + area.height - sheetH - 20;
+
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    const b = floatingWindow.getBounds();
+    const onLeft = b.x + b.width / 2 < area.x + area.width / 2;
+    x = onLeft ? b.x + b.width + 10 : b.x - sheetW - 10;
+    y = Math.max(area.y + 12, Math.min(area.y + area.height - sheetH - 12, b.y - 60));
+  }
+  floatingSheetWindow.setBounds({
+    x: Math.max(area.x + 8, Math.min(area.x + area.width - sheetW - 8, x)),
+    y: Math.max(area.y + 8, Math.min(area.y + area.height - sheetH - 8, y)),
+    width: sheetW,
+    height: sheetH,
+  });
+}
+
+async function openFloatingSheetWithDetection(explicitFallbackUrl) {
+  const detected = await detectActiveVideoUrlOnWindows();
+  const targetUrl = detected ? detected.url : explicitFallbackUrl || "";
+
+  if (!floatingSheetWindow || floatingSheetWindow.isDestroyed()) {
+    floatingSheetWindow = new BrowserWindow({
+      width: 400,
+      height: 420,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, "floating-preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        webSecurity: true,
+      },
+    });
+    floatingSheetWindow.setAlwaysOnTop(true, "floating");
+    floatingSheetWindow.loadFile(path.join(__dirname, "floating-sheet.html"));
+    floatingSheetWindow.on("closed", () => {
+      floatingSheetWindow = null;
+    });
+    floatingSheetWindow.webContents.once("did-finish-load", () => {
+      if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+        positionFloatingSheetNearBubble();
+        floatingSheetWindow.webContents.send("floating:sheet-state", {
+          url: targetUrl,
+          theme: buildFloatingThemeState(),
+        });
+        floatingSheetWindow.show();
+        floatingSheetWindow.focus();
+      }
+    });
+    return;
+  }
+
+  positionFloatingSheetNearBubble();
+  floatingSheetWindow.webContents.send("floating:sheet-state", {
+    url: targetUrl,
+    theme: buildFloatingThemeState(),
+  });
+  floatingSheetWindow.show();
+  floatingSheetWindow.focus();
+}
+
+function focusMainApp(rawUrl) {
+  if (rawUrl) pendingSharedText = rawUrl;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    if (rawUrl) {
+      evalMainWorldCallback("onNativeSharedText", [rawUrl]);
+    }
+  }
+}
+
+async function fetchFloatingMediaInfo(rawUrl) {
+  const link = extractSupportedMediaLink(rawUrl);
+  if (!link) {
+    return { ok: false, error: "Link isn't from a supported video platform." };
+  }
+  const apiBase = loadPrefs().notifications.apiBaseUrl || DEFAULT_API_BASE_URL;
+  const ytDlpPath = getBundledBinPath("yt-dlp.exe");
+  try {
+    if (link.platform === "twitter") {
+      const info = await fetchTwitterInfo(link.url, apiBase, ytDlpPath, () => {});
+      const options = (info.formats || []).slice(0, 5).map((f, idx) => ({
+        id: `tw-${f.height || idx}`,
+        label: info.isGif ? "GIF / MP4" : f.height ? `${f.height}p` : f.label || `HD ${idx + 1}`,
+        sublabel: info.isGif ? "Looping video" : "MP4 video",
+        directUrl: f.downloadUrl || f.url,
+        ext: "mp4",
+      }));
+      if (!options.length) throw new Error("No downloadable video found in this X post.");
+      return {
+        ok: true,
+        platform: "twitter",
+        label: link.label,
+        accentColor: link.accentColor,
+        source: lastFloatingSource,
+        meta: { title: info.title || "X Video", author: info.channelName || "X Creator", thumbnail: info.thumbnail || null },
+        options,
+      };
+    }
+    if (link.platform === "tiktok") {
+      const info = await fetchTikTokInfo(link.url, apiBase, ytDlpPath, () => {});
+      const options = [];
+      if (info.downloadUrls?.hd) options.push({ id: "tt-hd", label: "HD Video", sublabel: "No watermark", directUrl: info.downloadUrls.hd, ext: "mp4" });
+      if (info.downloadUrls?.normal) options.push({ id: "tt-sd", label: "Standard", sublabel: "Balanced MP4", directUrl: info.downloadUrls.normal, ext: "mp4" });
+      if (info.downloadUrls?.audio) options.push({ id: "tt-audio", label: "Audio", sublabel: "MP3 track", directUrl: info.downloadUrls.audio, ext: "mp3" });
+      return {
+        ok: true,
+        platform: "tiktok",
+        label: link.label,
+        accentColor: link.accentColor,
+        source: lastFloatingSource,
+        meta: { title: info.title || "TikTok Video", author: info.author || "TikTok", thumbnail: info.thumbnail || null },
+        options,
+      };
+    }
+    if (link.platform === "youtube") {
+      const info = await fetchYouTubeInfo(link.url, ytDlpPath, () => {});
+      const formats = Array.isArray(info.formats) ? info.formats.slice(0, 5) : [];
+      const options = formats.map((f, idx) => ({
+        id: `yt-${idx}`,
+        label: f.label || f.quality || `${f.height || "Best"}p`,
+        sublabel: f.formatId || "MP4",
+        formatStr: f.formatId || "best",
+        ext: f.isAudio ? "mp3" : "mp4",
+      }));
+      if (!options.length) options.push({ id: "yt-best", label: "Best HD", sublabel: "MP4", formatStr: "bestvideo+bestaudio/best", ext: "mp4" });
+      return {
+        ok: true,
+        platform: "youtube",
+        label: link.label,
+        accentColor: link.accentColor,
+        source: lastFloatingSource,
+        meta: { title: info.title || "YouTube Video", author: info.channelName || info.author || "YouTube", thumbnail: info.thumbnail || null },
+        options,
+      };
+    }
+    if (link.platform === "facebook") {
+      const info = await fetchFacebookInfo(link.url, ytDlpPath, () => {});
+      return {
+        ok: true,
+        platform: "facebook",
+        label: link.label,
+        accentColor: link.accentColor,
+        source: lastFloatingSource,
+        meta: { title: info.title || "Facebook Video", author: info.author || "Facebook", thumbnail: info.thumbnail || null },
+        options: [
+          { id: "fb-hd", label: "HD Video", sublabel: "Best quality", quality: "hd", ext: "mp4" },
+          { id: "fb-sd", label: "Standard", sublabel: "Faster save", quality: "sd", ext: "mp4" },
+        ],
+      };
+    }
+    const info = await fetchSocialInfo(link.platform, link.url, ytDlpPath, () => {});
+    const options = (Array.isArray(info.items) && info.items.length
+      ? [{ id: "soc-best", label: "Best Quality", sublabel: info.items[0].type === "image" ? "Image" : "MP4 video", directUrl: info.items[0].url || "", ext: info.items[0].type === "image" ? "jpg" : "mp4" }]
+      : [{ id: "soc-best", label: "Best Quality", sublabel: "Auto detect", directUrl: "", ext: "mp4" }]);
+    return {
+      ok: true,
+      platform: link.platform,
+      label: link.label,
+      accentColor: link.accentColor,
+      source: lastFloatingSource,
+      meta: { title: info.title || `${link.label} Media`, author: info.author || link.label, thumbnail: info.thumbnail || null },
+      options,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not fetch video download info.",
+    };
+  }
+}
+
+async function downloadFloatingSelection(payload) {
+  const sendProgress = (p) => {
+    if (floatingSheetWindow && !floatingSheetWindow.isDestroyed()) {
+      floatingSheetWindow.webContents.send("floating:download-progress", p);
+    }
+  };
+  try {
+    const url = String(payload?.url || "").trim();
+    const platform = String(payload?.platform || "").trim();
+    const option = payload?.option || {};
+    const titleStem = sanitizeFilename(String(payload?.meta?.title || `${platform}_video`).slice(0, 64), `${platform}_video`);
+    const ext = String(option.ext || "mp4").replace(/^\./, "");
+    const requestedFilename = ensureFilenameExtension(titleStem, ext);
+    const folderName = loadPrefs().activeCustomFolderName || "Taotik Downloads";
+    const tempDir = getCacheSubDir("floating-downloads");
+    const ytDlpPath = getBundledBinPath("yt-dlp.exe");
+    const ffmpegPath = getBundledBinPath("ffmpeg.exe");
+
+    let saved;
+    if (option.directUrl) {
+      const tempOut = path.join(tempDir, `fl_${Date.now()}.${ext}`);
+      await downloadDirectUrlToFile(option.directUrl, tempOut, {}, sendProgress);
+      saved = saveFileToUserFolder(tempOut, requestedFilename, folderName);
+      try { fs.unlinkSync(tempOut); } catch {}
+    } else if (platform === "youtube") {
+      const res = await downloadYouTubeMedia(url, option.formatStr || "best", tempDir, ytDlpPath, ffmpegPath, sendProgress);
+      saved = saveFileToUserFolder(res.file, ensureFilenameExtension(titleStem, res.extension || ext), folderName);
+      try { fs.unlinkSync(res.file); } catch {}
+    } else if (platform === "facebook") {
+      const res = await downloadFacebookMedia(url, option.quality || "hd", tempDir, ytDlpPath, ffmpegPath, sendProgress);
+      saved = saveFileToUserFolder(res.file, ensureFilenameExtension(titleStem, res.extension || ext), folderName);
+      try { fs.unlinkSync(res.file); } catch {}
+    } else {
+      const res = await downloadSocialMedia(platform, url, option.directUrl || "", "video", tempDir, ytDlpPath, ffmpegPath, sendProgress);
+      saved = saveFileToUserFolder(res.file, ensureFilenameExtension(titleStem, res.extension || ext), folderName);
+      try { fs.unlinkSync(res.file); } catch {}
+    }
+
+    showDesktopNotification("Download Complete", `${saved.finalFilename} saved to ${folderName}`);
+    return { ok: true, filename: saved.finalFilename, folderName };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Download failed." };
+  }
+}
+
 app.whenReady().then(() => {
   configureDesktopSessionHeaders();
   registerIpcHandlers();
   createMainWindow();
+  if (loadPrefs().floatingWindow?.enabled) {
+    createOrShowFloatingWindow();
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

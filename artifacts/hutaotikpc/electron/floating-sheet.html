@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' https: http: data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+    />
+    <title>Taotik Floating Downloader</title>
+    <style>
+      :root {
+        --accent: #f97316;
+        --bg: #0f0f13;
+        --grad-end: #1c1410;
+        --surface: rgba(255, 255, 255, 0.06);
+        --border: rgba(255, 255, 255, 0.1);
+        --text: #fafafa;
+        --muted: #a1a1aa;
+        --accent-fg: #18181b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        color: var(--text);
+        overflow: hidden;
+      }
+      .sheet {
+        margin: 6px;
+        border-radius: 20px;
+        background: linear-gradient(145deg, var(--bg), var(--grad-end));
+        border: 1px solid var(--border);
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        -webkit-app-region: drag;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: var(--accent);
+        flex-shrink: 0;
+      }
+      .header-copy {
+        flex: 1;
+        min-width: 0;
+      }
+      .title-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #platform-label {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      #theme-badge {
+        display: none;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 6px;
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      #mode-tag {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 1px;
+      }
+      .close-btn {
+        -webkit-app-region: no-drag;
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        border: 0;
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--muted);
+        font-size: 13px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .close-btn:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: var(--text);
+      }
+      .url-row {
+        display: flex;
+        gap: 6px;
+      }
+      .url-input {
+        flex: 1;
+        min-width: 0;
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        padding: 0 10px;
+        outline: none;
+      }
+      .url-input:focus {
+        border-color: var(--accent);
+      }
+      .pill-btn {
+        height: 36px;
+        padding: 0 11px;
+        border-radius: 10px;
+        border: 0;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        background: rgba(255, 255, 255, 0.09);
+        color: var(--text);
+      }
+      .pill-btn.primary {
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+      .media-card {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 10px;
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      .thumb {
+        width: 54px;
+        height: 64px;
+        border-radius: 10px;
+        overflow: hidden;
+        background: rgba(0, 0, 0, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: none;
+      }
+      .spinner {
+        width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        border: 2px solid rgba(255, 255, 255, 0.16);
+        border-top-color: var(--accent);
+        animation: spin 0.75s linear infinite;
+        display: none;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .media-copy {
+        flex: 1;
+        min-width: 0;
+      }
+      #media-title {
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      #media-sub {
+        font-size: 11.5px;
+        color: var(--muted);
+        margin-top: 3px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #folder-label {
+        font-size: 10.5px;
+        color: var(--accent);
+        margin-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .section-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .qualities {
+        display: flex;
+        gap: 7px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+      }
+      .qualities::-webkit-scrollbar {
+        height: 3px;
+      }
+      .qualities::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.15);
+        border-radius: 999px;
+      }
+      .q-chip {
+        flex-shrink: 0;
+        padding: 8px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        cursor: pointer;
+        text-align: left;
+      }
+      .q-chip.selected {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 20%, transparent);
+      }
+      .q-label {
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .q-sub {
+        font-size: 10px;
+        color: var(--muted);
+        margin-top: 1px;
+      }
+      .progress-wrap {
+        display: none;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .progress-bar {
+        height: 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--accent);
+        border-radius: 999px;
+        transition: width 160ms ease;
+      }
+      #progress-text {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      #error-box {
+        display: none;
+        font-size: 11.5px;
+        color: #fca5a5;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 2px;
+      }
+      .btn {
+        height: 40px;
+        border-radius: 12px;
+        border: 0;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .btn.secondary {
+        flex: 1;
+        background: rgba(255, 255, 255, 0.09);
+        color: var(--text);
+      }
+      .btn.primary {
+        flex: 1.5;
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <div class="header">
+        <span class="dot" id="platform-dot"></span>
+        <div class="header-copy">
+          <div class="title-line">
+            <span id="platform-label">Taotik Floating</span>
+            <span id="theme-badge"></span>
+          </div>
+          <div id="mode-tag">Detecting video on screen…</div>
+        </div>
+        <button class="close-btn" id="close-btn" type="button" title="Close">✕</button>
+      </div>
+
+      <div class="url-row" id="url-row" style="display: none">
+        <input
+          class="url-input"
+          id="url-input"
+          type="text"
+          placeholder="Paste X, TikTok, IG, or YouTube link…"
+        />
+        <button class="pill-btn" id="paste-btn" type="button">Paste</button>
+        <button class="pill-btn primary" id="go-btn" type="button">Go</button>
+      </div>
+
+      <div class="media-card">
+        <div class="thumb">
+          <img id="thumb-img" alt="Preview" />
+          <div class="spinner" id="spinner"></div>
+        </div>
+        <div class="media-copy">
+          <div id="media-title">Scanning current tab & clipboard…</div>
+          <div id="media-sub">Click Go or paste a link if no video was found</div>
+          <div id="folder-label">Saving to Taotik Downloads</div>
+        </div>
+      </div>
+
+      <div class="section-label" id="quality-heading" style="display: none">Quality</div>
+      <div class="qualities" id="qualities"></div>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <div id="progress-text">Downloading…</div>
+      </div>
+
+      <div id="error-box"></div>
+
+      <div class="actions">
+        <button class="btn secondary" id="open-app-btn" type="button">Open App</button>
+        <button class="btn primary" id="download-btn" type="button" style="display: none">
+          Download
+        </button>
+      </div>
+    </div>
+
+    <script>
+      const rootStyle = document.documentElement.style;
+      const platformDot = document.getElementById("platform-dot");
+      const platformLabel = document.getElementById("platform-label");
+      const themeBadge = document.getElementById("theme-badge");
+      const modeTag = document.getElementById("mode-tag");
+      const urlRow = document.getElementById("url-row");
+      const urlInput = document.getElementById("url-input");
+      const pasteBtn = document.getElementById("paste-btn");
+      const goBtn = document.getElementById("go-btn");
+      const thumbImg = document.getElementById("thumb-img");
+      const spinner = document.getElementById("spinner");
+      const mediaTitle = document.getElementById("media-title");
+      const mediaSub = document.getElementById("media-sub");
+      const folderLabel = document.getElementById("folder-label");
+      const qualityHeading = document.getElementById("quality-heading");
+      const qualitiesEl = document.getElementById("qualities");
+      const progressWrap = document.getElementById("progress-wrap");
+      const progressFill = document.getElementById("progress-fill");
+      const progressText = document.getElementById("progress-text");
+      const errorBox = document.getElementById("error-box");
+      const openAppBtn = document.getElementById("open-app-btn");
+      const downloadBtn = document.getElementById("download-btn");
+      const closeBtn = document.getElementById("close-btn");
+
+      let currentUrl = "";
+      let currentPlatform = "";
+      let currentMeta = null;
+      let currentOptions = [];
+      let selectedOptionId = "";
+      let downloading = false;
+      let savedComplete = false;
+
+      function applyTheme(payload) {
+        if (!payload) return;
+        const accent = payload.accent || "#f97316";
+        const bg = payload.background || "#0f0f13";
+        const gradEnd = payload.gradientEnabled && payload.gradientEnd ? payload.gradientEnd : bg;
+        rootStyle.setProperty("--accent", accent);
+        rootStyle.setProperty("--bg", bg);
+        rootStyle.setProperty("--grad-end", gradEnd);
+        if (payload.characterName) {
+          themeBadge.textContent = payload.characterName;
+          themeBadge.style.display = "inline-block";
+        } else {
+          themeBadge.style.display = "none";
+        }
+        if (payload.folderName) {
+          folderLabel.textContent = "Saving to " + payload.folderName;
+        }
+      }
+
+      function renderOptions() {
+        qualitiesEl.innerHTML = "";
+        if (!currentOptions.length) {
+          qualityHeading.style.display = "none";
+          downloadBtn.style.display = "none";
+          return;
+        }
+        qualityHeading.style.display = "block";
+        downloadBtn.style.display = "block";
+        for (const opt of currentOptions) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "q-chip" + (opt.id === selectedOptionId ? " selected" : "");
+          const lbl = document.createElement("div");
+          lbl.className = "q-label";
+          lbl.textContent = opt.label;
+          const sub = document.createElement("div");
+          sub.className = "q-sub";
+          sub.textContent = opt.sublabel || "";
+          btn.appendChild(lbl);
+          btn.appendChild(sub);
+          btn.addEventListener("click", () => {
+            if (downloading) return;
+            selectedOptionId = opt.id;
+            renderOptions();
+          });
+          qualitiesEl.appendChild(btn);
+        }
+      }
+
+      function resetDownloadUI() {
+        downloading = false;
+        savedComplete = false;
+        progressWrap.style.display = "none";
+        progressFill.style.width = "0%";
+        errorBox.style.display = "none";
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = "Download";
+        openAppBtn.textContent = "Open App";
+      }
+
+      async function fetchUrl(url) {
+        const clean = String(url || "").trim();
+        if (!clean) {
+          urlRow.style.display = "flex";
+          spinner.style.display = "none";
+          thumbImg.style.display = "none";
+          platformLabel.textContent = "Floating Downloader";
+          modeTag.textContent = "No video link detected yet";
+          mediaTitle.textContent = "Copy a link or paste below";
+          mediaSub.textContent = "Supports X (Twitter), TikTok, IG, YouTube & more";
+          currentOptions = [];
+          renderOptions();
+          return;
+        }
+
+        resetDownloadUI();
+        currentUrl = clean;
+        urlInput.value = clean;
+        spinner.style.display = "block";
+        thumbImg.style.display = "none";
+        urlRow.style.display = "none";
+        mediaTitle.textContent = "Fetching video details…";
+        mediaSub.textContent = clean;
+        modeTag.textContent = "Reading available qualities…";
+        currentOptions = [];
+        renderOptions();
+
+        const res = await window.HutaoFloating.fetchInfo(clean);
+        spinner.style.display = "none";
+        if (!res || !res.ok) {
+          urlRow.style.display = "flex";
+          errorBox.style.display = "block";
+          errorBox.textContent = (res && res.error) || "Could not read download info for this link.";
+          mediaTitle.textContent = "Unable to detect video";
+          mediaSub.textContent = "Check the link or try opening in Taotik";
+          modeTag.textContent = "Retry or paste another link";
+          return;
+        }
+
+        currentPlatform = res.platform;
+        currentMeta = res.meta;
+        currentOptions = res.options || [];
+        selectedOptionId = currentOptions[0]?.id || "";
+
+        platformLabel.textContent = res.label || "Video Ready";
+        platformDot.style.background = res.accentColor || "var(--accent)";
+        modeTag.textContent = res.source === "browser" ? "Detected from browser" : res.source === "clipboard" ? "Detected from clipboard" : "Ready to download";
+        mediaTitle.textContent = currentMeta.title || "Video ready";
+        mediaSub.textContent = currentMeta.author || res.label || "";
+        if (currentMeta.thumbnail) {
+          thumbImg.src = currentMeta.thumbnail;
+          thumbImg.style.display = "block";
+        }
+        renderOptions();
+      }
+
+      window.HutaoFloating?.onThemeUpdate(applyTheme);
+
+      window.HutaoFloating?.onSheetState((state) => {
+        if (state?.theme) applyTheme(state.theme);
+        if (state?.url) {
+          fetchUrl(state.url);
+        } else {
+          resetDownloadUI();
+          urlRow.style.display = "flex";
+          spinner.style.display = "none";
+          thumbImg.style.display = "none";
+          platformLabel.textContent = "Floating Downloader";
+          modeTag.textContent = "No video link detected on screen";
+          mediaTitle.textContent = "Paste an X, TikTok, IG, or YT link";
+          mediaSub.textContent = "Tip: focus a browser tab with a video, or copy its link";
+          currentOptions = [];
+          renderOptions();
+        }
+      });
+
+      window.HutaoFloating?.onDownloadProgress((p) => {
+        progressWrap.style.display = "flex";
+        const pct = Math.max(0, Math.min(100, Math.round(Number(p.percent) || 0)));
+        progressFill.style.width = pct + "%";
+        progressText.textContent = p.status || `Downloading… ${pct}%`;
+      });
+
+      pasteBtn.addEventListener("click", () => {
+        const text = window.HutaoFloating.readClipboardText();
+        if (text) {
+          urlInput.value = text;
+          fetchUrl(text);
+        }
+      });
+
+      goBtn.addEventListener("click", () => {
+        fetchUrl(urlInput.value);
+      });
+
+      urlInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") fetchUrl(urlInput.value);
+      });
+
+      closeBtn.addEventListener("click", () => {
+        window.HutaoFloating.closeSheet();
+      });
+
+      openAppBtn.addEventListener("click", () => {
+        if (savedComplete) {
+          window.HutaoFloating.openDownloadsFolder();
+        } else {
+          window.HutaoFloating.openMainApp(currentUrl);
+        }
+      });
+
+      downloadBtn.addEventListener("click", async () => {
+        if (downloading || savedComplete) return;
+        const chosen = currentOptions.find((o) => o.id === selectedOptionId);
+        if (!chosen) return;
+        downloading = true;
+        downloadBtn.disabled = true;
+        downloadBtn.textContent = "Downloading…";
+        errorBox.style.display = "none";
+        progressWrap.style.display = "flex";
+        progressFill.style.width = "10%";
+        progressText.textContent = "Starting download…";
+
+        const res = await window.HutaoFloating.startDownload({
+          url: currentUrl,
+          platform: currentPlatform,
+          option: chosen,
+          meta: currentMeta,
+        });
+
+        downloading = false;
+        if (res && res.ok) {
+          savedComplete = true;
+          progressFill.style.width = "100%";
+          progressText.textContent = `Saved ${res.filename || "file"}`;
+          downloadBtn.disabled = false;
+          downloadBtn.textContent = "Done";
+          openAppBtn.textContent = "Open Folder";
+        } else {
+          downloadBtn.disabled = false;
+          downloadBtn.textContent = "Download";
+          errorBox.style.display = "block";
+          errorBox.textContent = (res && res.error) || "Download failed.";
+        }
+      });
+    </script>
+  </body>
+</html>

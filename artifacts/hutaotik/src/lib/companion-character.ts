@@ -377,7 +377,7 @@ export function getCompanionCharacterMeta(
 
 export function getCompanionDisplayTitle(
   id: string | null | undefined,
-  defaultTitle = "HutaoTik",
+  defaultTitle = "Taotik",
 ): string {
   const meta = getCompanionCharacterMeta(id);
   return meta.id === "off" ? defaultTitle : meta.name;

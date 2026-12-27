@@ -1,6 +1,8 @@
 package com.hutaotik.app;
 
 import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -17,6 +19,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -40,23 +44,27 @@ import java.util.concurrent.Executors;
  * TikTok / Instagram / YouTube without leaving the source app.
  */
 public class ShareFastLaneActivity extends AppCompatActivity {
+    public static final String EXTRA_FROM_FLOATING_BUBBLE =
+        "com.hutaotik.app.extra.FROM_FLOATING_BUBBLE";
+
     private static final ExecutorService FETCH_EXECUTOR = Executors.newCachedThreadPool();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean destroyed = false;
 
     private View sheetView;
-    private ImageView themeBannerView;
-    private View themeBannerScrim;
     private View festiveTrimView;
     private ChristmasSnowView snowView;
     private View handleView;
-    private ImageView characterAvatarView;
     private TextView characterBadgeView;
     private View platformDot;
     private TextView platformLabel;
     private TextView modeTag;
     private View closeBtn;
+    private View floatingInputRow;
+    private EditText urlInputView;
+    private TextView pasteBtn;
+    private TextView fetchBtn;
     private View mediaCardView;
     private View thumbFrameView;
     private ImageView thumbnailView;
@@ -69,6 +77,8 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     private TextView errorView;
     private TextView openAppBtn;
     private TextView saveBtn;
+
+    private boolean launchedFromFloatingBubble = false;
 
     private NativeMediaEngine.ShareFastLaneTheme activeTheme;
     private int themePrimaryTextColor = Color.parseColor("#FAFAFA");
@@ -92,16 +102,18 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        launchedFromFloatingBubble = getIntent() != null
+            && getIntent().getBooleanExtra(EXTRA_FROM_FLOATING_BUBBLE, false);
         rawSharedText = extractSharedText(getIntent());
         sharedCaptionFallback = extractSharedCaptionFallback(getIntent(), rawSharedText);
-        if (rawSharedText.isEmpty()) {
+        if (rawSharedText.isEmpty() && !launchedFromFloatingBubble) {
             Toast.makeText(getApplicationContext(), "No link found to share.", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
-        // Respect user preference if Fast Lane overlay is turned off in Settings
-        if (!NativeMediaEngine.isFastLaneEnabled(this)) {
+        // Respect user preference if Fast Lane overlay is turned off in Settings (unless floating icon triggered it)
+        if (!launchedFromFloatingBubble && !NativeMediaEngine.isFastLaneEnabled(this)) {
             forwardToFullApp(rawSharedText);
             return;
         }
@@ -143,6 +155,8 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        launchedFromFloatingBubble = intent != null
+            && intent.getBooleanExtra(EXTRA_FROM_FLOATING_BUBBLE, false);
         String nextText = extractSharedText(intent);
         if (!nextText.isEmpty() && !nextText.equals(rawSharedText)) {
             rawSharedText = nextText;
@@ -154,6 +168,12 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             if (detectedLink != null) {
                 fetchMetadataAsync(detectedLink);
             }
+        } else if (launchedFromFloatingBubble && nextText.isEmpty()) {
+            rawSharedText = "";
+            fetchedInfo = null;
+            detectedLink = null;
+            applyCharacterTheme();
+            populateInitialState();
         }
     }
 
@@ -185,17 +205,18 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     private void bindViews() {
         View backdrop = findViewById(R.id.fast_lane_backdrop);
         sheetView = findViewById(R.id.fast_lane_sheet);
-        themeBannerView = findViewById(R.id.fast_lane_theme_banner);
-        themeBannerScrim = findViewById(R.id.fast_lane_theme_banner_scrim);
         festiveTrimView = findViewById(R.id.fast_lane_festive_trim);
         snowView = findViewById(R.id.fast_lane_snow_view);
         handleView = findViewById(R.id.fast_lane_handle);
-        characterAvatarView = findViewById(R.id.fast_lane_character_avatar);
         characterBadgeView = findViewById(R.id.fast_lane_character_badge);
         platformDot = findViewById(R.id.fast_lane_platform_dot);
         platformLabel = findViewById(R.id.fast_lane_platform_label);
         modeTag = findViewById(R.id.fast_lane_mode_tag);
         closeBtn = findViewById(R.id.fast_lane_close_btn);
+        floatingInputRow = findViewById(R.id.fast_lane_floating_input_row);
+        urlInputView = findViewById(R.id.fast_lane_url_input);
+        pasteBtn = findViewById(R.id.fast_lane_paste_btn);
+        fetchBtn = findViewById(R.id.fast_lane_fetch_btn);
         mediaCardView = findViewById(R.id.fast_lane_media_card);
         thumbFrameView = findViewById(R.id.fast_lane_thumb_frame);
         thumbnailView = findViewById(R.id.fast_lane_thumbnail);
@@ -209,7 +230,7 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         openAppBtn = findViewById(R.id.fast_lane_open_app_btn);
         saveBtn = findViewById(R.id.fast_lane_save_btn);
 
-        final int topRadius = dp(24);
+        final int topRadius = dp(26);
         sheetView.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -222,6 +243,62 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         closeBtn.setOnClickListener(v -> dismissSheet());
         openAppBtn.setOnClickListener(v -> forwardToFullApp(rawSharedText));
         saveBtn.setOnClickListener(v -> startBackgroundSaveAndClose());
+
+        if (pasteBtn != null) {
+            pasteBtn.setOnClickListener(v -> pasteAndFetchFromClipboard());
+        }
+        if (fetchBtn != null) {
+            fetchBtn.setOnClickListener(v -> applyManualFloatingUrl());
+        }
+        if (urlInputView != null) {
+            urlInputView.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                    applyManualFloatingUrl();
+                    return true;
+                }
+                return false;
+            });
+        }
+    }
+
+    private void pasteAndFetchFromClipboard() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) {
+                Toast.makeText(getApplicationContext(), "Clipboard is empty.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            String value = text != null ? text.toString().trim() : "";
+            if (value.isEmpty()) return;
+            if (urlInputView != null) urlInputView.setText(value);
+            applyManualFloatingUrl(value);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void applyManualFloatingUrl() {
+        String value = urlInputView != null && urlInputView.getText() != null
+            ? urlInputView.getText().toString().trim()
+            : "";
+        applyManualFloatingUrl(value);
+    }
+
+    private void applyManualFloatingUrl(String value) {
+        if (value == null || value.isEmpty()) {
+            Toast.makeText(getApplicationContext(), "Paste a video link first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        rawSharedText = value;
+        sharedCaptionFallback = null;
+        fetchedInfo = null;
+        detectedLink = NativeMediaEngine.detectSupportedLink(rawSharedText);
+        populateInitialState();
+        if (detectedLink != null) {
+            fetchMetadataAsync(detectedLink);
+        }
     }
 
     private void applyCharacterTheme() {
@@ -253,45 +330,42 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             ? Color.parseColor("#18181B")
             : Color.parseColor("#FAFAFA");
 
-        // Sheet background gradient + accent-tinted border
-        float r = dp(24);
+        // Clean sheet background gradient (theme colors only, no banner image)
+        float r = dp(26);
         GradientDrawable sheetBg = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             activeTheme.gradientEnabled ? new int[]{bg, bg, gradEnd} : new int[]{bg, bg}
         );
         sheetBg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
-        sheetBg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, themeIsLight ? 85 : 95));
+        sheetBg.setStroke(dp(1), ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 24 : 26));
         sheetView.setBackground(sheetBg);
 
-        // Drag handle
+        // Quiet drag handle
         GradientDrawable handleBg = new GradientDrawable();
         handleBg.setShape(GradientDrawable.RECTANGLE);
         handleBg.setCornerRadius(dp(99));
-        handleBg.setColor(ColorUtils.setAlphaComponent(accent, themeIsLight ? 130 : 120));
+        handleBg.setColor(ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 48 : 56));
         handleView.setBackground(handleBg);
 
-        // Close button pill
+        // Minimal tonal close button
         GradientDrawable closeBg = new GradientDrawable();
         closeBg.setShape(GradientDrawable.OVAL);
-        closeBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 215));
-        closeBg.setStroke(dp(1), themeStrokeColor);
+        closeBg.setColor(ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 16 : 22));
         closeBtn.setBackground(closeBg);
         ((TextView) closeBtn).setTextColor(themeMutedTextColor);
 
-        // Media card & thumbnail container
+        // Clean borderless tonal media row
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setShape(GradientDrawable.RECTANGLE);
         cardBg.setCornerRadius(dp(14));
-        cardBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 218));
-        cardBg.setStroke(dp(1), themeStrokeColor);
+        cardBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 200));
         mediaCardView.setBackground(cardBg);
 
         GradientDrawable thumbBg = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            new int[]{ColorUtils.setAlphaComponent(accent, 42), bg}
+            new int[]{ColorUtils.setAlphaComponent(accent, 34), ColorUtils.blendARGB(bg, themeIsLight ? Color.BLACK : Color.WHITE, 0.04f)}
         );
         thumbBg.setCornerRadius(dp(10));
-        thumbBg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, 55));
         thumbFrameView.setBackground(thumbBg);
         final int thumbRadius = dp(10);
         thumbFrameView.setOutlineProvider(new ViewOutlineProvider() {
@@ -308,34 +382,59 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         modeTag.setTextColor(themeMutedTextColor);
         titleView.setTextColor(themePrimaryTextColor);
         subtitleView.setTextColor(themeMutedTextColor);
-        folderLabelView.setTextColor(themeReadableAccentColor);
+        folderLabelView.setTextColor(ColorUtils.blendARGB(themeReadableAccentColor, themeMutedTextColor, 0.25f));
         qualityHeadingView.setTextColor(themeMutedTextColor);
         errorView.setTextColor(themeIsLight ? Color.parseColor("#B91C1C") : Color.parseColor("#FCA5A5"));
 
-        // Secondary & primary CTA buttons
+        // Clean secondary & primary CTA buttons
         GradientDrawable openBtnBg = new GradientDrawable();
         openBtnBg.setShape(GradientDrawable.RECTANGLE);
-        openBtnBg.setCornerRadius(dp(14));
-        openBtnBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 228));
-        openBtnBg.setStroke(dp(1), themeStrokeColor);
+        openBtnBg.setCornerRadius(dp(13));
+        openBtnBg.setColor(ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 18 : 24));
         openAppBtn.setBackground(openBtnBg);
         openAppBtn.setTextColor(themePrimaryTextColor);
 
         GradientDrawable saveBtnBg = new GradientDrawable();
         saveBtnBg.setShape(GradientDrawable.RECTANGLE);
-        saveBtnBg.setCornerRadius(dp(14));
+        saveBtnBg.setCornerRadius(dp(13));
         saveBtnBg.setColor(accent);
         saveBtn.setBackground(saveBtnBg);
         saveBtn.setTextColor(themeAccentForegroundColor);
 
-        // Character badge + banner + avatar
+        if (urlInputView != null) {
+            GradientDrawable inputBg = new GradientDrawable();
+            inputBg.setShape(GradientDrawable.RECTANGLE);
+            inputBg.setCornerRadius(dp(11));
+            inputBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 225));
+            inputBg.setStroke(dp(1), themeStrokeColor);
+            urlInputView.setBackground(inputBg);
+            urlInputView.setTextColor(themePrimaryTextColor);
+            urlInputView.setHintTextColor(themeMutedTextColor);
+        }
+        if (pasteBtn != null) {
+            GradientDrawable pasteBg = new GradientDrawable();
+            pasteBg.setShape(GradientDrawable.RECTANGLE);
+            pasteBg.setCornerRadius(dp(11));
+            pasteBg.setColor(ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 18 : 24));
+            pasteBtn.setBackground(pasteBg);
+            pasteBtn.setTextColor(themePrimaryTextColor);
+        }
+        if (fetchBtn != null) {
+            GradientDrawable fetchBg = new GradientDrawable();
+            fetchBg.setShape(GradientDrawable.RECTANGLE);
+            fetchBg.setCornerRadius(dp(11));
+            fetchBg.setColor(accent);
+            fetchBtn.setBackground(fetchBg);
+            fetchBtn.setTextColor(themeAccentForegroundColor);
+        }
+
+        // Subtle borderless theme label (no avatar icon, no banner)
         boolean showCharacter = activeTheme.hasActiveCharacter();
         if (showCharacter && !activeTheme.characterName.isEmpty()) {
             GradientDrawable badgeBg = new GradientDrawable();
             badgeBg.setShape(GradientDrawable.RECTANGLE);
             badgeBg.setCornerRadius(dp(6));
-            badgeBg.setColor(ColorUtils.setAlphaComponent(accent, themeIsLight ? 36 : 46));
-            badgeBg.setStroke(dp(1), ColorUtils.setAlphaComponent(accent, 95));
+            badgeBg.setColor(ColorUtils.setAlphaComponent(accent, themeIsLight ? 28 : 34));
             characterBadgeView.setBackground(badgeBg);
             characterBadgeView.setTextColor(themeReadableAccentColor);
             characterBadgeView.setText(activeTheme.characterName);
@@ -344,52 +443,18 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             characterBadgeView.setVisibility(View.GONE);
         }
 
-        if (showCharacter && activeTheme.brandingSync) {
-            GradientDrawable scrim = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{
-                    ColorUtils.setAlphaComponent(bg, 40),
-                    ColorUtils.setAlphaComponent(bg, 185),
-                    bg
-                }
-            );
-            themeBannerScrim.setBackground(scrim);
-            themeBannerScrim.setVisibility(View.VISIBLE);
-
-            final int avatarRadius = dp(9);
-            characterAvatarView.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), avatarRadius);
-                }
-            });
-            characterAvatarView.setClipToOutline(true);
-            GradientDrawable avatarBg = new GradientDrawable();
-            avatarBg.setCornerRadius(avatarRadius);
-            avatarBg.setColor(ColorUtils.setAlphaComponent(accent, 42));
-            characterAvatarView.setBackground(avatarBg);
-
-            loadCharacterBrandingAsync(activeTheme);
-        } else {
-            themeBannerView.setImageDrawable(null);
-            themeBannerView.setVisibility(View.GONE);
-            themeBannerScrim.setVisibility(View.GONE);
-            characterAvatarView.setImageDrawable(null);
-            characterAvatarView.setVisibility(View.GONE);
-        }
-
-        // Layer admin-controlled Christmas festive trim & falling snow over the character theme
+        // Layer admin-controlled Christmas frosted trim & falling snow over the theme
         if (festiveTrimView != null) {
             if (activeTheme.christmasEnabled) {
                 GradientDrawable festiveBar = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{
-                        Color.parseColor("#8810B981"),
-                        Color.parseColor("#DCE0F2FE"),
-                        Color.parseColor("#99EF4444"),
-                        Color.parseColor("#CCFBBF24"),
-                        Color.parseColor("#DCE0F2FE"),
-                        Color.parseColor("#8810B981")
+                        Color.parseColor("#6610B981"),
+                        Color.parseColor("#B8E0F2FE"),
+                        Color.parseColor("#77EF4444"),
+                        Color.parseColor("#99FBBF24"),
+                        Color.parseColor("#B8E0F2FE"),
+                        Color.parseColor("#6610B981")
                     }
                 );
                 festiveTrimView.setBackground(festiveBar);
@@ -403,80 +468,49 @@ public class ShareFastLaneActivity extends AppCompatActivity {
         }
     }
 
-    private void loadCharacterBrandingAsync(final NativeMediaEngine.ShareFastLaneTheme theme) {
-        final String expectedCharId = theme.characterId;
-        FETCH_EXECUTOR.execute(() -> {
-            final Bitmap bannerBmp = decodeAssetBitmap(theme.bannerAssetPath, "companion-branding/" + expectedCharId + "/banner-1.jpg");
-            Bitmap iconBmp = decodeAssetBitmap(theme.iconAssetPath, "companion-branding/" + expectedCharId + "/icon-1.jpg");
-            if (iconBmp == null) {
-                int resId = getResources().getIdentifier(
-                    "ic_launcher_char_" + expectedCharId,
-                    "mipmap",
-                    getPackageName()
-                );
-                if (resId != 0) {
-                    iconBmp = BitmapFactory.decodeResource(getResources(), resId);
-                }
-            }
-            final Bitmap finalIconBmp = iconBmp;
-            if (destroyed) return;
-            mainHandler.post(() -> {
-                if (destroyed || isFinishing() || isDestroyed()) return;
-                if (activeTheme == null || !expectedCharId.equals(activeTheme.characterId)) return;
-                if (bannerBmp != null) {
-                    themeBannerView.setImageBitmap(bannerBmp);
-                    themeBannerView.setAlpha(0f);
-                    themeBannerView.setVisibility(View.VISIBLE);
-                    themeBannerView.animate().alpha(themeIsLight ? 0.24f : 0.42f).setDuration(180L).start();
-                } else {
-                    themeBannerView.setVisibility(View.GONE);
-                }
-                if (finalIconBmp != null) {
-                    characterAvatarView.setImageBitmap(finalIconBmp);
-                    characterAvatarView.setVisibility(View.VISIBLE);
-                } else {
-                    characterAvatarView.setVisibility(View.GONE);
-                }
-            });
-        });
-    }
-
-    private Bitmap decodeAssetBitmap(String primaryRelPath, String fallbackRelPath) {
-        String[] candidates = new String[]{primaryRelPath, fallbackRelPath};
-        for (String rel : candidates) {
-            if (rel == null || rel.isEmpty()) continue;
-            try (InputStream is = getAssets().open("public/" + rel)) {
-                Bitmap bmp = BitmapFactory.decodeStream(is);
-                if (bmp != null) return bmp;
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
-    }
-
     private void populateInitialState() {
         userManuallyPickedQuality = false;
         String folder = NativeMediaEngine.resolveUserDownloadFolder(this);
-        folderLabelView.setText("Folder: " + folder);
+        folderLabelView.setText("Saving to " + folder);
         errorView.setVisibility(View.GONE);
         thumbnailView.setImageDrawable(null);
 
         if (detectedLink == null) {
             spinnerView.setVisibility(View.GONE);
+            if (floatingInputRow != null) {
+                floatingInputRow.setVisibility(launchedFromFloatingBubble ? View.VISIBLE : View.GONE);
+            }
+            if (launchedFromFloatingBubble && rawSharedText.isEmpty()) {
+                platformLabel.setText("Floating Downloader");
+                modeTag.setText("No link detected yet");
+                tintDot(activeTheme != null ? activeTheme.accentColor : Color.parseColor("#F97316"));
+                titleView.setText("Tap Share or Copy Link in X, then tap again");
+                subtitleView.setText("Or paste a link above to fetch qualities immediately");
+                saveBtn.setVisibility(View.GONE);
+                openAppBtn.setText("Open HutaoTik");
+                qualityHeadingView.setVisibility(View.GONE);
+                qualityContainer.removeAllViews();
+                return;
+            }
             platformLabel.setText("HutaoTik");
             modeTag.setText("Unsupported Link");
             titleView.setText("Link isn't from a supported video app");
             subtitleView.setText(rawSharedText);
             saveBtn.setVisibility(View.GONE);
             openAppBtn.setText("Open HutaoTik");
+            qualityHeadingView.setVisibility(View.GONE);
             qualityContainer.removeAllViews();
             return;
         }
 
+        if (floatingInputRow != null) {
+            floatingInputRow.setVisibility(View.GONE);
+        }
+        qualityHeadingView.setVisibility(View.VISIBLE);
         saveBtn.setVisibility(View.VISIBLE);
         openAppBtn.setText("Open App");
         platformLabel.setText(detectedLink.label);
-        modeTag.setText("Fast Lane · Stay in app");
+        modeTag.setText(launchedFromFloatingBubble ? "Floating Icon · Stay in app" : "Fast Lane · Stay in app");
         tintDot(detectedLink.accentColor);
         spinnerView.setVisibility(View.VISIBLE);
         titleView.setText("Fetching " + detectedLink.label + " details…");
@@ -520,11 +554,11 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             chipBg.setShape(GradientDrawable.RECTANGLE);
             chipBg.setCornerRadius(dp(12));
             if (isSelected) {
-                chipBg.setColor(ColorUtils.setAlphaComponent(accent, themeIsLight ? 36 : 44));
-                chipBg.setStroke(Math.max(2, Math.round(dp(1) * 1.5f)), accent);
+                chipBg.setColor(ColorUtils.setAlphaComponent(accent, themeIsLight ? 28 : 34));
+                chipBg.setStroke(Math.max(2, Math.round(dp(1) * 1.4f)), accent);
             } else {
-                chipBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 224));
-                chipBg.setStroke(dp(1), themeStrokeColor);
+                chipBg.setColor(ColorUtils.setAlphaComponent(themeSurfaceColor, 185));
+                chipBg.setStroke(dp(1), ColorUtils.setAlphaComponent(themeIsLight ? Color.BLACK : Color.WHITE, themeIsLight ? 20 : 24));
             }
             chip.setBackground(chipBg);
 

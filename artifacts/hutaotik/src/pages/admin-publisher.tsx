@@ -1119,7 +1119,7 @@ export default function AdminPublisher() {
         }
         const pushStatus = isRecord(data.push) ? (data.push as unknown as PushStatus) : undefined;
         setResult({
-          message: `Custom push "${title}" sent! HutaoTik devices will show this notification automatically.`,
+          message: `Custom push "${title}" sent! Taotik devices will show this notification automatically.`,
           push: pushStatus && pushStatus.status !== "not_configured" ? pushStatus : undefined,
         });
         setCustomPushTitle("");
@@ -1287,7 +1287,7 @@ export default function AdminPublisher() {
       } else {
         const annPush = isRecord(data.push) ? (data.push as unknown as PushStatus) : undefined;
         setResult({
-          message: "Lobby announcement published! HutaoTik devices will notify users automatically.",
+          message: "Lobby announcement published! Taotik devices will notify users automatically.",
           push: annPush && annPush.status !== "not_configured" ? annPush : undefined,
         });
         setChangelog("");
@@ -2480,7 +2480,7 @@ export default function AdminPublisher() {
                             placeholder={
                               mode === "update"
                                 ? "- Added live download progress bar\n- Fixed GCash menu layout\n- Improved Pinterest & Instagram downloads"
-                                : "Write an announcement for the HutaoTik lobby…"
+                                : "Write an announcement for the Taotik lobby…"
                             }
                             required
                           />
@@ -2626,7 +2626,7 @@ export default function AdminPublisher() {
                                       Tap to select your new <span className="font-mono text-primary">.apk</span> file
                                     </p>
                                     <p className="text-[11px] text-muted-foreground">
-                                      Users download &amp; install directly inside HutaoTik · Max 250 MB
+                                      Users download &amp; install directly inside Taotik · Max 250 MB
                                     </p>
                                   </div>
                                   <input
@@ -2900,7 +2900,7 @@ export default function AdminPublisher() {
                             >
                               <BellRing className="h-3 w-3" />
                             </span>
-                            <span className="font-semibold text-foreground/80">HutaoTik</span>
+                            <span className="font-semibold text-foreground/80">Taotik</span>
                             <span>·</span>
                             <span>now</span>
                           </div>
@@ -2924,7 +2924,7 @@ export default function AdminPublisher() {
                           </span>
                         </CardTitle>
                         <CardDescription className="text-xs">
-                          Recent custom notifications sent to HutaoTik users. Tap Reuse to load one into the editor.
+                          Recent custom notifications sent to Taotik users. Tap Reuse to load one into the editor.
                         </CardDescription>
                       </CardHeader>
                       <CardContent>
@@ -3019,7 +3019,7 @@ export default function AdminPublisher() {
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <p className="text-sm font-bold">
-                              HutaoTik {versionName || "1.2.38"} is available
+                              Taotik {versionName || "1.2.38"} is available
                             </p>
                           </div>
                           {isMandatory && (
@@ -3263,7 +3263,7 @@ export default function AdminPublisher() {
                       </CardTitle>
                     </div>
                     <CardDescription className="text-xs">
-                      Sent by HutaoTik users when an expired or unavailable update fails to download.
+                      Sent by Taotik users when an expired or unavailable update fails to download.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -3524,7 +3524,7 @@ export default function AdminPublisher() {
                       <span>Bug Report &amp; Suggestions</span>
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Review bug reports and feature ideas sent from HutaoTik. Approve or reject them below — unnoticed items automatically move to the Archive after 3 days.
+                      Review bug reports and feature ideas sent from Taotik. Approve or reject them below — unnoticed items automatically move to the Archive after 3 days.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -4006,7 +4006,7 @@ export default function AdminPublisher() {
               Switch &amp; Migrate All Users&apos; Database
             </DialogTitle>
             <DialogDescription>
-              Paste a new PostgreSQL link to copy all existing data from your active database and transfer every connected HutaoTik user to the new database at once.
+              Paste a new PostgreSQL link to copy all existing data from your active database and transfer every connected Taotik user to the new database at once.
             </DialogDescription>
           </DialogHeader>
           <DatabaseSettingsPanel defaultOpen adminMode />

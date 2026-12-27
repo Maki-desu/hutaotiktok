@@ -19,6 +19,10 @@ export interface LocalHistoryRecord {
     | "threads"
     | "terabox";
   downloadedAt: string;
+  filename?: string;
+  folderName?: string;
+  subfolderName?: string;
+  sizeBytes?: number;
 }
 
 export const LOCAL_HISTORY_KEY = "hutaotik_local_history";

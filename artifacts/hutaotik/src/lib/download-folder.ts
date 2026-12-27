@@ -160,7 +160,7 @@ export function clearStoredFolderName(): void {
     /* ignore */
   }
   try {
-    getNativeStorageBridge()?.setDownloadFolderName?.("HutaoTik Downloads");
+    getNativeStorageBridge()?.setDownloadFolderName?.("Taotik Downloads");
   } catch {
     /* ignore */
   }
@@ -180,7 +180,7 @@ export function setDirHandle(handle: FileSystemDirectoryHandle | null): void {
 
 export async function createAndSetDeviceFolder(folderName: string): Promise<string> {
   await ensureStoragePermissions();
-  const cleanName = folderName.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, " ") || "HutaoTik Downloads";
+  const cleanName = folderName.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, " ") || "Taotik Downloads";
 
   try {
     await Filesystem.mkdir({
@@ -269,7 +269,7 @@ export async function openDeviceStorageFolderPicker(): Promise<string | null> {
       if (target.files && target.files.length > 0) {
         const firstFile = target.files[0];
         const relPath = firstFile.webkitRelativePath || firstFile.name;
-        const pickedName = relPath.split("/")[0] || "HutaoTik Downloads";
+        const pickedName = relPath.split("/")[0] || "Taotik Downloads";
         cleanup(pickedName);
       } else {
         cleanup(null);
@@ -313,7 +313,7 @@ export async function saveBlobToDevice(
   if (!isWebEdition()) {
     await ensureStoragePermissions();
   }
-  const cleanFolder = folderName.trim() || "HutaoTik Downloads";
+  const cleanFolder = folderName.trim() || "Taotik Downloads";
   const startPercent = progressRange?.startPercent ?? 88;
   const endPercent = progressRange?.endPercent ?? 100;
   const span = Math.max(1, endPercent - startPercent);
@@ -482,7 +482,7 @@ export async function preparePlaylistSubfolder(
   requestedSubFolderName: string,
 ): Promise<PreparedSubfolderTarget> {
   await ensureStoragePermissions();
-  const baseFolder = sanitizeFolderSegment(baseFolderName || "HutaoTik Downloads", "HutaoTik Downloads");
+  const baseFolder = sanitizeFolderSegment(baseFolderName || "Taotik Downloads", "Taotik Downloads");
   const subFolder = sanitizeFolderSegment(requestedSubFolderName, "Playlist");
   const combinedPath = `${baseFolder}/${subFolder}`;
 
@@ -645,7 +645,7 @@ export async function saveUrlToDevice(
   if (!isWebEdition()) {
     await ensureStoragePermissions();
   }
-  const cleanFolder = folderName.trim() || "HutaoTik Downloads";
+  const cleanFolder = folderName.trim() || "Taotik Downloads";
 
   const bridge = getNativeStorageBridge();
   if (!bridge?.beginTempSave && !onProgress) {

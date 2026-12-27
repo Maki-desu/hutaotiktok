@@ -2,6 +2,7 @@ import { pgTable, text, integer, timestamp } from "drizzle-orm/pg-core";
 
 export const appInstallationsTable = pgTable("app_installations", {
   installId: text("install_id").primaryKey(),
+  username: text("username"),
   versionCode: integer("version_code").notNull(),
   versionName: text("version_name").notNull(),
   platform: text("platform").notNull().default("android"),

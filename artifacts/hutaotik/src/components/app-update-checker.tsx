@@ -80,7 +80,7 @@ export function AppUpdateDialogBody({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <DialogTitle className="text-base font-bold">
-                HutaoTik {release?.versionName} is available
+                Taotik {release?.versionName} is available
               </DialogTitle>
               {isMandatory && (
                 <Badge variant="destructive" className="text-[10px]">
@@ -116,7 +116,7 @@ export function AppUpdateDialogBody({
 
       {downloading && progressEvent && (
         <DownloadProgressCard
-          title={`Downloading HutaoTik v${release?.versionName}…`}
+          title={`Downloading Taotik v${release?.versionName}…`}
           progress={toDownloadProgressState(progressEvent)}
           className=""
         />
@@ -275,7 +275,7 @@ export function AppUpdateChecker() {
       } else if (event.status === "permission_required") {
         setDownloading(false);
         setInstallError(
-          "Allow HutaoTik to install unknown apps in Android settings, then tap Update again.",
+          "Allow Taotik to install unknown apps in Android settings, then tap Update again.",
         );
       } else if (event.status === "installing" || event.status === "completed") {
         setDownloading(false);
@@ -307,13 +307,13 @@ export function AppUpdateChecker() {
       await PushNotifications.createChannel({
         id: "hutaotik_announcements",
         name: "Announcements",
-        description: "Important HutaoTik lobby announcements",
+        description: "Important Taotik lobby announcements",
         importance: 5,
       });
       await PushNotifications.createChannel({
         id: "hutaotik_custom_push",
         name: "Custom Alerts",
-        description: "Custom alerts and messages sent by HutaoTik admins",
+        description: "Custom alerts and messages sent by Taotik admins",
         importance: 5,
       });
 
@@ -368,7 +368,7 @@ export function AppUpdateChecker() {
         return;
       }
       if (outcome === "permission_required") {
-        setInstallError("Allow HutaoTik to install unknown apps in Android settings, then tap Update again.");
+        setInstallError("Allow Taotik to install unknown apps in Android settings, then tap Update again.");
         return;
       }
       if (outcome === "failed") {

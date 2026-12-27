@@ -347,6 +347,26 @@ const androidStorageBridge = {
       ipcRenderer.sendSync("hutaotik:setAppLauncherIdentity", String(characterId ?? "default")),
     ),
 
+  supportsFloatingWindow: () =>
+    Boolean(ipcRenderer.sendSync("hutaotik:supportsFloatingWindow")),
+  getFloatingWindowPrefs: () =>
+    String(ipcRenderer.sendSync("hutaotik:getFloatingWindowPrefs") ?? "{}"),
+  setFloatingWindowPrefs: (json) => {
+    ipcRenderer.send("hutaotik:setFloatingWindowPrefs", String(json ?? "{}"));
+  },
+  setFloatingWindowTheme: (json) => {
+    ipcRenderer.send("hutaotik:setFloatingWindowTheme", String(json ?? "{}"));
+  },
+  setShareFastLaneTheme: (json) => {
+    ipcRenderer.send("hutaotik:setShareFastLaneTheme", String(json ?? "{}"));
+  },
+  getFloatingWindowPermissions: () =>
+    String(ipcRenderer.sendSync("hutaotik:getFloatingWindowPermissions") ?? "{}"),
+  launchFloatingBubbleTest: (fallbackUrl) =>
+    Boolean(
+      ipcRenderer.sendSync("hutaotik:launchFloatingBubbleTest", String(fallbackUrl ?? "")),
+    ),
+
   hasMediaGalleryAccess: () => true,
   requestMediaGalleryAccess: () => true,
   listDeviceMedia: (kind, album, limit, offset) =>
@@ -371,6 +391,19 @@ const androidStorageBridge = {
     String(
       ipcRenderer.sendSync("hutaotik:readDeviceMediaFile", String(uriString ?? "")) ??
         '{"ok":false}',
+    ),
+  listDownloadedFiles: (folderName) =>
+    String(
+      ipcRenderer.sendSync("hutaotik:listDownloadedFiles", String(folderName ?? "Taotik Downloads")) ??
+        '{"source":"pc-fs","files":[]}',
+    ),
+  deleteDownloadedFile: (target, folderName) =>
+    String(
+      ipcRenderer.sendSync(
+        "hutaotik:deleteDownloadedFile",
+        String(target ?? ""),
+        String(folderName ?? "Taotik Downloads"),
+      ) ?? '{"ok":false}',
     ),
 };
 
