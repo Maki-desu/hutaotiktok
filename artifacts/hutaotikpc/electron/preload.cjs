@@ -410,7 +410,7 @@ const androidStorageBridge = {
 contextBridge.exposeInMainWorld("AndroidStorageBridge", androidStorageBridge);
 contextBridge.exposeInMainWorld("HutaoTikPC", {
   platform: "win32",
-  version: "1.3.5",
+  version: "1.3.6",
   openDownloadsFolder: () => ipcRenderer.send("hutaotik:openDownloadsFolder"),
   openTaoMotionWindow: () => ipcRenderer.send("hutaotik:openTaoMotionWindow"),
 });

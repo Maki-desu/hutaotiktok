@@ -17,7 +17,7 @@ import {
 import { ChristmasSnowCanvas, FestiveTrim } from "@/components/christmas-snow-overlay";
 import { useSeasonalTheme } from "@/lib/seasonal-theme";
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.5";
+const APP_VERSION = import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.6";
 const DISCORD_INVITE_URL = "https://discord.gg/wu6ndP3Qgf";
 const SPLASH_SEEN_KEY = "hutaotik_splash_seen";
 

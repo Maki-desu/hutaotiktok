@@ -724,10 +724,10 @@ public class FloatingWindowService extends Service {
 
     private Bitmap loadCharacterIconBitmap(NativeMediaEngine.ShareFastLaneTheme theme) {
         // 1. Prefer the exact branding icon path selected by the user (supports all icon variants)
-        if (theme.hasActiveCharacter() && theme.iconPath != null && !theme.iconPath.isEmpty()) {
-            Bitmap fromAsset = decodeAssetBitmap("public/" + theme.iconPath);
+        if (theme.hasActiveCharacter() && theme.iconAssetPath != null && !theme.iconAssetPath.isEmpty()) {
+            Bitmap fromAsset = decodeAssetBitmap("public/" + theme.iconAssetPath);
             if (fromAsset != null) return fromAsset;
-            fromAsset = decodeAssetBitmap(theme.iconPath);
+            fromAsset = decodeAssetBitmap(theme.iconAssetPath);
             if (fromAsset != null) return fromAsset;
         }
         // 2. Fallback to the active launcher alias mipmap resource

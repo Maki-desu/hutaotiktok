@@ -10,6 +10,7 @@ import android.content.ContentValues;
 import android.content.ComponentName;
 import android.content.ContentUris;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.app.DownloadManager;

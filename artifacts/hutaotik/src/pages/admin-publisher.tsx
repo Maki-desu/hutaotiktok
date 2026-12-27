@@ -383,7 +383,7 @@ function uploadMultipartWithProgress(
 }
 
 export default function AdminPublisher() {
-  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.3.5";
+  const defaultNameFromBuild = import.meta.env.VITE_DEFAULT_RELEASE_VERSION_NAME ?? "1.3.6";
   const hasEmbeddedKey = EMBEDDED_ADMIN_KEY.length > 0;
   const nativeUploadAvailable = isNativeAdminUploadAvailable();
 

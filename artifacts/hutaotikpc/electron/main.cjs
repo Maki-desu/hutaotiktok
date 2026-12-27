@@ -42,8 +42,8 @@ const {
   downloadSocialMedia,
 } = require("./bridge-extractors.cjs");
 
-const APP_VERSION_CODE = 64;
-const APP_VERSION_NAME = "1.3.5";
+const APP_VERSION_CODE = 65;
+const APP_VERSION_NAME = "1.3.6";
 const DEFAULT_API_BASE_URL = "https://hutaotiktok-api-2abr.onrender.com";
 
 if (process.platform === "win32") {
