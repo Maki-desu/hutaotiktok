@@ -32,7 +32,7 @@ export function SettingsAccordion({
       data-testid={testId}
       data-open={isOpen ? "true" : "false"}
       data-scroll-reveal=""
-      className="settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm"
+      className="settings-disclosure rounded-2xl border border-border bg-card px-4 shadow-sm transition-colors hover:border-primary/35"
       style={animationDelay ? { animationDelay } : undefined}
     >
       <button
@@ -40,9 +40,9 @@ export function SettingsAccordion({
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="settings-accordion-trigger flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+        className="settings-accordion-trigger flex min-h-[54px] w-full cursor-pointer items-center justify-between gap-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
       >
-        <span className="flex items-center gap-2.5 text-sm font-semibold text-card-foreground">
+        <span className="flex items-center gap-3 text-sm font-semibold text-card-foreground">
           <span
             aria-hidden="true"
             data-icon-motion={iconMotion}

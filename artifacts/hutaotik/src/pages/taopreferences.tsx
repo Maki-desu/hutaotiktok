@@ -10,6 +10,7 @@ import {
   Plus,
   RotateCcw,
   Settings as SettingsIcon,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Trash2,
@@ -25,6 +26,7 @@ import {
   COMPANION_CATEGORY_OPTIONS,
   COMPANION_CHARACTER_IDS,
   getCompanionCharacterMeta,
+  getCompanionTheme,
   loadCompanionCharacter,
   loadCompanionThemeSync,
   saveCompanionCharacter,
@@ -33,23 +35,39 @@ import {
   type CompanionCharacterId,
 } from "@/lib/companion-character";
 import {
+  applyThemeCustomization,
+  clearThemeCustomization,
+} from "@/lib/theme-customization";
+import {
   clearStoredFolderName,
   getStoredFolderName,
   openDeviceStorageFolderPicker,
+  openExistingSubfolderPicker,
+  removeSubfolderUriMappingFromNative,
   setStoredFolderName,
+  syncSubfolderUriMappingToNative,
 } from "@/lib/download-folder";
 import {
   FAST_LANE_DEFAULT_QUALITY_OPTIONS,
   loadShareFastLanePrefs,
   saveShareFastLanePrefs,
+  syncShareFastLaneThemeToAndroid,
   type ShareFastLanePrefs,
 } from "@/lib/share-fast-lane";
 import {
   dispatchFloatingWindowPreviewToggle,
+  getFloatingWindowPermissions,
+  getFloatingWindowPlatformKind,
   loadFloatingWindowPrefs,
+  openFloatingAccessibilitySettings,
+  requestFloatingBackgroundPopupPermission,
+  requestFloatingOverlayPermission,
   saveFloatingWindowPrefs,
+  syncFloatingWindowThemeToNative,
+  type FloatingWindowPermissions,
   type FloatingWindowPrefs,
 } from "@/lib/floating-window";
+import { subscribeAppPermissionsChanged } from "@/lib/app-permissions";
 import {
   SUBFOLDER_PLATFORM_OPTIONS,
   addSubfolderRule,
@@ -67,6 +85,7 @@ import {
   validateTaotikUsername,
   type TaotikUserProfile,
 } from "@/lib/user-profile";
+import { useSimpleMode } from "@/lib/simple-mode";
 
 const PLATFORM_LABEL_MAP = new Map(SUBFOLDER_PLATFORM_OPTIONS.map((p) => [p.id, p.label]));
 
@@ -98,7 +117,7 @@ function CollapsiblePreferenceSection({
   const panelId = `taopref-panel-${id}`;
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-border bg-card/90 transition-colors"
+      className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-colors hover:border-primary/35"
       data-testid={`taopref-section-${id}`}
     >
       <button
@@ -107,21 +126,21 @@ function CollapsiblePreferenceSection({
         aria-controls={panelId}
         data-testid={`taopref-toggle-${id}`}
         onClick={() => onToggle(id)}
-        className="flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-secondary/35 sm:px-5 cursor-pointer"
+        className="flex w-full items-center justify-between gap-3 p-4 text-left transition-colors sm:px-5 cursor-pointer"
       >
         <div className="flex min-w-0 items-center gap-3">
           <span
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconClassName}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${iconClassName}`}
           >
             {icon}
           </span>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-bold text-foreground">{title}</h2>
-            <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>
+            <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="hidden rounded-lg border border-border/70 bg-secondary/50 px-2.5 py-1 text-[11px] font-semibold text-foreground sm:inline-flex sm:items-center sm:gap-1.5">
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="hidden rounded-full border border-border/80 bg-secondary/55 px-2.5 py-1 text-[11px] font-semibold text-foreground/90 sm:inline-flex sm:items-center sm:gap-1.5">
             {summary}
           </span>
           <ChevronDown
@@ -135,7 +154,7 @@ function CollapsiblePreferenceSection({
         <div
           id={panelId}
           data-testid={`taopref-content-${id}`}
-          className="space-y-4 border-t border-border/70 p-4 sm:p-5"
+          className="space-y-4 border-t border-border/60 p-4 sm:p-5"
         >
           {children}
         </div>
@@ -146,6 +165,8 @@ function CollapsiblePreferenceSection({
 
 export default function TaopreferencesPage() {
   const { toast } = useToast();
+  const simpleMode = useSimpleMode();
+  const isSimple = simpleMode.enabled;
 
   // User profile
   const [profile, setProfile] = useState<TaotikUserProfile | null>(() => loadUserProfile());
@@ -173,16 +194,22 @@ export default function TaopreferencesPage() {
     () => getStoredFolderName() || "Taotik Downloads",
   );
 
-  // Subfolder rules
+  // Subfolder rules (choose existing folder)
   const [subfolders, setSubfolders] = useState<SubfolderRule[]>(() => loadSubfolderRules());
   const [newPlatform, setNewPlatform] = useState<SubfolderPlatformId>("twitter");
-  const [newFolderName, setNewFolderName] = useState("");
-  const [newFolderPath, setNewFolderPath] = useState("");
+  const [pickedSubfolder, setPickedSubfolder] = useState<{ name: string; uri?: string } | null>(
+    null,
+  );
+  const [pickingSubfolder, setPickingSubfolder] = useState(false);
   const [subfolderError, setSubfolderError] = useState<string | null>(null);
 
   // Floating Window
+  const floatingPlatform = getFloatingWindowPlatformKind();
   const [floatingPrefs, setFloatingPrefs] = useState<FloatingWindowPrefs>(() =>
     loadFloatingWindowPrefs(),
+  );
+  const [floatingPerms, setFloatingPerms] = useState<FloatingWindowPermissions>(() =>
+    getFloatingWindowPermissions(),
   );
 
   // Collapsible dropdown sections (all collapsed by default for a clean menu list)
@@ -210,12 +237,16 @@ export default function TaopreferencesPage() {
   );
 
   useEffect(() => {
+    const unsubPerms = subscribeAppPermissionsChanged(() => {
+      setFloatingPerms(getFloatingWindowPermissions());
+    });
     const unsubProfile = onUserProfileChanged((next) => {
       setProfile(next);
       if (next?.username) setUsernameDraft(next.username);
     });
     const unsubSubfolders = onSubfolderRulesChanged((next) => setSubfolders(next));
     return () => {
+      unsubPerms();
       unsubProfile();
       unsubSubfolders();
     };
@@ -248,6 +279,16 @@ export default function TaopreferencesPage() {
   const handleSelectCharacter = (id: CompanionCharacterId) => {
     const meta = saveCompanionCharacter(id);
     setActiveCharId(id);
+    if (themeSync && !isSimple) {
+      const companionTheme = getCompanionTheme(id);
+      if (companionTheme) {
+        applyThemeCustomization(companionTheme);
+      } else {
+        clearThemeCustomization();
+      }
+    }
+    syncShareFastLaneThemeToAndroid();
+    syncFloatingWindowThemeToNative();
     toast({
       title: id === "off" ? "Theme reset to Taotik default" : `${meta.name} theme active`,
       description:
@@ -258,7 +299,16 @@ export default function TaopreferencesPage() {
   };
 
   const handleToggleThemeSync = (checked: boolean) => {
-    setThemeSync(saveCompanionThemeSync(checked));
+    const saved = saveCompanionThemeSync(checked);
+    setThemeSync(saved);
+    if (saved && !isSimple) {
+      const companionTheme = getCompanionTheme(activeCharId);
+      if (companionTheme) {
+        applyThemeCustomization(companionTheme);
+      }
+    }
+    syncShareFastLaneThemeToAndroid();
+    syncFloatingWindowThemeToNative();
     toast({
       title: checked ? "Theme sync enabled" : "Theme sync disabled",
       description: checked
@@ -305,17 +355,36 @@ export default function TaopreferencesPage() {
     });
   };
 
+  const handlePickExistingSubfolder = async () => {
+    setPickingSubfolder(true);
+    setSubfolderError(null);
+    try {
+      const picked = await openExistingSubfolderPicker();
+      if (!picked) return;
+      setPickedSubfolder(picked);
+    } finally {
+      setPickingSubfolder(false);
+    }
+  };
+
   const handleAddSubfolder = (e: FormEvent) => {
     e.preventDefault();
+    if (!pickedSubfolder?.name) {
+      setSubfolderError("Please choose an existing folder first.");
+      return;
+    }
     try {
       const next = addSubfolderRule({
         platform: newPlatform,
-        name: newFolderName,
-        folderPath: newFolderPath.trim() || undefined,
+        name: pickedSubfolder.name,
+        folderPath: pickedSubfolder.name,
+        treeUri: pickedSubfolder.uri,
       });
+      if (pickedSubfolder.uri) {
+        syncSubfolderUriMappingToNative(pickedSubfolder.name, pickedSubfolder.uri);
+      }
       setSubfolders(next);
-      setNewFolderName("");
-      setNewFolderPath("");
+      setPickedSubfolder(null);
       setSubfolderError(null);
       toast({
         title: "Subfolder added",
@@ -330,6 +399,12 @@ export default function TaopreferencesPage() {
 
   const handleRemoveSubfolder = (rule: SubfolderRule) => {
     const next = removeSubfolderRule(rule.id);
+    if (
+      rule.treeUri &&
+      !next.some((item) => item.name.toLowerCase() === rule.name.toLowerCase() && item.treeUri)
+    ) {
+      removeSubfolderUriMappingFromNative(rule.name);
+    }
     setSubfolders(next);
     toast({
       title: "Subfolder removed",
@@ -340,21 +415,46 @@ export default function TaopreferencesPage() {
   const handleUpdateFloating = (patch: Partial<FloatingWindowPrefs>) => {
     const next = saveFloatingWindowPrefs(patch);
     setFloatingPrefs(next);
+    if (floatingPlatform === "android" && patch.enabled === true) {
+      const perms = getFloatingWindowPermissions();
+      setFloatingPerms(perms);
+      if (!perms.overlayGranted) {
+        requestFloatingOverlayPermission();
+        toast({
+          title: "Allow Display over other apps",
+          description:
+            "Allow Display over other apps so the floating icon can appear over Facebook, X, and other apps.",
+        });
+      } else if (perms.isXiaomi && !perms.backgroundPopupGranted) {
+        toast({
+          title: "Allow Background pop-up windows",
+          description:
+            "Tap Allow next to Background pop-up windows below so tapping opens the download sheet.",
+        });
+      } else if (next.onlyInSupportedApps && !perms.accessibilityGranted) {
+        toast({
+          title: "Enable Screen Detection",
+          description:
+            "Enable Screen Detection below so the floating icon only appears inside supported apps.",
+        });
+      }
+    }
   };
 
   return (
     <div className="space-y-4" data-testid="taopreferences-page">
-      {/* Page Header */}
-      <section className="rounded-2xl border border-border bg-card/90 p-4 sm:p-5 backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 font-syne text-xl font-bold tracking-tight text-foreground">
-              <Sliders className="h-5 w-5 text-primary" />
+      {/* Header Card */}
+      <header className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <div className="space-y-2.5">
+          <div className="space-y-1">
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
+              {!isSimple && <Sliders className="h-5 w-5 text-primary shrink-0" />}
               <span>Taopreferences</span>
             </h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Customize your Character Theme, Default One-Tap Preset, Subfolder save locations,
-              and Floating Window.
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {isSimple
+                ? "Configure your Default One-Tap Preset, Subfolder save locations, and Floating Window."
+                : "Customize your Character Theme, Default One-Tap Preset, Subfolder save locations, and Floating Window."}
             </p>
           </div>
           <Button
@@ -364,29 +464,29 @@ export default function TaopreferencesPage() {
             onClick={() => {
               window.location.hash = "#/settings";
             }}
-            className="h-9 gap-1.5 rounded-xl text-xs"
+            className="h-9 gap-1.5 rounded-full border-border bg-secondary/45 px-3.5 text-xs font-semibold hover:border-primary/45"
           >
-            <SettingsIcon className="h-3.5 w-3.5" />
+            <SettingsIcon className="h-3.5 w-3.5 text-muted-foreground" />
             <span>System Settings</span>
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
           </Button>
         </div>
 
         {/* Account Username Card */}
-        <div className="mt-4 rounded-xl border border-border/80 bg-secondary/40 p-3">
+        <div>
           {!editingUsername ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-background/55 px-3.5 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                   <User className="h-4 w-4" />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Signed in as
                   </p>
                   <p
                     data-testid="taopreferences-username"
-                    className="text-sm font-bold text-foreground"
+                    className="truncate text-sm font-bold text-foreground"
                   >
                     @{profile?.username || "Guest"}
                   </p>
@@ -401,13 +501,13 @@ export default function TaopreferencesPage() {
                   setUsernameError(null);
                   setEditingUsername(true);
                 }}
-                className="h-8 rounded-lg text-xs"
+                className="h-8 rounded-full border-border bg-card px-3 text-xs font-semibold text-foreground hover:border-primary/45"
               >
                 Change Username
               </Button>
             </div>
           ) : (
-            <form onSubmit={(e) => void handleSaveUsername(e)} className="space-y-2">
+            <form onSubmit={(e) => void handleSaveUsername(e)} className="space-y-2 rounded-2xl border border-border/80 bg-background/55 p-3">
               <Label htmlFor="pref-username-input" className="text-xs font-semibold">
                 Update Username
               </Label>
@@ -420,9 +520,9 @@ export default function TaopreferencesPage() {
                     setUsernameError(null);
                   }}
                   maxLength={24}
-                  className="h-9 rounded-xl text-xs"
+                  className="h-9 rounded-lg text-xs"
                 />
-                <Button type="submit" size="sm" className="h-9 rounded-xl text-xs font-bold">
+                <Button type="submit" size="sm" className="h-9 rounded-lg text-xs font-semibold">
                   Save
                 </Button>
                 <Button
@@ -430,7 +530,7 @@ export default function TaopreferencesPage() {
                   variant="ghost"
                   size="sm"
                   onClick={() => setEditingUsername(false)}
-                  className="h-9 rounded-xl text-xs"
+                  className="h-9 rounded-lg text-xs"
                 >
                   Cancel
                 </Button>
@@ -441,7 +541,7 @@ export default function TaopreferencesPage() {
             </form>
           )}
         </div>
-      </section>
+      </header>
 
       {/* Default One-Tap Preset & Smart Quality Fallback */}
       <CollapsiblePreferenceSection
@@ -457,7 +557,7 @@ export default function TaopreferencesPage() {
           </>
         }
         icon={<Zap className="h-4 w-4" />}
-        iconClassName="bg-primary/15 text-primary"
+        iconClassName={isSimple ? "bg-secondary text-foreground" : "bg-primary/15 text-primary"}
         open={openSections.preset}
         onToggle={toggleSection}
       >
@@ -542,13 +642,14 @@ export default function TaopreferencesPage() {
           </span>
         }
         icon={<FolderPlus className="h-4 w-4" />}
-        iconClassName="bg-sky-500/15 text-sky-400"
+        iconClassName={isSimple ? "bg-secondary text-foreground" : "bg-sky-500/15 text-sky-400"}
         open={openSections.folders}
         onToggle={toggleSection}
       >
         <p className="text-[11px] text-muted-foreground">
-          Set your main save folder and add platform-specific subfolders (for example, a{" "}
-          <span className="font-semibold text-foreground">memes</span> folder for X / Twitter). On
+          Set your main save folder and pick existing folders on your device to use as
+          platform-specific subfolders (for example, an existing{" "}
+          <span className="font-semibold text-foreground">Memes</span> folder for X / Twitter). On
           paste or share, tap the small{" "}
           <span className="font-semibold text-foreground">Save to subfolder</span> button whenever
           you want to pick one — it never pops up automatically.
@@ -608,14 +709,14 @@ export default function TaopreferencesPage() {
           </div>
         </div>
 
-        {/* Add Subfolder Rule Form */}
+        {/* Choose Existing Folder as Subfolder Form */}
         <form
           onSubmit={handleAddSubfolder}
           className="rounded-xl border border-border/75 bg-secondary/25 p-3 space-y-3"
           data-testid="add-subfolder-form"
         >
-          <p className="text-xs font-bold text-foreground">Add New Subfolder Location</p>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <p className="text-xs font-bold text-foreground">Add Existing Folder as Subfolder</p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="sf-platform" className="text-[11px] font-semibold">
                 Platform
@@ -635,33 +736,32 @@ export default function TaopreferencesPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="sf-name" className="text-[11px] font-semibold">
-                Folder Name
-              </Label>
-              <Input
-                id="sf-name"
-                data-testid="subfolder-name-input"
-                value={newFolderName}
-                onChange={(e) => {
-                  setNewFolderName(e.target.value);
-                  setSubfolderError(null);
-                }}
-                placeholder="e.g. memes"
-                className="h-9 rounded-xl text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="sf-path" className="text-[11px] font-semibold">
-                Save Path (optional)
-              </Label>
-              <Input
-                id="sf-path"
-                data-testid="subfolder-path-input"
-                value={newFolderPath}
-                onChange={(e) => setNewFolderPath(e.target.value)}
-                placeholder="Defaults to folder name"
-                className="h-9 rounded-xl text-xs"
-              />
+              <Label className="text-[11px] font-semibold">Existing Folder</Label>
+              <button
+                type="button"
+                data-testid="pick-existing-subfolder-btn"
+                disabled={pickingSubfolder}
+                onClick={() => void handlePickExistingSubfolder()}
+                className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                  pickedSubfolder
+                    ? "border-primary/50 bg-primary/12 text-foreground"
+                    : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate">
+                    {pickedSubfolder
+                      ? pickedSubfolder.name
+                      : pickingSubfolder
+                        ? "Opening picker…"
+                        : "Choose Existing Folder"}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[10.5px] font-medium text-primary">
+                  {pickedSubfolder ? "Change" : "Browse"}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -673,6 +773,7 @@ export default function TaopreferencesPage() {
             type="submit"
             size="sm"
             data-testid="add-subfolder-btn"
+            disabled={!pickedSubfolder}
             className="h-9 gap-1.5 rounded-xl text-xs font-bold"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -713,8 +814,8 @@ export default function TaopreferencesPage() {
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-foreground">{rule.name}</p>
                   <p className="truncate text-[10px] text-muted-foreground">
-                    {PLATFORM_LABEL_MAP.get(rule.platform) ?? rule.platform} · {baseFolder}/
-                    {rule.folderPath || rule.name}
+                    {PLATFORM_LABEL_MAP.get(rule.platform) ?? rule.platform} ·{" "}
+                    {rule.treeUri ? "Existing folder" : `${baseFolder}/${rule.folderPath || rule.name}`}
                   </p>
                 </div>
               </div>
@@ -734,7 +835,8 @@ export default function TaopreferencesPage() {
         </div>
       </CollapsiblePreferenceSection>
 
-      {/* Character Theme Picker */}
+      {/* Character Theme Picker (hidden in Simple Mode) */}
+      {!isSimple && (
       <CollapsiblePreferenceSection
         id="theme"
         title="Character Theme"
@@ -754,7 +856,7 @@ export default function TaopreferencesPage() {
           </>
         }
         icon={<Palette className="h-4 w-4" />}
-        iconClassName="bg-fuchsia-500/15 text-fuchsia-400"
+        iconClassName="bg-purple-500/15 text-purple-400"
         open={openSections.theme}
         onToggle={toggleSection}
       >
@@ -844,25 +946,31 @@ export default function TaopreferencesPage() {
           })}
         </div>
       </CollapsiblePreferenceSection>
+      )}
 
       {/* Floating Window Controls */}
       <CollapsiblePreferenceSection
         id="floating"
         title="Floating Window"
-        subtitle="Optional floating Character Theme icon for quick video detection"
+        subtitle={
+          isSimple
+            ? "Optional floating button for quick video detection"
+            : "Optional floating Character Theme icon for quick video detection"
+        }
         summary={
           <span className={floatingPrefs.enabled ? "text-primary" : "text-muted-foreground"}>
             {floatingPrefs.enabled ? "On" : "Off"}
           </span>
         }
         icon={<Layers className="h-4 w-4" />}
-        iconClassName="bg-amber-500/15 text-amber-400"
+        iconClassName={isSimple ? "bg-secondary text-foreground" : "bg-amber-500/15 text-amber-400"}
         open={openSections.floating}
         onToggle={toggleSection}
       >
         <p className="text-[11px] text-muted-foreground">
-          Optional floating Character Theme icon that detects videos on screen in X, TikTok, or
-          YouTube.
+          {isSimple
+            ? "Optional floating button that detects videos on screen in X, TikTok, or YouTube."
+            : "Optional floating Character Theme icon that detects videos on screen in X, TikTok, or YouTube."}
         </p>
 
         <div className="space-y-2.5 rounded-xl border border-border/70 bg-secondary/30 p-3">
@@ -919,6 +1027,72 @@ export default function TaopreferencesPage() {
             />
           </div>
         </div>
+
+        {floatingPlatform === "android" && (
+          <div className="space-y-2 rounded-xl border border-border/70 bg-secondary/30 p-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              <span>Android Permissions</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-foreground font-medium">Display over other apps</span>
+              <button
+                type="button"
+                onClick={() => {
+                  requestFloatingOverlayPermission();
+                  setTimeout(() => setFloatingPerms(getFloatingWindowPermissions()), 600);
+                }}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  floatingPerms.overlayGranted
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "bg-primary text-primary-foreground"
+                }`}
+              >
+                {floatingPerms.overlayGranted ? "Granted" : "Allow"}
+              </button>
+            </div>
+            {floatingPerms.isXiaomi && (
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-foreground font-medium">Background pop-up windows</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    requestFloatingBackgroundPopupPermission();
+                    setTimeout(() => setFloatingPerms(getFloatingWindowPermissions()), 600);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    floatingPerms.backgroundPopupGranted
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "bg-primary text-primary-foreground"
+                  }`}
+                >
+                  {floatingPerms.backgroundPopupGranted ? "Allowed" : "Allow"}
+                </button>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-foreground font-medium">Screen Detection</span>
+              <button
+                type="button"
+                onClick={() => {
+                  openFloatingAccessibilitySettings();
+                  setTimeout(() => setFloatingPerms(getFloatingWindowPermissions()), 600);
+                }}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  floatingPerms.accessibilityGranted
+                    ? "bg-emerald-500/15 text-emerald-400"
+                    : "border border-border bg-card text-foreground"
+                }`}
+              >
+                {floatingPerms.accessibilityGranted
+                  ? floatingPerms.accessibilityConnected
+                    ? "Active"
+                    : "Enabled"
+                  : "Enable"}
+              </button>
+            </div>
+          </div>
+        )}
 
         <Button
           type="button"

@@ -33,6 +33,7 @@ import {
   saveDropdownAnimation,
   saveDropdownSpeed,
 } from "@/lib/dropdown-animations";
+import { applySimpleMode, loadSimpleModeState } from "@/lib/simple-mode";
 
 // Prevent benign Chromium "ResizeObserver loop completed with undelivered notifications."
 // errors triggered when Radix poppers/sliders measure inside animated or hidden-tab layouts.
@@ -76,6 +77,7 @@ try {
   applyVisualEffects(loadVisualEffects());
   saveDropdownAnimation(loadDropdownAnimation());
   saveDropdownSpeed(loadDropdownSpeed());
+  applySimpleMode(loadSimpleModeState());
 } catch (error) {
   console.error("Could not restore saved visual preferences.", error);
 }

@@ -56,8 +56,10 @@ export const SuggestionsUnreadBadge = memo(function SuggestionsUnreadBadge() {
 
 export const ReplyNotificationsMenu = memo(function ReplyNotificationsMenu({
   onNavigate,
+  overBanner = false,
 }: {
   onNavigate: (path: string) => void;
+  overBanner?: boolean;
 }) {
   const [notifications, setNotifications] = useState<ReplyNotification[]>(
     () => loadReplyNotificationStore().notifications,
@@ -125,17 +127,21 @@ export const ReplyNotificationsMenu = memo(function ReplyNotificationsMenu({
               ? `Reply notifications (${unreadCount} unread)`
               : "Reply notifications"
           }
-          className={`nav-pill-btn group relative inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border backdrop-blur-md outline-none cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary/70 ${
-            unreadCount > 0
-              ? "border-primary/55 bg-black/65 text-primary shadow-md"
-              : "border-white/20 bg-black/50 text-white/90 hover:bg-black/65 shadow-sm"
+          className={`group relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border outline-none cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+            overBanner
+              ? unreadCount > 0
+                ? "border-primary/60 bg-black/60 text-primary backdrop-blur-md hover:bg-black/75"
+                : "border-white/25 bg-black/50 text-white backdrop-blur-md hover:border-primary/55 hover:bg-black/65"
+              : unreadCount > 0
+                ? "border-primary/50 bg-primary/12 text-primary"
+                : "border-border bg-card text-foreground hover:bg-secondary"
           }`}
         >
-          <Bell className="h-4 w-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]" />
+          <Bell className="h-4 w-4 shrink-0" />
           {unreadCount > 0 && (
             <span
               data-testid="reply-notifications-badge"
-              className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-black/70 bg-primary px-1 font-mono text-[10px] font-bold leading-none text-primary-foreground shadow-sm tabular-nums"
+              className="absolute -right-1.5 -top-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-background bg-primary px-1 font-mono text-[10px] font-bold leading-none text-primary-foreground tabular-nums"
             >
               {formatBadgeCount(unreadCount)}
             </span>

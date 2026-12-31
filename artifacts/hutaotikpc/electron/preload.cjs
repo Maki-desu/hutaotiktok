@@ -234,6 +234,9 @@ const androidStorageBridge = {
   openDeviceFolderPicker: () => {
     ipcRenderer.send("hutaotik:openDeviceFolderPicker");
   },
+  openExistingSubfolderPicker: () => {
+    ipcRenderer.send("hutaotik:openExistingSubfolderPicker");
+  },
   getPendingSharedText: () =>
     String(ipcRenderer.sendSync("hutaotik:getPendingSharedText") ?? ""),
   readClipboardText: () =>

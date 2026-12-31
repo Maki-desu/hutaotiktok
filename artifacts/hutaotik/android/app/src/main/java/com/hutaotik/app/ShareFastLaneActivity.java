@@ -97,6 +97,7 @@ public class ShareFastLaneActivity extends AppCompatActivity {
     private List<NativeMediaEngine.QualityChoice> currentChoices;
     private String selectedQualityId = "best";
     private boolean userManuallyPickedQuality = false;
+    private boolean pendingFocusedClipboardCheck = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -148,6 +149,8 @@ public class ShareFastLaneActivity extends AppCompatActivity {
 
         if (detectedLink != null) {
             fetchMetadataAsync(detectedLink);
+        } else if (launchedFromFloatingBubble && rawSharedText.isEmpty() && NativeMediaEngine.isFloatingAutoDetectEnabled(this)) {
+            pendingFocusedClipboardCheck = true;
         }
     }
 
@@ -172,8 +175,38 @@ public class ShareFastLaneActivity extends AppCompatActivity {
             rawSharedText = "";
             fetchedInfo = null;
             detectedLink = null;
+            pendingFocusedClipboardCheck = NativeMediaEngine.isFloatingAutoDetectEnabled(this);
             applyCharacterTheme();
             populateInitialState();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && pendingFocusedClipboardCheck && detectedLink == null) {
+            pendingFocusedClipboardCheck = false;
+            tryAutoLoadFromClipboard();
+        }
+    }
+
+    private void tryAutoLoadFromClipboard() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return;
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            if (text == null) return;
+            NativeMediaEngine.DetectedLink link = NativeMediaEngine.detectSupportedLink(text.toString());
+            if (link == null) return;
+            rawSharedText = link.url;
+            sharedCaptionFallback = null;
+            fetchedInfo = null;
+            detectedLink = link;
+            populateInitialState();
+            fetchMetadataAsync(link);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -484,20 +517,20 @@ public class ShareFastLaneActivity extends AppCompatActivity {
                 platformLabel.setText("Floating Downloader");
                 modeTag.setText("No link detected yet");
                 tintDot(activeTheme != null ? activeTheme.accentColor : Color.parseColor("#F97316"));
-                titleView.setText("Tap Share or Copy Link in X, then tap again");
-                subtitleView.setText("Or paste a link above to fetch qualities immediately");
+                titleView.setText("Tap Share → Copy Link in Facebook, X, TikTok, or YouTube");
+                subtitleView.setText("Then tap the floating icon again, or paste a link above");
                 saveBtn.setVisibility(View.GONE);
-                openAppBtn.setText("Open HutaoTik");
+                openAppBtn.setText("Open Taotik");
                 qualityHeadingView.setVisibility(View.GONE);
                 qualityContainer.removeAllViews();
                 return;
             }
-            platformLabel.setText("HutaoTik");
+            platformLabel.setText("Taotik");
             modeTag.setText("Unsupported Link");
             titleView.setText("Link isn't from a supported video app");
             subtitleView.setText(rawSharedText);
             saveBtn.setVisibility(View.GONE);
-            openAppBtn.setText("Open HutaoTik");
+            openAppBtn.setText("Open Taotik");
             qualityHeadingView.setVisibility(View.GONE);
             qualityContainer.removeAllViews();
             return;

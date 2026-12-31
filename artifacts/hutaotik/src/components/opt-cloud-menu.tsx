@@ -212,12 +212,12 @@ export const OptCloudMenu = memo(function OptCloudMenu() {
                 ? `OPT cloud updates and announcements (${unseenTotal} new)`
                 : "OPT cloud updates and announcements"
           }
-          className={`group relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 transition-colors ${
+          className={`group relative inline-flex h-8 items-center gap-1.5 px-3 rounded-full text-xs font-semibold cursor-pointer border outline-none focus-visible:ring-2 focus-visible:ring-ring whitespace-nowrap shrink-0 transition-colors ${
             isDbInactive
-              ? "text-foreground border-amber-500/55 bg-card/95 shadow-sm"
+              ? "text-foreground border-amber-500/55 bg-amber-500/12 shadow-[0_4px_14px_rgba(245,158,11,0.18)]"
               : unseenTotal > 0
-                ? "text-foreground border-primary/50 bg-card/95 shadow-sm"
-                : "text-foreground/90 border-border/80 bg-card/80 hover:bg-card hover:border-primary/40 shadow-sm"
+                ? "text-foreground border-primary/45 bg-primary/12 shadow-[0_4px_14px_hsl(var(--primary)/0.16)]"
+                : "text-foreground/90 border-border/80 bg-card/90 hover:bg-secondary/80 shadow-sm"
           }`}
         >
           {isDbInactive ? (

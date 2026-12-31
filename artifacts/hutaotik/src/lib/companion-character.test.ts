@@ -49,7 +49,7 @@ describe("companion-character", () => {
   it("defaults to Hu Tao (hutao) on first open and maps character names for the app title", () => {
     expect(DEFAULT_COMPANION_CHARACTER).toBe("hutao");
     expect(loadCompanionCharacter()).toBe("hutao");
-    expect(getCompanionDisplayTitle("off")).toBe("HutaoTik");
+    expect(getCompanionDisplayTitle("off")).toBe("Taotik");
     expect(getCompanionDisplayTitle("off", "CustomTitle")).toBe("CustomTitle");
     expect(getCompanionDisplayTitle("furina")).toBe("Furina");
     expect(getCompanionDisplayTitle("perlica")).toBe("Perlica");

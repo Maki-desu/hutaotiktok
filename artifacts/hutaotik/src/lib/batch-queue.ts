@@ -5,6 +5,7 @@ import {
 
 export type BatchPlatform = DetectedPlatform;
 export type BatchItemStatus = "queued" | "downloading" | "done" | "error";
+export type BatchOutputFormat = "mp4" | "mp3";
 
 export interface BatchQueueItem {
   id: string;
@@ -12,6 +13,7 @@ export interface BatchQueueItem {
   platform: BatchPlatform;
   platformLabel: string;
   status: BatchItemStatus;
+  format?: BatchOutputFormat;
   title?: string;
   filename?: string;
   error?: string;
@@ -29,6 +31,69 @@ export interface ExtractBatchLinksResult {
   items: ExtractedBatchLink[];
   duplicateCount: number;
   unsupportedCount: number;
+}
+
+export function isBatchFormatLocked(platform: BatchPlatform): boolean {
+  return platform === "spotify" || platform === "terabox";
+}
+
+export function getDefaultBatchFormat(
+  platform: BatchPlatform,
+  preferred: BatchOutputFormat = "mp4",
+): BatchOutputFormat {
+  if (platform === "spotify") return "mp3";
+  if (platform === "terabox") return "mp4";
+  return preferred;
+}
+
+export function resolveBatchItemFormat(item: Pick<BatchQueueItem, "platform" | "format">): BatchOutputFormat {
+  if (item.platform === "spotify") return "mp3";
+  if (item.platform === "terabox") return "mp4";
+  return item.format === "mp3" ? "mp3" : "mp4";
+}
+
+export function applyFormatToBatchItems(
+  items: BatchQueueItem[],
+  format: BatchOutputFormat,
+): BatchQueueItem[] {
+  return items.map((item) => {
+    if (item.status === "downloading" || item.status === "done" || isBatchFormatLocked(item.platform)) {
+      return item;
+    }
+    return { ...item, format };
+  });
+}
+
+export function formatBatchPendingSummary(items: ReadonlyArray<BatchQueueItem>): string {
+  const pending = items.filter((item) => item.status === "queued" || item.status === "error");
+  if (pending.length === 0) return "All items saved";
+
+  let mp4Count = 0;
+  let mp3Count = 0;
+  let fileCount = 0;
+
+  for (const item of pending) {
+    if (item.platform === "terabox") {
+      fileCount += 1;
+    } else if (resolveBatchItemFormat(item) === "mp3") {
+      mp3Count += 1;
+    } else {
+      mp4Count += 1;
+    }
+  }
+
+  const parts: string[] = [];
+  if (mp4Count > 0) parts.push(`${mp4Count} MP4`);
+  if (mp3Count > 0) parts.push(`${mp3Count} MP3`);
+  if (fileCount > 0) parts.push(`${fileCount} ${fileCount === 1 ? "file" : "files"}`);
+
+  if (parts.length === 1) {
+    if (mp4Count === pending.length) return `Download ${pending.length} as MP4`;
+    if (mp3Count === pending.length) return `Download ${pending.length} as MP3`;
+    return `Download ${pending.length} ${pending.length === 1 ? "file" : "files"}`;
+  }
+
+  return `Download All (${parts.join(" · ")})`;
 }
 
 const HTTP_URL_GLOBAL_REGEX = /https?:\/\/[^\s<>"'`]+/gi;
@@ -101,14 +166,33 @@ export function formatShortUrl(url: string): string {
     const host = parsed.hostname.replace(/^www\./, "");
     const path = parsed.pathname === "/" ? "" : parsed.pathname;
     const compact = `${host}${path}`;
-    return compact.length > 52 ? `${compact.slice(0, 49)}…` : compact;
+    return compact.length > 46 ? `${compact.slice(0, 43)}…` : compact;
   } catch {
-    return url.length > 52 ? `${url.slice(0, 49)}…` : url;
+    return url.length > 46 ? `${url.slice(0, 43)}…` : url;
   }
 }
 
 export const BATCH_QUEUE_STORAGE_KEY = "hutaotik_batch_queue_v1";
+export const BATCH_DEFAULT_FORMAT_STORAGE_KEY = "taotik_batch_default_format_v1";
 const MAX_PERSISTED_BATCH_ITEMS = 60;
+
+export function loadBatchDefaultFormat(): BatchOutputFormat {
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return "mp4";
+  try {
+    return localStorage.getItem(BATCH_DEFAULT_FORMAT_STORAGE_KEY) === "mp3" ? "mp3" : "mp4";
+  } catch {
+    return "mp4";
+  }
+}
+
+export function saveBatchDefaultFormat(format: BatchOutputFormat): void {
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(BATCH_DEFAULT_FORMAT_STORAGE_KEY, format);
+  } catch {
+    /* ignore */
+  }
+}
 
 export function normalizePersistedBatchQueue(raw: unknown): BatchQueueItem[] {
   if (!Array.isArray(raw)) return [];
@@ -133,15 +217,22 @@ export function normalizePersistedBatchQueue(raw: unknown): BatchQueueItem[] {
     // Any download interrupted by reload/navigation resumes cleanly as queued.
     const status: BatchItemStatus = rawStatus === "downloading" ? "queued" : rawStatus;
 
+    const format = getDefaultBatchFormat(
+      detected.platform,
+      item.format === "mp3" ? "mp3" : "mp4",
+    );
+
     seenUrls.add(item.url);
     normalized.push({
       id: item.id,
       url: item.url,
       platform: detected.platform,
-      platformLabel: typeof item.platformLabel === "string" && item.platformLabel.trim()
-        ? item.platformLabel
-        : detected.label,
+      platformLabel:
+        typeof item.platformLabel === "string" && item.platformLabel.trim()
+          ? item.platformLabel
+          : detected.label,
       status,
+      format,
       title: typeof item.title === "string" ? item.title : undefined,
       filename: typeof item.filename === "string" ? item.filename : undefined,
       error: status === "error" && typeof item.error === "string" ? item.error : undefined,

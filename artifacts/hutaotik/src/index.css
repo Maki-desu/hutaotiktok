@@ -2764,3 +2764,91 @@ summary:active {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Simple Mode (Minimalist Black & White / White & Black + Optional Accent) ── */
+:root[data-simple-mode="on"] {
+  --app-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --app-font-serif: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --app-surface-gradient: none;
+  --radius: 0.625rem;
+}
+
+:root[data-simple-mode="on"] .liquid-glass-backdrop,
+:root[data-simple-mode="on"] .liquid-glass-orb,
+:root[data-simple-mode="on"] .hero-banner-depth,
+:root[data-simple-mode="on"] .ghost-orbit-layer,
+:root[data-simple-mode="on"] .tap-fx-layer,
+:root[data-simple-mode="on"] .coffee-fab {
+  display: none !important;
+}
+
+:root[data-simple-mode="on"] html.theme-transition::after,
+:root[data-simple-mode="on"].theme-transition::after {
+  display: none !important;
+  animation: none !important;
+}
+
+:root[data-simple-mode="on"] .app-shell {
+  background-color: hsl(var(--background));
+  background-image: none !important;
+}
+
+:root[data-simple-mode="on"] .app-shell main section,
+:root[data-simple-mode="on"] .app-shell main .bg-card,
+:root[data-simple-mode="on"] .app-shell main .settings-disclosure {
+  background-color: hsl(var(--card));
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-color: hsl(var(--border));
+}
+
+:root[data-simple-mode="on"] .app-shell main button,
+:root[data-simple-mode="on"] .app-shell main [role="combobox"],
+:root[data-simple-mode="on"] .app-shell main input,
+:root[data-simple-mode="on"] .app-shell main textarea {
+  box-shadow: none !important;
+  background-image: none !important;
+}
+
+:root[data-simple-mode="on"] .dialog-bounce-content,
+:root[data-simple-mode="on"] .dropdown-motion,
+:root[data-simple-mode="on"] .toast-bounce {
+  background-color: hsl(var(--popover));
+  background-image: none !important;
+  border-color: hsl(var(--border));
+  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-simple-mode="on"][data-simple-polarity="light"] .dialog-bounce-content,
+:root[data-simple-mode="on"][data-simple-polarity="light"] .dropdown-motion,
+:root[data-simple-mode="on"][data-simple-polarity="light"] .toast-bounce {
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-simple-mode="on"] .screen-transition,
+:root[data-simple-mode="on"] .dropdown-motion,
+:root[data-simple-mode="on"] .dialog-bounce-content,
+:root[data-simple-mode="on"] .toast-bounce,
+:root[data-simple-mode="on"] .animate-bounce-pop,
+:root[data-simple-mode="on"] .animate-card-bounce-in,
+:root[data-simple-mode="on"] .animate-card-stack-in,
+:root[data-simple-mode="on"] .animate-pill-pop,
+:root[data-simple-mode="on"] .animate-float-gentle,
+:root[data-simple-mode="on"] .scroll-reveal-from-bottom,
+:root[data-simple-mode="on"] .scroll-reveal-from-top,
+:root[data-simple-mode="on"] .social-icon-cascade,
+:root[data-simple-mode="on"] .social-icon-select-pop,
+:root[data-simple-mode="on"] .nav-active-icon-swap,
+:root[data-simple-mode="on"] .nav-active-label-swap {
+  animation: none !important;
+  will-change: auto;
+}
+
+:root[data-simple-mode="on"] .tap-sheen-active {
+  background-image: none !important;
+}
+

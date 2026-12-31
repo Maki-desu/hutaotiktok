@@ -109,6 +109,9 @@ describe("floating-window", () => {
     expect(getFloatingWindowPermissions()).toEqual({
       overlayGranted: false,
       accessibilityGranted: false,
+      accessibilityConnected: false,
+      backgroundPopupGranted: true,
+      isXiaomi: false,
       running: false,
     });
 
@@ -126,6 +129,9 @@ describe("floating-window", () => {
     expect(getFloatingWindowPermissions()).toEqual({
       overlayGranted: true,
       accessibilityGranted: false,
+      accessibilityConnected: false,
+      backgroundPopupGranted: true,
+      isXiaomi: false,
       running: true,
     });
 
@@ -140,6 +146,9 @@ describe("floating-window", () => {
     expect(getFloatingWindowPermissions()).toEqual({
       overlayGranted: true,
       accessibilityGranted: true,
+      accessibilityConnected: true,
+      backgroundPopupGranted: true,
+      isXiaomi: false,
       running: true,
     });
   });

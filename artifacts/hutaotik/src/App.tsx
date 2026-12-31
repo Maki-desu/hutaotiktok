@@ -39,6 +39,7 @@ import {
   syncUserProfileToServer,
   type TaotikUserProfile,
 } from "@/lib/user-profile";
+import { onSimpleModeChanged, useSimpleMode } from "@/lib/simple-mode";
 
 const Downloads = lazy(() => import("@/pages/downloads"));
 const Taopreferences = lazy(() => import("@/pages/taopreferences"));
@@ -320,6 +321,7 @@ function GlobalChristmasSnow() {
 }
 
 function App() {
+  const simpleMode = useSimpleMode();
   const [standaloneRoute, setStandaloneRoute] = useState<string>(() =>
     normalizeCleanRoute(window.location.hash),
   );
@@ -351,6 +353,10 @@ function App() {
       syncShareFastLaneThemeToAndroid();
       syncFloatingWindowThemeToNative();
     });
+    const unsubSimpleMode = onSimpleModeChanged(() => {
+      syncShareFastLaneThemeToAndroid();
+      syncFloatingWindowThemeToNative();
+    });
     const handleHashChange = () => {
       setStandaloneRoute(normalizeCleanRoute(window.location.hash));
     };
@@ -360,6 +366,7 @@ function App() {
       unsubChar();
       unsubBranding();
       unsubSeasonal();
+      unsubSimpleMode();
       window.removeEventListener("hashchange", handleHashChange);
     };
   }, []);
@@ -371,7 +378,12 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <ThemeProvider attribute="class" forcedTheme="dark" defaultTheme="dark" storageKey="hutaotik-theme">
+      <ThemeProvider
+        attribute="class"
+        forcedTheme={simpleMode.enabled ? (simpleMode.polarity === "light" ? "light" : "dark") : "dark"}
+        defaultTheme="dark"
+        storageKey="hutaotik-theme"
+      >
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <HutaoMediaPickerProvider>
@@ -396,8 +408,8 @@ function App() {
                   <UsernameGate onComplete={(profile) => setUserProfile(profile)} />
                 ) : (
                   <>
-                    {!webMode && <SplashIntro />}
-                    <GlobalChristmasSnow />
+                    {!webMode && !simpleMode.enabled && <SplashIntro />}
+                    {!simpleMode.enabled && <GlobalChristmasSnow />}
                     <NotificationGate>
                       <Layout>
                         <Router />

@@ -16,6 +16,7 @@ import {
   resolveEffectiveCompanionBranding,
 } from "@/lib/companion-branding";
 import { loadThemeCustomization } from "@/lib/theme-customization";
+import { loadSimpleModeState, resolveSimpleModeAccentHex } from "@/lib/simple-mode";
 import {
   getEffectiveSeasonalTheme,
   type SnowIntensity,
@@ -248,6 +249,24 @@ export function toRelativeBrandingAssetPath(src: string | null | undefined): str
 }
 
 export function buildShareFastLaneThemePayload(): ShareFastLaneThemePayload {
+  const simpleMode = loadSimpleModeState();
+  if (simpleMode.enabled) {
+    const background = simpleMode.polarity === "light" ? "#ffffff" : "#0a0a0a";
+    return {
+      characterId: "off",
+      characterName: "",
+      accent: resolveSimpleModeAccentHex(simpleMode),
+      background,
+      gradientEnabled: false,
+      gradientEnd: background,
+      brandingSync: false,
+      bannerPath: null,
+      iconPath: null,
+      christmasEnabled: false,
+      snowIntensity: "gentle",
+      snowEnabled: false,
+    };
+  }
   const charId = loadCompanionCharacter();
   const meta = getCompanionCharacterMeta(charId);
   const themeSync = loadCompanionThemeSync();

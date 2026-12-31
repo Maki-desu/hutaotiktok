@@ -12,6 +12,7 @@ import {
 } from "@/lib/floating-window";
 import { onCompanionCharacterChanged } from "@/lib/companion-character";
 import { onCompanionBrandingChanged } from "@/lib/companion-branding";
+import { onSimpleModeChanged } from "@/lib/simple-mode";
 import {
   SHARE_FAST_LANE_PRESETS,
   ShareFastLaneSheet,
@@ -95,6 +96,7 @@ export function FloatingWindowPreviewHost() {
   useEffect(() => {
     const unsubChar = onCompanionCharacterChanged(refreshIcon);
     const unsubBranding = onCompanionBrandingChanged(refreshIcon);
+    const unsubSimpleMode = onSimpleModeChanged(refreshIcon);
     const unsubPrefs = onFloatingWindowPrefsChanged((next) => {
       setPrefs(next);
       if (!next.autoHideToEdge) {
@@ -124,6 +126,7 @@ export function FloatingWindowPreviewHost() {
       clearIdleTimer();
       unsubChar();
       unsubBranding();
+      unsubSimpleMode();
       unsubPrefs();
       window.removeEventListener(FLOATING_WINDOW_PREVIEW_EVENT, onPreview);
     };
@@ -257,8 +260,8 @@ export function FloatingWindowPreviewHost() {
   const tuckedTransform =
     !isDragging && tucked
       ? pos.side === "left"
-        ? "translateX(-66%)"
-        : "translateX(66%)"
+        ? "translateX(-42%)"
+        : "translateX(42%)"
       : "translateX(0)";
 
   const bubblePositionClasses = isDragging

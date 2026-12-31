@@ -31,17 +31,22 @@ describe("Share-Sheet Fast Lane Android & UI integration", () => {
       /<activity[\s\S]*?android:name="\.MainActivity"[\s\S]*?<\/activity>/,
     )?.[0] ?? "";
     const fastLaneBlock = manifest.match(
-      /<activity[\s\S]*?android:name="\.ShareFastLaneActivity"[\s\S]*?<\/activity>/,
+      /<activity[\s\S]*?android:name="\.ShareFastLaneActivity"[\s\S]*?(?:\/>|<\/activity>)/,
+    )?.[0] ?? "";
+    const shareDefaultAliasBlock = manifest.match(
+      /<activity-alias[\s\S]*?android:name="\.ShareDefault"[\s\S]*?<\/activity-alias>/,
     )?.[0] ?? "";
 
     expect(mainActivityBlock).not.toContain("android.intent.action.SEND");
-    expect(fastLaneBlock).toContain("android.intent.action.SEND");
-    expect(fastLaneBlock).toContain('android:mimeType="text/plain"');
+    expect(fastLaneBlock).toContain('android:name=".ShareFastLaneActivity"');
     expect(fastLaneBlock).toContain('android:theme="@style/AppTheme.ShareSheet"');
     expect(fastLaneBlock).toContain('android:launchMode="singleInstance"');
     expect(fastLaneBlock).toContain('android:taskAffinity=""');
     expect(fastLaneBlock).toContain('android:excludeFromRecents="true"');
     expect(fastLaneBlock).toContain('android:noHistory="true"');
+    expect(shareDefaultAliasBlock).toContain('android:targetActivity=".ShareFastLaneActivity"');
+    expect(shareDefaultAliasBlock).toContain("android.intent.action.SEND");
+    expect(shareDefaultAliasBlock).toContain('android:mimeType="text/plain"');
 
     const styles = readRepoFile("artifacts/hutaotik/android/app/src/main/res/values/styles.xml");
     expect(styles).toContain('name="AppTheme.ShareSheet"');

@@ -32,6 +32,7 @@ import {
 } from "@/lib/companion-character";
 import { loadThemeCustomization } from "@/lib/theme-customization";
 import { ChristmasSnowCanvas, FestiveTrim } from "@/components/christmas-snow-overlay";
+import { useSimpleMode } from "@/lib/simple-mode";
 import { useSeasonalTheme } from "@/lib/seasonal-theme";
 import { useToast } from "@/hooks/use-toast";
 import { SubfolderPickerButton } from "@/components/subfolder-picker-button";
@@ -161,6 +162,7 @@ export function ShareFastLaneSheet({
   onQueuedBackgroundSave,
 }: ShareFastLaneSheetProps) {
   const { toast } = useToast();
+  const simpleMode = useSimpleMode();
   const seasonalTheme = useSeasonalTheme({ poll: false });
   const [urlInput, setUrlInput] = useState(initialUrl);
   const [resolving, setResolving] = useState(false);
@@ -351,16 +353,18 @@ export function ShareFastLaneSheet({
         aria-labelledby="fast-lane-sheet-title"
         data-testid="share-fast-lane-sheet"
         data-companion={companionMeta.id}
-        style={sheetSurfaceStyle}
-        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-x-hidden overflow-y-auto rounded-t-[26px] sm:rounded-[26px] border border-white/10 bg-card text-foreground shadow-2xl"
+        style={simpleMode.enabled ? undefined : sheetSurfaceStyle}
+        className="relative z-10 max-h-[90dvh] w-full max-w-[440px] overflow-x-hidden overflow-y-auto rounded-t-[26px] sm:rounded-[26px] border border-border bg-card text-foreground shadow-2xl"
       >
-        <FestiveTrim active={seasonalTheme.festiveActive} />
-        <ChristmasSnowCanvas
-          active={seasonalTheme.snowActive}
-          intensity={seasonalTheme.snowIntensity}
-          scoped
-          className="z-20"
-        />
+        {!simpleMode.enabled && <FestiveTrim active={seasonalTheme.festiveActive} />}
+        {!simpleMode.enabled && (
+          <ChristmasSnowCanvas
+            active={seasonalTheme.snowActive}
+            intensity={seasonalTheme.snowIntensity}
+            scoped
+            className="z-20"
+          />
+        )}
 
         <div className="relative z-10 px-5 pt-3 pb-5">
           <div
@@ -386,7 +390,7 @@ export function ShareFastLaneSheet({
                 >
                   {target?.label ?? "Unsupported Link"}
                 </span>
-                {isCharacterActive && (
+                {isCharacterActive && !simpleMode.enabled && (
                   <span className="inline-flex shrink-0 items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                     {companionMeta.name}
                   </span>

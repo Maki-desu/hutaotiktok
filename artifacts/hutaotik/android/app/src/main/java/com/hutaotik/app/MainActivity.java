@@ -93,6 +93,7 @@ public class MainActivity extends BridgeActivity {
     private static final int REQUEST_CODE_PICK_FOLDER = 9999;
     private static final int REQUEST_CODE_NOTIFICATIONS = 9998;
     private static final int REQUEST_CODE_MEDIA_GALLERY = 9997;
+    private static final int REQUEST_CODE_PICK_SUBFOLDER = 9996;
     private static final String LAUNCHER_IDENTITY_PREF = "active_launcher_character_id";
     private static final String LAUNCHER_ALIAS_KEY_PREF = "active_launcher_alias_key";
     private static final String[] DYNAMIC_LAUNCHER_CHARACTERS = new String[] {
@@ -433,6 +434,7 @@ public class MainActivity extends BridgeActivity {
             if (NativeMediaEngine.isFloatingWindowEnabled(this)) {
                 FloatingWindowService.startOrUpdate(this);
             }
+            evalJsSafely("window.onAppPermissionsChanged && window.onAppPermissionsChanged();");
         } catch (Throwable ignored) {
         }
     }
@@ -2027,6 +2029,45 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void openExistingSubfolderPicker() {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(intent, REQUEST_CODE_PICK_SUBFOLDER);
+                } catch (Throwable e) {
+                    Log.e(TAG, "Could not launch subfolder picker", e);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setSubfolderUriMapping(String folderKey, String treeUri) {
+            if (folderKey == null || folderKey.trim().isEmpty()) return;
+            try {
+                android.content.SharedPreferences prefs = getSharedPreferences("hutaotik", MODE_PRIVATE);
+                String raw = prefs.getString(MediaFolderSaver.SUBFOLDER_URI_MAP_PREF, "{}");
+                JSONObject map = (raw != null && !raw.trim().isEmpty()) ? new JSONObject(raw) : new JSONObject();
+                if (treeUri != null && !treeUri.trim().isEmpty()) {
+                    map.put(folderKey.trim(), treeUri.trim());
+                } else {
+                    map.remove(folderKey.trim());
+                }
+                prefs.edit().putString(MediaFolderSaver.SUBFOLDER_URI_MAP_PREF, map.toString()).apply();
+            } catch (Throwable e) {
+                Log.w(TAG, "Could not save subfolder URI mapping.", e);
+            }
+        }
+
+        @JavascriptInterface
+        public void removeSubfolderUriMapping(String folderKey) {
+            setSubfolderUriMapping(folderKey, null);
+        }
+
+        @JavascriptInterface
         public String getPendingSharedText() {
             String text = pendingSharedText.getAndSet(null);
             return text != null ? text : "";
@@ -2082,7 +2123,39 @@ public class MainActivity extends BridgeActivity {
             try {
                 obj.put("overlayGranted", FloatingWindowService.canDrawOverlays(MainActivity.this));
                 obj.put("accessibilityGranted", HutaoAccessibilityService.isServiceEnabled(MainActivity.this));
+                obj.put("accessibilityConnected", HutaoAccessibilityService.isConnected());
+                obj.put("backgroundPopupGranted", FloatingWindowService.canStartBackgroundActivity(MainActivity.this));
+                obj.put("isXiaomi", FloatingWindowService.isXiaomiDevice());
                 obj.put("running", FloatingWindowService.isServiceRunning());
+            } catch (JSONException ignored) {
+            }
+            return obj.toString();
+        }
+
+        @JavascriptInterface
+        public String getAppPermissionsStatus() {
+            JSONObject obj = new JSONObject();
+            try {
+                boolean batteryUnrestricted = true;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    batteryUnrestricted = pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+                }
+                boolean installPackagesGranted = true;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    installPackagesGranted = getPackageManager().canRequestPackageInstalls();
+                }
+                obj.put("isAndroid", true);
+                obj.put("sdkInt", Build.VERSION.SDK_INT);
+                obj.put("isXiaomi", FloatingWindowService.isXiaomiDevice());
+                obj.put("notificationsGranted", HutaoNotificationHelper.hasNotificationPermission(MainActivity.this));
+                obj.put("mediaGranted", checkMediaReadPermissions());
+                obj.put("overlayGranted", FloatingWindowService.canDrawOverlays(MainActivity.this));
+                obj.put("backgroundPopupGranted", FloatingWindowService.canStartBackgroundActivity(MainActivity.this));
+                obj.put("accessibilityGranted", HutaoAccessibilityService.isServiceEnabled(MainActivity.this));
+                obj.put("accessibilityConnected", HutaoAccessibilityService.isConnected());
+                obj.put("batteryUnrestricted", batteryUnrestricted);
+                obj.put("installPackagesGranted", installPackagesGranted);
             } catch (JSONException ignored) {
             }
             return obj.toString();
@@ -2100,11 +2173,21 @@ public class MainActivity extends BridgeActivity {
                     android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())
                 );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 runOnUiThread(() -> {
                     try {
                         startActivity(intent);
                     } catch (Throwable err) {
                         Log.e(TAG, "Could not open overlay permission settings.", err);
+                        try {
+                            Intent fallback = new Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(fallback);
+                        } catch (Throwable ignored) {
+                        }
                     }
                 });
                 return true;
@@ -2115,9 +2198,16 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean requestFloatingBackgroundPopupPermission() {
+            runOnUiThread(() -> FloatingWindowService.openPopupWindowSettings(MainActivity.this));
+            return true;
+        }
+
+        @JavascriptInterface
         public boolean openFloatingAccessibilitySettings() {
             try {
                 Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 runOnUiThread(() -> {
                     try {
                         startActivity(intent);
@@ -2128,6 +2218,59 @@ public class MainActivity extends BridgeActivity {
                 return true;
             } catch (Throwable t) {
                 Log.e(TAG, "Accessibility settings intent failed.", t);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean requestBatteryOptimizationExemption() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                    return true;
+                }
+                Intent intent = new Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(intent);
+                    } catch (Throwable err) {
+                        try {
+                            Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(fallback);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean requestInstallUnknownAppsPermission() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+            try {
+                if (getPackageManager().canRequestPackageInstalls()) return true;
+                Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(intent);
+                    } catch (Throwable ignored) {
+                    }
+                });
+                return true;
+            } catch (Throwable ignored) {
                 return false;
             }
         }
@@ -4855,6 +4998,9 @@ public class MainActivity extends BridgeActivity {
             String script = "window.onNotificationPermissionResult && window.onNotificationPermissionResult(" +
                 (granted ? "true" : "false") + ");";
             evalJsSafely(script);
+            evalJsSafely("window.onAppPermissionsChanged && window.onAppPermissionsChanged();");
+        } else if (requestCode == REQUEST_CODE_MEDIA_GALLERY) {
+            evalJsSafely("window.onAppPermissionsChanged && window.onAppPermissionsChanged();");
         }
     }
 
@@ -4890,6 +5036,39 @@ public class MainActivity extends BridgeActivity {
             }
             String script = "window.onAndroidFolderPicked && window.onAndroidFolderPicked(" +
                 JSONObject.quote(pickedName) + ");";
+            evalJsSafely(script);
+        } else if (requestCode == REQUEST_CODE_PICK_SUBFOLDER) {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("name", "");
+                payload.put("uri", "");
+                if (resultCode == RESULT_OK && data != null) {
+                    Uri treeUri = data.getData();
+                    if (treeUri != null) {
+                        try {
+                            getContentResolver().takePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            );
+                        } catch (Throwable e) {
+                            Log.w(TAG, "Could not persist subfolder URI permission.", e);
+                        }
+                        String pickedName = "";
+                        try {
+                            DocumentFile pickedDir = DocumentFile.fromTreeUri(this, treeUri);
+                            if (pickedDir != null && pickedDir.getName() != null) {
+                                pickedName = pickedDir.getName().trim();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        payload.put("name", pickedName);
+                        payload.put("uri", treeUri.toString());
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            String script = "window.onAndroidSubfolderPicked && window.onAndroidSubfolderPicked(" +
+                JSONObject.quote(payload.toString()) + ");";
             evalJsSafely(script);
         }
     }

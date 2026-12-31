@@ -8,6 +8,7 @@ import {
   COMPANION_BRANDING_PACKS,
   resolveEffectiveCompanionBranding,
 } from "./companion-branding";
+import { loadSimpleModeState, resolveSimpleModeAccentHex } from "./simple-mode";
 
 export function resolveNativeLauncherKey(
   characterId: CompanionCharacterId,
@@ -254,9 +255,12 @@ export async function applyExternalAppIdentity(options?: {
   syncEnabled?: boolean;
   applyNativeLauncher?: boolean;
 }): Promise<ExternalIdentitySyncResult> {
-  const syncEnabled = options?.syncEnabled ?? loadExternalIdentitySync();
+  const simpleMode = loadSimpleModeState();
+  const syncEnabled = simpleMode.enabled
+    ? false
+    : (options?.syncEnabled ?? loadExternalIdentitySync());
   const characterId = options?.characterId ?? loadCompanionCharacter();
-  const defaultTitle = options?.defaultTitle || "HutaoTik";
+  const defaultTitle = options?.defaultTitle || "Taotik";
 
   const effectiveCharId: CompanionCharacterId = syncEnabled ? characterId : "off";
   const meta = getCompanionCharacterMeta(effectiveCharId);
@@ -265,8 +269,14 @@ export async function applyExternalAppIdentity(options?: {
       ? defaultTitle
       : getCompanionDisplayTitle(effectiveCharId, defaultTitle);
 
-  const themeColor = meta.theme?.accent || "#f97316";
-  const backgroundColor = meta.theme?.background || "#0a0a0a";
+  const themeColor = simpleMode.enabled
+    ? resolveSimpleModeAccentHex(simpleMode)
+    : meta.theme?.accent || "#f97316";
+  const backgroundColor = simpleMode.enabled
+    ? simpleMode.polarity === "light"
+      ? "#ffffff"
+      : "#0a0a0a"
+    : meta.theme?.background || "#0a0a0a";
 
   const effectiveBranding =
     effectiveCharId !== "off"

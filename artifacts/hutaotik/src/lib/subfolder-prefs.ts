@@ -18,6 +18,7 @@ export interface SubfolderRule {
   platform: SubfolderPlatformId;
   name: string;
   folderPath: string;
+  treeUri?: string;
   createdAt: string;
 }
 
@@ -90,6 +91,9 @@ export function loadSubfolderRules(): SubfolderRule[] {
         platform: item.platform,
         name: normalizeSubfolderName(item.name) || item.name.trim(),
         folderPath: normalizeSubfolderPath(item.folderPath, item.name.trim()),
+        ...(typeof item.treeUri === "string" && item.treeUri.trim()
+          ? { treeUri: item.treeUri.trim() }
+          : {}),
         createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
       }));
   } catch {
@@ -113,23 +117,26 @@ export function addSubfolderRule(input: {
   platform: SubfolderPlatformId;
   name: string;
   folderPath?: string;
+  treeUri?: string;
 }): SubfolderRule[] {
   const cleanName = normalizeSubfolderName(input.name);
   if (!cleanName) {
-    throw new Error("Please enter a valid folder name.");
+    throw new Error("Please choose an existing folder.");
   }
   const existing = loadSubfolderRules();
   const duplicate = existing.find(
     (r) => r.platform === input.platform && r.name.toLowerCase() === cleanName.toLowerCase(),
   );
   if (duplicate) {
-    throw new Error(`"${cleanName}" already exists for this platform.`);
+    throw new Error(`"${cleanName}" is already added for this platform.`);
   }
+  const cleanUri = input.treeUri?.trim() || undefined;
   const nextRule: SubfolderRule = {
     id: `sf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     platform: input.platform,
     name: cleanName,
     folderPath: normalizeSubfolderPath(input.folderPath, cleanName),
+    ...(cleanUri ? { treeUri: cleanUri } : {}),
     createdAt: new Date().toISOString(),
   };
   return persistSubfolderRules([...existing, nextRule]);

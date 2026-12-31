@@ -322,7 +322,7 @@ describe("web-edition utilities", () => {
       </QueryClientProvider>,
     );
     expect(apkLayoutHtml).toContain("home-download-location-card");
-    expect(apkLayoutHtml).toContain("Change Download Folder");
+    expect(apkLayoutHtml).toContain("Change Folder");
     expect(apkLayoutHtml).toContain("Documents/");
     expect(apkLayoutHtml).not.toContain("desktop-sidebar");
     expect(apkLayoutHtml).not.toContain("desktop-framed-header");

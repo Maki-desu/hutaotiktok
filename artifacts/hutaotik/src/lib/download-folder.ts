@@ -16,6 +16,9 @@ let currentDirHandle: FileSystemDirectoryHandle | null = null;
 
 interface NativeStorageSaveBridge {
   openDeviceFolderPicker?(): void;
+  openExistingSubfolderPicker?(): void;
+  setSubfolderUriMapping?(folderKey: string, treeUri: string): void;
+  removeSubfolderUriMapping?(folderKey: string): void;
   setDownloadFolderName?(folderName: string): void;
   beginTempSave?(extension: string): string;
   appendTempSaveChunk?(saveId: string, base64Chunk: string): boolean;
@@ -32,6 +35,7 @@ interface NativeStorageSaveBridge {
 declare global {
   interface Window {
     onNativeStorageSaveResult?: (requestId: string, response: string) => void;
+    onAndroidSubfolderPicked?: (payload: string) => void;
   }
 }
 
@@ -289,6 +293,125 @@ export async function promptSelectDirectory(): Promise<{ name: string; handle?: 
     return { name: pickedName };
   }
   return null;
+}
+
+/**
+ * Lets the user pick an existing folder to bind as a subfolder save target
+ * without overwriting their main base download folder.
+ */
+export async function openExistingSubfolderPicker(): Promise<{
+  name: string;
+  uri?: string;
+} | null> {
+  if (!isWebEdition()) {
+    await ensureStoragePermissions();
+  }
+
+  return new Promise((resolve) => {
+    const bridge = getNativeStorageBridge();
+    if (bridge?.openExistingSubfolderPicker) {
+      window.onAndroidSubfolderPicked = (payload: string) => {
+        try {
+          const parsed = JSON.parse(payload || "{}") as { name?: string; uri?: string };
+          const name = parsed.name?.trim() ?? "";
+          const uri = parsed.uri?.trim() || undefined;
+          if (!name) {
+            resolve(null);
+            return;
+          }
+          resolve({ name, uri });
+        } catch {
+          resolve(null);
+        }
+      };
+      try {
+        bridge.openExistingSubfolderPicker();
+        return;
+      } catch {
+        /* fallback */
+      }
+    }
+
+    if (typeof window !== "undefined" && "showDirectoryPicker" in window) {
+      (
+        window as unknown as {
+          showDirectoryPicker: (opts: { mode: string }) => Promise<FileSystemDirectoryHandle>;
+        }
+      )
+        .showDirectoryPicker({ mode: "readwrite" })
+        .then((handle: FileSystemDirectoryHandle) => {
+          if (handle?.name) {
+            resolve({ name: handle.name });
+          } else {
+            resolve(null);
+          }
+        })
+        .catch(() => resolve(null));
+      return;
+    }
+
+    const input = document.createElement("input");
+    input.type = "file";
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+    input.style.display = "none";
+
+    let settled = false;
+    const cleanup = (result: { name: string; uri?: string } | null) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("focus", handleWindowFocus);
+      if (document.body.contains(input)) {
+        document.body.removeChild(input);
+      }
+      resolve(result);
+    };
+
+    const handleWindowFocus = () => {
+      setTimeout(() => {
+        if (!settled && (!input.files || input.files.length === 0)) {
+          cleanup(null);
+        }
+      }, 400);
+    };
+
+    input.onchange = (e: Event) => {
+      const target = e.target as HTMLInputElement;
+      if (target.files && target.files.length > 0) {
+        const firstFile = target.files[0];
+        const relPath = firstFile.webkitRelativePath || firstFile.name;
+        const pickedName = relPath.split("/")[0]?.trim() || "";
+        cleanup(pickedName ? { name: pickedName } : null);
+      } else {
+        cleanup(null);
+      }
+    };
+    input.addEventListener("cancel", () => cleanup(null));
+    window.addEventListener("focus", handleWindowFocus);
+
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+export function syncSubfolderUriMappingToNative(folderKey: string, uri?: string): void {
+  const bridge = getNativeStorageBridge();
+  if (!bridge?.setSubfolderUriMapping || !folderKey.trim() || !uri?.trim()) return;
+  try {
+    bridge.setSubfolderUriMapping(folderKey.trim(), uri.trim());
+  } catch {
+    /* ignore */
+  }
+}
+
+export function removeSubfolderUriMappingFromNative(folderKey: string): void {
+  const bridge = getNativeStorageBridge();
+  if (!bridge?.removeSubfolderUriMapping || !folderKey.trim()) return;
+  try {
+    bridge.removeSubfolderUriMapping(folderKey.trim());
+  } catch {
+    /* ignore */
+  }
 }
 
 function triggerBrowserBlobDownload(blob: Blob, filename: string): void {

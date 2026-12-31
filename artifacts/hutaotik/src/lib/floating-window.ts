@@ -14,6 +14,7 @@ import {
   type ShareFastLaneThemePayload,
 } from "@/lib/share-fast-lane";
 import { loadThemeCustomization } from "@/lib/theme-customization";
+import { loadSimpleModeState, resolveSimpleModeAccentHex } from "@/lib/simple-mode";
 
 export type FloatingWindowPlatformKind = "android" | "windows" | "web";
 
@@ -27,6 +28,9 @@ export interface FloatingWindowPrefs {
 export interface FloatingWindowPermissions {
   overlayGranted: boolean;
   accessibilityGranted: boolean;
+  accessibilityConnected?: boolean;
+  backgroundPopupGranted?: boolean;
+  isXiaomi?: boolean;
   running: boolean;
 }
 
@@ -55,6 +59,7 @@ interface NativeFloatingWindowBridge {
   setFloatingWindowTheme?: (json: string) => void;
   getFloatingWindowPermissions?: () => string;
   requestFloatingOverlayPermission?: () => boolean;
+  requestFloatingBackgroundPopupPermission?: () => boolean;
   openFloatingAccessibilitySettings?: () => boolean;
   launchFloatingBubbleTest?: (fallbackUrl?: string) => boolean;
 }
@@ -211,6 +216,12 @@ export function getFloatingWindowPermissions(): FloatingWindowPermissions {
         return {
           overlayGranted: Boolean(parsed.overlayGranted),
           accessibilityGranted: Boolean(parsed.accessibilityGranted),
+          accessibilityConnected: Boolean(parsed.accessibilityConnected),
+          backgroundPopupGranted:
+            parsed.backgroundPopupGranted !== undefined
+              ? Boolean(parsed.backgroundPopupGranted)
+              : true,
+          isXiaomi: Boolean(parsed.isXiaomi),
           running: Boolean(parsed.running),
         };
       }
@@ -224,6 +235,9 @@ export function getFloatingWindowPermissions(): FloatingWindowPermissions {
     return {
       overlayGranted: true,
       accessibilityGranted: true,
+      accessibilityConnected: true,
+      backgroundPopupGranted: true,
+      isXiaomi: false,
       running: prefs.enabled,
     };
   }
@@ -231,6 +245,9 @@ export function getFloatingWindowPermissions(): FloatingWindowPermissions {
   return {
     overlayGranted: false,
     accessibilityGranted: false,
+    accessibilityConnected: false,
+    backgroundPopupGranted: true,
+    isXiaomi: false,
     running: false,
   };
 }
@@ -240,6 +257,16 @@ export function requestFloatingOverlayPermission(): boolean {
   if (!bridge?.requestFloatingOverlayPermission) return false;
   try {
     return Boolean(bridge.requestFloatingOverlayPermission());
+  } catch {
+    return false;
+  }
+}
+
+export function requestFloatingBackgroundPopupPermission(): boolean {
+  const bridge = getNativeFloatingBridge();
+  if (!bridge?.requestFloatingBackgroundPopupPermission) return false;
+  try {
+    return Boolean(bridge.requestFloatingBackgroundPopupPermission());
   } catch {
     return false;
   }
@@ -293,6 +320,15 @@ export function syncFloatingWindowPrefsToNative(): void {
 }
 
 export function resolveFloatingWindowIconMeta(): FloatingWindowIconMeta {
+  const simpleMode = loadSimpleModeState();
+  if (simpleMode.enabled) {
+    return {
+      characterId: "off",
+      characterName: "Taotik",
+      accent: resolveSimpleModeAccentHex(simpleMode),
+      iconSrc: null,
+    };
+  }
   const charId = loadCompanionCharacter();
   const meta = getCompanionCharacterMeta(charId);
   const themeSync = loadCompanionThemeSync();

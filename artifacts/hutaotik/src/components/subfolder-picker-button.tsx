@@ -100,7 +100,7 @@ export function SubfolderPickerButton({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-foreground">{sub.name}</p>
                 <p className="truncate text-[10px] text-muted-foreground">
-                  {baseFolder}/{sub.folderPath || sub.name}
+                  {sub.treeUri ? "Existing folder" : `${baseFolder}/${sub.folderPath || sub.name}`}
                 </p>
               </div>
               {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}

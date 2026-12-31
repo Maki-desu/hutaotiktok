@@ -13,7 +13,7 @@ const {
   shell,
   session,
 } = require("electron");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -130,12 +130,15 @@ function loadPrefs() {
   const defaults = {
     windowBounds: { width: 1320, height: 860 },
     customFolders: {},
+    customSubfolders: {},
     activeCustomFolderName: "",
     activeCustomFolderPath: "",
     launcherCharacter: "default",
     floatingWindow: {
       enabled: false,
       autoDetectOnTap: true,
+      autoHideToEdge: true,
+      onlyInSupportedApps: true,
     },
     floatingWindowTheme: null,
     floatingWindowPos: null,
@@ -154,6 +157,7 @@ function loadPrefs() {
         ...defaults,
         ...parsed,
         customFolders: { ...(parsed.customFolders || {}) },
+        customSubfolders: { ...(parsed.customSubfolders || {}) },
         floatingWindow: { ...defaults.floatingWindow, ...(parsed.floatingWindow || {}) },
         notifications: { ...defaults.notifications, ...(parsed.notifications || {}) },
       };
@@ -275,7 +279,7 @@ function showDesktopNotification(title, body, onClickRoute = null) {
     if (!Notification.isSupported()) return false;
     const iconPath = getBuildIconPath();
     const notif = new Notification({
-      title: String(title || "HutaoTik"),
+      title: String(title || "Taotik"),
       body: String(body || ""),
       ...(iconPath ? { icon: iconPath } : {}),
     });
@@ -337,19 +341,28 @@ function ensureFilenameExtension(rawName, ext) {
 
 function resolveTargetFolder(folderName) {
   const prefs = loadPrefs();
-  const rawParts = String(folderName || "HutaoTik Downloads")
+  const rawParts = String(folderName || "Taotik Downloads")
     .split(/[\\/]+/)
     .map((s) => sanitizeSegment(s, ""))
     .filter(Boolean);
 
   if (rawParts.length === 0) {
-    rawParts.push("HutaoTik Downloads");
+    rawParts.push("Taotik Downloads");
   }
 
   const firstSeg = rawParts[0];
+  const lastSeg = rawParts[rawParts.length - 1];
   let baseDir = null;
 
-  if (prefs.customFolders[firstSeg] && fs.existsSync(prefs.customFolders[firstSeg])) {
+  // Existing subfolder picked via openExistingSubfolderPicker (even on another drive)
+  if (
+    rawParts.length >= 2 &&
+    prefs.customSubfolders &&
+    prefs.customSubfolders[lastSeg] &&
+    fs.existsSync(prefs.customSubfolders[lastSeg])
+  ) {
+    baseDir = prefs.customSubfolders[lastSeg];
+  } else if (prefs.customFolders[firstSeg] && fs.existsSync(prefs.customFolders[firstSeg])) {
     baseDir = path.join(prefs.customFolders[firstSeg], ...rawParts.slice(1));
   } else if (
     prefs.activeCustomFolderName === firstSeg &&
@@ -444,6 +457,7 @@ function scanPcMediaLibrary(kindFilter, albumFilter, limit, offset) {
   const prefs = loadPrefs();
   const downloadsRoot = app.getPath("downloads");
   const roots = [
+    { dir: path.join(downloadsRoot, "Taotik Downloads"), album: "Taotik Downloads" },
     { dir: path.join(downloadsRoot, "HutaoTik Downloads"), album: "HutaoTik Downloads" },
   ];
 
@@ -474,8 +488,11 @@ function scanPcMediaLibrary(kindFilter, albumFilter, limit, offset) {
 
   for (const root of roots) {
     collectMediaFromDirectory(root.dir, root.album, 120, allItems, seenPaths);
-    // Also scan 1 level of subfolders inside HutaoTik Downloads
-    if (root.album === "HutaoTik Downloads" && fs.existsSync(root.dir)) {
+    // Also scan 1 level of subfolders inside Taotik Downloads (and legacy HutaoTik Downloads)
+    if (
+      (root.album === "Taotik Downloads" || root.album === "HutaoTik Downloads") &&
+      fs.existsSync(root.dir)
+    ) {
       try {
         for (const sub of fs.readdirSync(root.dir, { withFileTypes: true })) {
           if (sub.isDirectory()) {
@@ -607,7 +624,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.on("hutaotik:openDownloadsFolder", () => {
-    const target = resolveTargetFolder("HutaoTik Downloads");
+    const prefs = loadPrefs();
+    const target = resolveTargetFolder(prefs.activeCustomFolderName || "Taotik Downloads");
     shell.openPath(target).catch(() => {});
   });
 
@@ -662,7 +680,7 @@ function registerIpcHandlers() {
                 percent: p.percent,
                 loadedBytes: p.loadedBytes,
                 totalBytes: p.totalBytes,
-                message: "Downloading HutaoTik PC update…",
+                message: "Downloading Taotik PC update…",
               }),
             ]);
           },
@@ -1084,7 +1102,7 @@ function registerIpcHandlers() {
         ) {
           showDesktopNotification(
             "Download Complete",
-            `${title || saved.finalFilename} saved to ${folderName || "HutaoTik Downloads"}`,
+            `${title || saved.finalFilename} saved to ${folderName || "Taotik Downloads"}`,
           );
         }
         evalMainWorldCallback("onNativeDirectDownloadResult", [
@@ -1499,7 +1517,7 @@ function registerIpcHandlers() {
 
     try {
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: "Choose HutaoTik Download Folder",
+        title: "Choose Taotik Download Folder",
         defaultPath,
         properties: ["openDirectory", "createDirectory"],
       });
@@ -1508,7 +1526,7 @@ function registerIpcHandlers() {
         return;
       }
       const chosenPath = result.filePaths[0];
-      const displayName = sanitizeSegment(path.basename(chosenPath), "HutaoTik Downloads");
+      const displayName = sanitizeSegment(path.basename(chosenPath), "Taotik Downloads");
       prefs.customFolders[displayName] = chosenPath;
       prefs.activeCustomFolderName = displayName;
       prefs.activeCustomFolderPath = chosenPath;
@@ -1516,6 +1534,36 @@ function registerIpcHandlers() {
       evalMainWorldCallback("onAndroidFolderPicked", [displayName]);
     } catch {
       evalMainWorldCallback("onAndroidFolderPicked", [""]);
+    }
+  });
+
+  ipcMain.on("hutaotik:openExistingSubfolderPicker", async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const prefs = loadPrefs();
+    const defaultPath =
+      (prefs.activeCustomFolderPath && fs.existsSync(prefs.activeCustomFolderPath)
+        ? prefs.activeCustomFolderPath
+        : null) || app.getPath("downloads");
+
+    try {
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: "Choose Existing Subfolder",
+        defaultPath,
+        properties: ["openDirectory"],
+      });
+      if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+        evalMainWorldCallback("onAndroidSubfolderPicked", [JSON.stringify({ name: "", uri: "" })]);
+        return;
+      }
+      const chosenPath = result.filePaths[0];
+      const displayName = sanitizeSegment(path.basename(chosenPath), "Subfolder");
+      prefs.customSubfolders = { ...(prefs.customSubfolders || {}), [displayName]: chosenPath };
+      savePrefs();
+      evalMainWorldCallback("onAndroidSubfolderPicked", [
+        JSON.stringify({ name: displayName, uri: chosenPath }),
+      ]);
+    } catch {
+      evalMainWorldCallback("onAndroidSubfolderPicked", [JSON.stringify({ name: "", uri: "" })]);
     }
   });
 
@@ -1614,7 +1662,7 @@ function registerIpcHandlers() {
 
   ipcMain.on("hutaotik:sendTestNotification", (event) => {
     event.returnValue = showDesktopNotification(
-      "HutaoTik PC Notifications Ready!",
+      "Taotik PC Notifications Ready!",
       "You'll receive download alerts, update notices, and announcements right on your desktop.",
     );
   });
@@ -1624,20 +1672,20 @@ function registerIpcHandlers() {
   ipcMain.on("hutaotik:notifyUpdateAvailable", (_event, _code, versionName, title, changelog) => {
     if (!loadPrefs().notifications.updates) return;
     showDesktopNotification(
-      title ? `HutaoTik ${versionName} — ${title}` : `HutaoTik ${versionName} Available`,
-      String(changelog || "A new HutaoTik release is available.").slice(0, 200),
+      title ? `Taotik ${versionName} — ${title}` : `Taotik ${versionName} Available`,
+      String(changelog || "A new Taotik release is available.").slice(0, 200),
       "/updates",
     );
   });
 
   ipcMain.on("hutaotik:notifyAnnouncement", (_event, _id, _colorType, content) => {
     if (!loadPrefs().notifications.announcements) return;
-    showDesktopNotification("HutaoTik Announcement", String(content || "").slice(0, 220), "/");
+    showDesktopNotification("Taotik Announcement", String(content || "").slice(0, 220), "/");
   });
 
   ipcMain.on("hutaotik:notifyCustomPush", (_event, _pushId, title, body, _accentType, targetRoute) => {
     showDesktopNotification(
-      title || "HutaoTik Alert",
+      title || "Taotik Alert",
       String(body || "").slice(0, 220),
       targetRoute || "/",
     );
@@ -1674,7 +1722,7 @@ function registerIpcHandlers() {
       ) {
         showDesktopNotification(
           "Download Saved",
-          `${filename} saved to ${folderName || "HutaoTik Downloads"}`,
+          `${filename} saved to ${folderName || "Taotik Downloads"}`,
         );
       }
     },
@@ -1799,6 +1847,9 @@ function registerIpcHandlers() {
     event.returnValue = JSON.stringify({
       overlayGranted: true,
       accessibilityGranted: true,
+      accessibilityConnected: true,
+      backgroundPopupGranted: true,
+      isXiaomi: false,
       running: Boolean(floatingWindow && !floatingWindow.isDestroyed() && prefs.floatingWindow?.enabled),
     });
   });
@@ -2038,10 +2089,18 @@ function registerIpcHandlers() {
   ipcMain.on("hutaotik:listDownloadedFiles", (event, folderName) => {
     const cleanFolder = String(folderName || "").trim() || "Taotik Downloads";
     const downloadsRoot = app.getPath("downloads");
-    const targetDirs = [path.resolve(downloadsRoot, cleanFolder)];
+    const prefs = loadPrefs();
+    const targetDirs = [resolveTargetFolder(cleanFolder)];
     if (cleanFolder !== "Taotik Downloads") {
       targetDirs.push(path.resolve(downloadsRoot, "Taotik Downloads"));
     }
+    targetDirs.push(path.resolve(downloadsRoot, "HutaoTik Downloads"));
+    if (prefs.customSubfolders) {
+      for (const subPath of Object.values(prefs.customSubfolders)) {
+        if (subPath && fs.existsSync(subPath)) targetDirs.push(path.resolve(subPath));
+      }
+    }
+    const uniqueDirs = Array.from(new Set(targetDirs));
     const files = [];
     const seen = new Set();
 
@@ -2080,7 +2139,7 @@ function registerIpcHandlers() {
       }
     };
 
-    for (const dir of targetDirs) {
+    for (const dir of uniqueDirs) {
       walk(dir, dir);
     }
     files.sort((a, b) => b.modifiedAt - a.modifiedAt);
@@ -2090,6 +2149,7 @@ function registerIpcHandlers() {
   ipcMain.on("hutaotik:deleteDownloadedFile", (event, target, folderName) => {
     try {
       const downloadsRoot = path.resolve(app.getPath("downloads"));
+      const prefs = loadPrefs();
       const rawTarget = String(target || "").trim();
       const cleanFolder = String(folderName || "").trim() || "Taotik Downloads";
       if (!rawTarget) {
@@ -2098,16 +2158,22 @@ function registerIpcHandlers() {
       }
       const candidate = path.isAbsolute(rawTarget)
         ? path.resolve(rawTarget)
-        : path.resolve(downloadsRoot, cleanFolder, path.basename(rawTarget));
-      const relativeToDownloads = path.relative(downloadsRoot, candidate);
-      if (
-        !relativeToDownloads ||
-        relativeToDownloads.startsWith("..") ||
-        path.isAbsolute(relativeToDownloads)
-      ) {
+        : path.resolve(resolveTargetFolder(cleanFolder), path.basename(rawTarget));
+      const allowedRoots = [downloadsRoot];
+      if (prefs.activeCustomFolderPath) allowedRoots.push(path.resolve(prefs.activeCustomFolderPath));
+      if (prefs.customSubfolders) {
+        for (const subPath of Object.values(prefs.customSubfolders)) {
+          if (subPath) allowedRoots.push(path.resolve(subPath));
+        }
+      }
+      const insideAllowedRoot = allowedRoots.some((root) => {
+        const rel = path.relative(root, candidate);
+        return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+      });
+      if (!insideAllowedRoot) {
         event.returnValue = JSON.stringify({
           ok: false,
-          error: "Refused to delete outside Downloads folder.",
+          error: "Refused to delete outside allowed download folders.",
         });
         return;
       }
@@ -2209,7 +2275,7 @@ function createMainWindow() {
     y: typeof bounds.y === "number" ? bounds.y : undefined,
     minWidth: 420,
     minHeight: 640,
-    title: "HutaoTik",
+    title: "Taotik",
     backgroundColor: "#0a0a0a",
     autoHideMenuBar: true,
     show: false,
@@ -2315,9 +2381,9 @@ function createMainWindow() {
 
     if (template.length > 0) template.push({ type: "separator" });
     template.push({
-      label: "Open HutaoTik Downloads Folder",
+      label: "Open Taotik Downloads Folder",
       click: () => {
-        const target = resolveTargetFolder(prefs.activeCustomFolderName || "HutaoTik Downloads");
+        const target = resolveTargetFolder(prefs.activeCustomFolderName || "Taotik Downloads");
         shell.openPath(target).catch(() => {});
       },
     });
@@ -2496,9 +2562,14 @@ function buildFloatingThemeState() {
   const prefs = loadPrefs();
   const theme = prefs.floatingWindowTheme || {};
   const launcherKey = prefs.launcherCharacter || "default";
-  const charId = theme.characterId && theme.characterId !== "off" ? theme.characterId : launcherKey;
+  // Honor explicit "off" (Simple Mode or Default character) instead of falling back to launcherCharacter
+  const hasExplicitCharacter = typeof theme.characterId === "string" && theme.characterId.length > 0;
+  const charId = hasExplicitCharacter ? theme.characterId : launcherKey;
   const effectiveCharId = charId === "default" ? "off" : charId;
-  const iconDataUrl = resolveFloatingIconDataUrl(effectiveCharId, theme.iconPath);
+  const iconDataUrl =
+    effectiveCharId === "off" && !theme.iconPath
+      ? null
+      : resolveFloatingIconDataUrl(effectiveCharId, theme.iconPath);
   return {
     characterId: effectiveCharId,
     characterName: theme.characterName || (effectiveCharId !== "off" ? effectiveCharId : ""),
@@ -2507,7 +2578,7 @@ function buildFloatingThemeState() {
     gradientEnabled: Boolean(theme.gradientEnabled),
     gradientEnd: theme.gradientEnd || "#18181b",
     iconDataUrl,
-    folderName: prefs.activeCustomFolderName || "HutaoTik Downloads",
+    folderName: prefs.activeCustomFolderName || "Taotik Downloads",
   };
 }
 
@@ -2525,9 +2596,9 @@ let floatingWindowTucked = false;
 let floatingWindowHovered = false;
 let floatingWindowSide = "right";
 let floatingAutoHideTimer = null;
-let floatingAppWatchTimer = null;
+let floatingAppWatchProc = null;
+let floatingAppWatchBuffer = "";
 let floatingAppAllowed = true;
-let floatingWatchInFlight = false;
 
 const DESKTOP_BROWSER_PROCESSES = new Set([
   "chrome",
@@ -2575,64 +2646,6 @@ function isSupportedDesktopForegroundWindow(info) {
   );
 }
 
-function readForegroundWindowInfoWin32() {
-  if (process.platform !== "win32") return Promise.resolve(null);
-  const psScript = [
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinFGInfo { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId); }'",
-    "$hwnd = [WinFGInfo]::GetForegroundWindow()",
-    "if ($hwnd -eq [IntPtr]::Zero) { exit 0 }",
-    "$pidOut = [uint32]0",
-    "[void][WinFGInfo]::GetWindowThreadProcessId($hwnd, [ref]$pidOut)",
-    "$p = Get-Process -Id $pidOut",
-    "$procName = if ($p) { [string]$p.ProcessName } else { '' }",
-    "$title = if ($p) { [string]$p.MainWindowTitle } else { '' }",
-    "$url = ''",
-    "$browsers = @('chrome','msedge','firefox','brave','opera','vivaldi','arc','duckduckgo','thorium','waterfox','librewolf','zen')",
-    "if ($browsers -contains $procName.ToLower()) {",
-    "  Add-Type -AssemblyName UIAutomationClient",
-    "  $el = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)",
-    "  if ($null -ne $el) {",
-    "    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)",
-    "    $edits = $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)",
-    "    foreach ($e in $edits) {",
-    "      $vp = $null",
-    "      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {",
-    "        $v = [string]$vp.Current.Value",
-    "        if ($v -match '^(https?://)?(www\\.|m\\.|mobile\\.|open\\.)?(x\\.com|twitter\\.com|tiktok\\.com|instagram\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|reddit\\.com|threads\\.net|pinterest\\.com|pin\\.it|spotify\\.com|terabox\\.com|1024terabox\\.com|teraboxapp\\.com|dubox\\.com)(/|$)') {",
-    "          $url = $v; break",
-    "        }",
-    "      }",
-    "    }",
-    "  }",
-    "}",
-    "@{ processName = $procName; title = $title; url = $url } | ConvertTo-Json -Compress",
-  ].join("; ");
-
-  return new Promise((resolve) => {
-    execFile(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript],
-      { timeout: 1800, windowsHide: true },
-      (err, stdout) => {
-        if (err || !stdout) return resolve(null);
-        try {
-          const line = String(stdout).trim().split(/\r?\n/).pop() || "";
-          if (!line) return resolve(null);
-          const parsed = JSON.parse(line);
-          resolve({
-            processName: String(parsed.processName || ""),
-            title: String(parsed.title || ""),
-            url: String(parsed.url || ""),
-          });
-        } catch {
-          resolve(null);
-        }
-      },
-    );
-  });
-}
-
 function applyFloatingWindowVisibility() {
   if (!floatingWindow || floatingWindow.isDestroyed()) return;
   const prefs = loadPrefs();
@@ -2655,35 +2668,6 @@ function applyFloatingWindowVisibility() {
   }
 }
 
-async function pollFloatingForegroundApp() {
-  if (floatingWatchInFlight) return;
-  const prefs = loadPrefs();
-  if (!prefs.floatingWindow?.enabled || prefs.floatingWindow?.onlyInSupportedApps === false) {
-    stopFloatingAppWatcher();
-    floatingAppAllowed = true;
-    applyFloatingWindowVisibility();
-    return;
-  }
-  if (floatingSheetWindow && !floatingSheetWindow.isDestroyed() && floatingSheetWindow.isFocused()) {
-    return;
-  }
-  floatingWatchInFlight = true;
-  try {
-    const info = await readForegroundWindowInfoWin32();
-    if (!info) return;
-    const proc = info.processName.toLowerCase();
-    const isDesktopAppCheck = DESKTOP_BROWSER_PROCESSES.has(proc) || Boolean(proc);
-    if (!isDesktopAppCheck) return;
-    const nextAllowed = isSupportedDesktopForegroundWindow(info);
-    if (nextAllowed !== floatingAppAllowed) {
-      floatingAppAllowed = nextAllowed;
-      applyFloatingWindowVisibility();
-    }
-  } finally {
-    floatingWatchInFlight = false;
-  }
-}
-
 function startFloatingAppWatcher() {
   stopFloatingAppWatcher();
   if (process.platform !== "win32") {
@@ -2691,18 +2675,126 @@ function startFloatingAppWatcher() {
     applyFloatingWindowVisibility();
     return;
   }
-  pollFloatingForegroundApp().catch(() => {});
-  floatingAppWatchTimer = setInterval(() => {
-    pollFloatingForegroundApp().catch(() => {});
-  }, 1200);
+  const prefs = loadPrefs();
+  if (!prefs.floatingWindow?.enabled || prefs.floatingWindow?.onlyInSupportedApps === false) {
+    floatingAppAllowed = true;
+    applyFloatingWindowVisibility();
+    return;
+  }
+
+  // Compile WinFGInfo ONCE in a persistent lightweight watcher instead of spawning powershell.exe every 1.2s
+  const psLoop = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class WinFGInfo { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId); }'",
+    "Add-Type -AssemblyName UIAutomationClient",
+    "$browsers = @('chrome','msedge','firefox','brave','opera','vivaldi','arc','duckduckgo','thorium','waterfox','librewolf','zen')",
+    "$lastSig = ''",
+    "while ($true) {",
+    "  try {",
+    "    $hwnd = [WinFGInfo]::GetForegroundWindow()",
+    "    if ($hwnd -ne [IntPtr]::Zero) {",
+    "      $pidOut = [uint32]0",
+    "      [void][WinFGInfo]::GetWindowThreadProcessId($hwnd, [ref]$pidOut)",
+    "      $p = Get-Process -Id $pidOut",
+    "      $procName = if ($p) { [string]$p.ProcessName } else { '' }",
+    "      $title = if ($p) { [string]$p.MainWindowTitle } else { '' }",
+    "      $sig = \"$hwnd|$procName|$title\"",
+    "      if ($sig -ne $lastSig -or $browsers -contains $procName.ToLower()) {",
+    "        $url = ''",
+    "        if ($browsers -contains $procName.ToLower()) {",
+    "          $el = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)",
+    "          if ($null -ne $el) {",
+    "            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)",
+    "            $edits = $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)",
+    "            foreach ($e in $edits) {",
+    "              $vp = $null",
+    "              if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {",
+    "                $v = [string]$vp.Current.Value",
+    "                if ($v -match '^(https?://)?(www\\.|m\\.|mobile\\.|open\\.)?(x\\.com|twitter\\.com|tiktok\\.com|instagram\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|reddit\\.com|threads\\.net|pinterest\\.com|pin\\.it|spotify\\.com|terabox\\.com|1024terabox\\.com|teraboxapp\\.com|dubox\\.com)(/|$)') {",
+    "                  $url = $v; break",
+    "                }",
+    "              }",
+    "            }",
+    "          }",
+    "        }",
+    "        $fullSig = \"$sig|$url\"",
+    "        if ($fullSig -ne $lastSig) {",
+    "          $lastSig = $fullSig",
+    "          @{ processName = $procName; title = $title; url = $url } | ConvertTo-Json -Compress",
+    "        }",
+    "      }",
+    "    }",
+    "  } catch {}",
+    "  Start-Sleep -Milliseconds 700",
+    "}",
+  ].join("\n");
+
+  try {
+    floatingAppWatchBuffer = "";
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psLoop],
+      { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    floatingAppWatchProc = child;
+    child.stdout.on("data", (chunk) => {
+      floatingAppWatchBuffer += chunk.toString("utf8");
+      const lines = floatingAppWatchBuffer.split(/\r?\n/);
+      floatingAppWatchBuffer = lines.pop() || "";
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (floatingSheetWindow && !floatingSheetWindow.isDestroyed() && floatingSheetWindow.isVisible()) {
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(line);
+          const info = {
+            processName: String(parsed.processName || ""),
+            title: String(parsed.title || ""),
+            url: String(parsed.url || ""),
+          };
+          if (!info.processName) continue;
+          const nextAllowed = isSupportedDesktopForegroundWindow(info);
+          if (nextAllowed !== floatingAppAllowed) {
+            floatingAppAllowed = nextAllowed;
+            applyFloatingWindowVisibility();
+          }
+        } catch {
+          /* ignore non-JSON line */
+        }
+      }
+    });
+    child.on("exit", () => {
+      if (floatingAppWatchProc === child) {
+        floatingAppWatchProc = null;
+        floatingAppWatchBuffer = "";
+      }
+    });
+    child.on("error", () => {
+      if (floatingAppWatchProc === child) {
+        floatingAppWatchProc = null;
+        floatingAppWatchBuffer = "";
+        floatingAppAllowed = true;
+        applyFloatingWindowVisibility();
+      }
+    });
+  } catch {
+    floatingAppAllowed = true;
+    applyFloatingWindowVisibility();
+  }
 }
 
 function stopFloatingAppWatcher() {
-  if (floatingAppWatchTimer) {
-    clearInterval(floatingAppWatchTimer);
-    floatingAppWatchTimer = null;
+  if (floatingAppWatchProc) {
+    try {
+      floatingAppWatchProc.kill();
+    } catch {
+      /* ignore */
+    }
+    floatingAppWatchProc = null;
   }
-  floatingWatchInFlight = false;
+  floatingAppWatchBuffer = "";
 }
 
 function clearFloatingAutoHideTimer() {
@@ -2728,7 +2820,7 @@ function setFloatingWindowTucked(tucked) {
   const display = screen.getDisplayMatching(bounds);
   const area = display.workArea;
   const side = floatingWindowSide === "left" ? "left" : "right";
-  const tuckOffset = Math.round(bounds.width * 0.64);
+  const tuckOffset = Math.round(bounds.width * 0.42);
   const targetX = floatingWindowTucked
     ? side === "left"
       ? area.x - tuckOffset
@@ -2765,7 +2857,8 @@ function createOrShowFloatingWindow() {
   floatingWindowSide = savedPos?.side === "left" ? "left" : "right";
   floatingWindowTucked = false;
   floatingWindowHovered = false;
-  floatingAppAllowed = !restrictOnWin;
+  // Default visible until watcher explicitly sees a non-supported window (prevents invisible bubble if PowerShell is slow)
+  floatingAppAllowed = true;
   const startX =
     savedPos && Number.isFinite(savedPos.x) ? savedPos.x : primary.x + primary.width - size - 16;
   const startY =
@@ -2900,7 +2993,7 @@ function readForegroundBrowserUrlWin32() {
     execFile(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psScript],
-      { timeout: 1800, windowsHide: true },
+      { timeout: 4500, windowsHide: true },
       (err, stdout) => {
         if (err || !stdout) return resolve("");
         resolve(String(stdout).trim().split(/\r?\n/)[0] || "");
@@ -2931,7 +3024,7 @@ async function detectActiveVideoUrlOnWindows() {
 function positionFloatingSheetNearBubble() {
   if (!floatingSheetWindow || floatingSheetWindow.isDestroyed()) return;
   const sheetW = 400;
-  const sheetH = 420;
+  const sheetH = 476;
   const display =
     floatingWindow && !floatingWindow.isDestroyed()
       ? screen.getDisplayMatching(floatingWindow.getBounds())
@@ -2962,7 +3055,7 @@ async function openFloatingSheetWithDetection(explicitFallbackUrl) {
   if (!floatingSheetWindow || floatingSheetWindow.isDestroyed()) {
     floatingSheetWindow = new BrowserWindow({
       width: 400,
-      height: 420,
+      height: 476,
       frame: false,
       transparent: true,
       resizable: false,
@@ -3064,15 +3157,30 @@ async function fetchFloatingMediaInfo(rawUrl) {
     }
     if (link.platform === "youtube") {
       const info = await fetchYouTubeInfo(link.url, ytDlpPath, () => {});
-      const formats = Array.isArray(info.formats) ? info.formats.slice(0, 5) : [];
+      const formats = Array.isArray(info.formats) ? info.formats.slice(0, 4) : [];
       const options = formats.map((f, idx) => ({
         id: `yt-${idx}`,
-        label: f.label || f.quality || `${f.height || "Best"}p`,
-        sublabel: f.formatId || "MP4",
-        formatStr: f.formatId || "best",
-        ext: f.isAudio ? "mp3" : "mp4",
+        label: f.qualityLabel || f.label || f.quality || f.formatStr || "Best HD",
+        sublabel: f.isAudio ? "Audio" : "MP4 video",
+        formatStr: f.formatStr || f.formatId || "1080p",
+        ext: f.isAudio ? "m4a" : "mp4",
       }));
-      if (!options.length) options.push({ id: "yt-best", label: "Best HD", sublabel: "MP4", formatStr: "bestvideo+bestaudio/best", ext: "mp4" });
+      if (!options.length) {
+        options.push({
+          id: "yt-best",
+          label: "Best HD",
+          sublabel: "MP4 video",
+          formatStr: "1080p",
+          ext: "mp4",
+        });
+      }
+      options.push({
+        id: "yt-audio",
+        label: "Audio",
+        sublabel: "M4A track",
+        formatStr: "audio",
+        ext: "m4a",
+      });
       return {
         ok: true,
         platform: "youtube",
@@ -3095,20 +3203,54 @@ async function fetchFloatingMediaInfo(rawUrl) {
         options: [
           { id: "fb-hd", label: "HD Video", sublabel: "Best quality", quality: "hd", ext: "mp4" },
           { id: "fb-sd", label: "Standard", sublabel: "Faster save", quality: "sd", ext: "mp4" },
+          { id: "fb-audio", label: "Audio", sublabel: "MP3 track", quality: "audio", ext: "mp3" },
         ],
       };
     }
     const info = await fetchSocialInfo(link.platform, link.url, ytDlpPath, () => {});
-    const options = (Array.isArray(info.items) && info.items.length
-      ? [{ id: "soc-best", label: "Best Quality", sublabel: info.items[0].type === "image" ? "Image" : "MP4 video", directUrl: info.items[0].url || "", ext: info.items[0].type === "image" ? "jpg" : "mp4" }]
-      : [{ id: "soc-best", label: "Best Quality", sublabel: "Auto detect", directUrl: "", ext: "mp4" }]);
+    const isImage = info.mediaType === "image";
+    const resolvedExt = isImage
+      ? (info.directUrl && /\.png(\?|$)/i.test(info.directUrl)
+          ? "png"
+          : info.directUrl && /\.webp(\?|$)/i.test(info.directUrl)
+            ? "webp"
+            : info.directUrl && /\.gif(\?|$)/i.test(info.directUrl)
+              ? "gif"
+              : "jpg")
+      : "mp4";
+    const options =
+      Array.isArray(info.items) && info.items.length
+        ? [
+            {
+              id: "soc-best",
+              label: "Best Quality",
+              sublabel: info.items[0].type === "image" ? "Image" : "MP4 video",
+              directUrl: info.items[0].url || "",
+              mediaType: info.items[0].type === "image" ? "image" : "video",
+              ext: info.items[0].type === "image" ? "jpg" : "mp4",
+            },
+          ]
+        : [
+            {
+              id: "soc-best",
+              label: isImage ? "Save Image" : "Best Quality",
+              sublabel: isImage ? resolvedExt.toUpperCase() : "MP4 video",
+              directUrl: info.directUrl || "",
+              mediaType: isImage ? "image" : "video",
+              ext: resolvedExt,
+            },
+          ];
     return {
       ok: true,
       platform: link.platform,
       label: link.label,
       accentColor: link.accentColor,
       source: lastFloatingSource,
-      meta: { title: info.title || `${link.label} Media`, author: info.author || link.label, thumbnail: info.thumbnail || null },
+      meta: {
+        title: info.title || `${link.label} Media`,
+        author: info.channelName || info.author || link.label,
+        thumbnail: info.thumbnail || null,
+      },
       options,
     };
   } catch (err) {
@@ -3136,11 +3278,28 @@ async function downloadFloatingSelection(payload) {
     const tempDir = getCacheSubDir("floating-downloads");
     const ytDlpPath = getBundledBinPath("yt-dlp.exe");
     const ffmpegPath = getBundledBinPath("ffmpeg.exe");
+    const referer =
+      platform === "tiktok"
+        ? "https://www.tiktok.com/"
+        : platform === "instagram"
+          ? "https://www.instagram.com/"
+          : platform === "pinterest"
+            ? "https://www.pinterest.com/"
+            : platform === "twitter"
+              ? "https://x.com/"
+              : platform === "reddit"
+                ? "https://www.reddit.com/"
+                : platform === "threads"
+                  ? "https://www.threads.net/"
+                  : undefined;
 
     let saved;
-    if (option.directUrl) {
+    if (option.directUrl && !String(option.directUrl).toLowerCase().includes(".m3u8")) {
       const tempOut = path.join(tempDir, `fl_${Date.now()}.${ext}`);
-      await downloadDirectUrlToFile(option.directUrl, tempOut, {}, sendProgress);
+      await downloadDirectUrlToFile(option.directUrl, tempOut, {
+        referer,
+        onProgress: sendProgress,
+      });
       saved = saveFileToUserFolder(tempOut, requestedFilename, folderName);
       try { fs.unlinkSync(tempOut); } catch {}
     } else if (platform === "youtube") {
@@ -3152,7 +3311,16 @@ async function downloadFloatingSelection(payload) {
       saved = saveFileToUserFolder(res.file, ensureFilenameExtension(titleStem, res.extension || ext), folderName);
       try { fs.unlinkSync(res.file); } catch {}
     } else {
-      const res = await downloadSocialMedia(platform, url, option.directUrl || "", "video", tempDir, ytDlpPath, ffmpegPath, sendProgress);
+      const res = await downloadSocialMedia(
+        platform,
+        url,
+        option.directUrl || "",
+        option.mediaType || "video",
+        tempDir,
+        ytDlpPath,
+        ffmpegPath,
+        sendProgress,
+      );
       saved = saveFileToUserFolder(res.file, ensureFilenameExtension(titleStem, res.extension || ext), folderName);
       try { fs.unlinkSync(res.file); } catch {}
     }
@@ -3177,6 +3345,11 @@ app.whenReady().then(() => {
       createMainWindow();
     }
   });
+});
+
+app.on("before-quit", () => {
+  stopFloatingAppWatcher();
+  clearFloatingAutoHideTimer();
 });
 
 app.on("window-all-closed", () => {

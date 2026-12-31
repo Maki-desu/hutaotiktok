@@ -5,6 +5,7 @@ import {
   Check,
   CloudDownload,
   Palette,
+  ShieldCheck,
   Sparkles,
   Vote,
   Wand2,
@@ -40,10 +41,18 @@ import {
   markOnboardingCompleted,
   onOnboardingReplayRequested,
 } from "@/lib/onboarding";
+import { AppPermissionsChecklist } from "@/components/app-permissions-checklist";
+import {
+  isAndroidPermissionsSupported,
+  markPermissionsSetupPrompted,
+} from "@/lib/app-permissions";
+import { loadSimpleModeState } from "@/lib/simple-mode";
 
 export function FirstTimeOnboarding() {
+  const showPermissionsStep = isAndroidPermissionsSupported();
+  const totalSteps = showPermissionsStep ? 4 : 3;
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [category, setCategory] = useState<CompanionCategoryId>("genshin");
   const [selectedCompanion, setSelectedCompanion] = useState<CompanionCharacterId>(() =>
     loadCompanionCharacter(),
@@ -70,7 +79,7 @@ export function FirstTimeOnboarding() {
 
     // Wait briefly so the initial launch splash animation finishes before presenting the welcome tour
     const timer = window.setTimeout(() => {
-      if (!hasCompletedOnboarding()) {
+      if (!hasCompletedOnboarding() && !loadSimpleModeState().enabled) {
         setStep(1);
         setOpen(true);
       }
@@ -86,6 +95,7 @@ export function FirstTimeOnboarding() {
 
   const finishOnboarding = () => {
     markOnboardingCompleted();
+    markPermissionsSetupPrompted();
     setOpen(false);
   };
 
@@ -137,10 +147,10 @@ export function FirstTimeOnboarding() {
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-bold text-primary">
               <Sparkles className="w-3 h-3" />
-              Step {step} of 3
+              Step {step} of {totalSteps}
             </span>
             <div className="flex items-center gap-1">
-              {[1, 2, 3].map((idx) => (
+              {(showPermissionsStep ? [1, 2, 3, 4] : [1, 2, 3]).map((idx) => (
                 <span
                   key={idx}
                   className={`h-1.5 rounded-full transition-all ${
@@ -349,13 +359,32 @@ export function FirstTimeOnboarding() {
           </div>
         )}
 
+        {/* STEP 4: Required Permissions (Android APK only) */}
+        {showPermissionsStep && step === 4 && (
+          <div data-testid="onboarding-step-4" className="space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-lg sm:text-xl font-extrabold font-syne tracking-tight text-foreground flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-primary" />
+                Allow Permissions
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Allow these permissions once so Taotik downloads, Floating Window, and app detection work smoothly.
+              </p>
+            </div>
+
+            <AppPermissionsChecklist compact />
+          </div>
+        )}
+
         {/* Navigation Footer */}
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/70">
           {step > 1 ? (
             <Button
               type="button"
               variant="outline"
-              onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
+              onClick={() =>
+                setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1))
+              }
               className="h-10 rounded-xl text-xs font-semibold gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -365,11 +394,15 @@ export function FirstTimeOnboarding() {
             <span className="text-[11px] text-muted-foreground">Takes 10 seconds</span>
           )}
 
-          {step < 3 ? (
+          {step < totalSteps ? (
             <Button
               type="button"
               data-testid="onboarding-next-btn"
-              onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
+              onClick={() =>
+                setStep((s) =>
+                  s === 1 ? 2 : s === 2 ? 3 : showPermissionsStep ? 4 : 3,
+                )
+              }
               className="h-10 px-5 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
             >
               <span>Next</span>

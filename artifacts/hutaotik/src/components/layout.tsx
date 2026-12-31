@@ -76,6 +76,7 @@ import { ScheduledEventBanner } from "@/components/scheduled-event-banner";
 import { FestiveTrim } from "@/components/christmas-snow-overlay";
 import { saveSnowHiddenByUser, useSeasonalTheme } from "@/lib/seasonal-theme";
 import { FirstTimeOnboarding } from "@/components/first-time-onboarding";
+import { FirstLaunchPermissionsPrompt } from "@/components/app-permissions-checklist";
 import {
   canOpenPcDownloadsFolder,
   isDesktopPcEdition,
@@ -86,6 +87,7 @@ import {
   applyExternalAppIdentity,
   onExternalIdentityChanged,
 } from "@/lib/external-app-identity";
+import { useSimpleMode } from "@/lib/simple-mode";
 import logoFallback from "@assets/b52ef5e5af44af36517e4b1568bff58a_1780063742037.jpg";
 import bannerFallback from "@assets/4fb7478f6043ee9849d2fbb866bc6489_1780063761840.jpg";
 
@@ -360,6 +362,8 @@ export function Layout({ children }: { children: ReactNode }) {
         : "/",
   );
   const { toast } = useToast();
+  const simpleMode = useSimpleMode();
+  const isSimple = simpleMode.enabled;
   const seasonalTheme = useSeasonalTheme({ poll: false });
 
   useEffect(() => {
@@ -436,10 +440,9 @@ export function Layout({ children }: { children: ReactNode }) {
   const rawSiteTitle = publicSettings?.siteTitle;
   const resolvedSiteTitle =
     !rawSiteTitle || rawSiteTitle.toLowerCase() === "hutaotik" ? "Taotik" : rawSiteTitle;
-  const brandTitle = getCompanionDisplayTitle(
-    activeCompanionId,
-    resolvedSiteTitle,
-  );
+  const brandTitle = isSimple
+    ? resolvedSiteTitle
+    : getCompanionDisplayTitle(activeCompanionId, resolvedSiteTitle);
 
   const logoSrc =
     companionBranding.iconSrc || brandingImages.logo || publicSettings?.logoUrl || logoFallback;
@@ -454,8 +457,8 @@ export function Layout({ children }: { children: ReactNode }) {
     const syncIdentity = () => {
       void applyExternalAppIdentity({
         characterId: activeCompanionId,
-        iconSrc: logoSrc,
-        iconId: companionBranding.iconId,
+        iconSrc: isSimple ? null : logoSrc,
+        iconId: isSimple ? null : companionBranding.iconId,
         defaultTitle: resolvedSiteTitle,
         applyNativeLauncher: !webMode,
       });
@@ -465,7 +468,7 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => {
       unsubExternal();
     };
-  }, [activeCompanionId, logoSrc, companionBranding.iconId, publicSettings?.siteTitle, webMode]);
+  }, [activeCompanionId, logoSrc, companionBranding.iconId, publicSettings?.siteTitle, webMode, isSimple, simpleMode.polarity, simpleMode.accent, resolvedSiteTitle]);
 
   const profileUrl = normalizeUrl(publicSettings?.tiktokProfileUrl);
 
@@ -577,24 +580,28 @@ export function Layout({ children }: { children: ReactNode }) {
         pcMode ? "lg:flex-row" : ""
       }`}
     >
-      <div aria-hidden="true" className="liquid-glass-backdrop pointer-events-none">
-        <img
-          src={bannerSrc}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="liquid-glass-wallpaper"
-        />
-        <span className="liquid-glass-orb liquid-glass-orb--primary" />
-        <span className="liquid-glass-orb liquid-glass-orb--cool" />
-        <span className="liquid-glass-orb liquid-glass-orb--warm" />
-      </div>
+      {!isSimple && (
+        <div aria-hidden="true" className="liquid-glass-backdrop pointer-events-none">
+          <img
+            src={bannerSrc}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="liquid-glass-wallpaper"
+          />
+          <span className="liquid-glass-orb liquid-glass-orb--primary" />
+          <span className="liquid-glass-orb liquid-glass-orb--cool" />
+          <span className="liquid-glass-orb liquid-glass-orb--warm" />
+        </div>
+      )}
 
       {/* ── Desktop Studio Left Sidebar (Taotik PC only) ── */}
       {pcMode && (
       <aside
         data-testid="desktop-sidebar"
-        className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-[100dvh] border-r border-border/75 bg-card/85 backdrop-blur-xl z-20"
+        className={`hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:sticky lg:top-0 lg:h-[100dvh] border-r border-border z-20 ${
+          isSimple ? "bg-background" : "bg-card/85 backdrop-blur-xl"
+        }`}
       >
         {/* Brand Lockup */}
         <div className="px-4 pt-5 pb-4 border-b border-border/60">
@@ -603,7 +610,13 @@ export function Layout({ children }: { children: ReactNode }) {
             onClick={() => navigateTo("/")}
             className="w-full flex items-center gap-3 group bg-transparent border-none cursor-pointer text-left"
           >
-            <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
+            {isSimple ? (
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
+                <Download className="h-4 w-4" />
+              </span>
+            ) : (
+              <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
+            )}
             <div className="min-w-0 flex-1">
               <span className="block text-foreground font-bold text-base font-syne tracking-tight leading-tight truncate transition-colors duration-200 group-hover:text-primary">
                 {brandTitle}
@@ -724,238 +737,357 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* ── Main Right Column (PC Desktop) / Full Column (Taotik Android & Web) ── */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* ── Hero / Banner (always shown on Android & Web; hidden on lg+ in PC mode) ── */}
-        <div
-          className={`${pcMode ? "lg:hidden " : ""}relative w-full min-h-[13.75rem]`}
-          style={{ overflow: "visible" }}
-        >
-        <div className="hero-banner-frame absolute inset-0 overflow-hidden">
-          <img
-            src={bannerSrc}
-            alt="banner"
-            data-testid="app-hero-banner"
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
-            className="w-full h-full object-cover object-center"
-          />
-          <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
-          <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />
-          <FestiveTrim active={seasonalTheme.festiveActive} />
-        </div>
-
-        {/* Header row */}
-        <header
-          data-testid="app-top-header"
-          className="relative z-10 flex items-center justify-between px-4 pb-2 gap-2.5 transition-[padding] duration-200"
-          style={{ paddingTop: "var(--top-bar-offset, 16px)" }}
-        >
-          <div className="relative min-w-0">
-            <button
-              type="button"
-              onClick={() => navigateTo("/")}
-              className="flex items-center gap-2.5 sm:gap-3 group bg-transparent border-none cursor-pointer text-left min-w-0"
-            >
-              <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
-              <span
-                data-testid="app-brand-title"
-                className="hero-text-shadow text-white font-bold text-base sm:text-lg font-syne tracking-tight leading-none truncate transition-colors duration-200 group-hover:text-primary"
+        {isSimple ? (
+          <header
+            data-testid="app-top-header"
+            className={`${pcMode ? "lg:hidden " : ""}sticky top-0 z-30 border-b border-border bg-background/95 px-4 pb-3 transition-[padding] duration-200`}
+            style={{ paddingTop: "max(12px, var(--top-bar-offset, 12px))" }}
+          >
+            <div className="mx-auto flex w-full max-w-[700px] items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => navigateTo("/")}
+                className="flex min-w-0 items-center gap-2.5 bg-transparent border-none p-0 text-left cursor-pointer"
               >
-                {brandTitle}
-              </span>
-            </button>
-
-            <LobbyHintPill location={location} onNavigate={navigateTo} />
-          </div>
-
-          <nav className="nav-pill-group flex items-center justify-end gap-2 shrink-0">
-            <ReplyNotificationsMenu onNavigate={navigateTo} />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  data-testid="nav-menu-trigger"
-                  aria-label="Open navigation menu"
-                  className={`nav-pill-btn group relative flex min-h-[40px] items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-primary/70 whitespace-nowrap shrink-0 ${
-                    activeSubItem
-                      ? "nav-pill-active text-white border-primary/55 bg-black/65 shadow-md"
-                      : "text-white/95 border-white/20 bg-black/50 hover:bg-black/65 shadow-sm"
-                  }`}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
+                  <Download className="h-4 w-4" />
+                </span>
+                <span
+                  data-testid="app-brand-title"
+                  className="text-base font-bold tracking-tight text-foreground truncate"
                 >
-                  <span
-                    key={`nav-icon-${location}`}
-                    className="nav-active-icon-swap inline-flex shrink-0"
-                  >
-                    <ActiveTriggerIcon className="nav-menu-trigger-icon w-4 h-4 text-primary shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]" />
-                  </span>
-                  <span
-                    key={`nav-label-${location}`}
-                    className="nav-pill-label nav-active-label-swap"
-                  >
-                    {activeSubItem ? activeSubItem.label : "Menu"}
-                  </span>
-                  <ChevronDown className="nav-menu-trigger-chevron w-3.5 h-3.5 text-white/85 shrink-0" />
-                </button>
-              </DropdownMenuTrigger>
+                  {brandTitle}
+                </span>
+              </button>
 
-              <DropdownMenuContent
-                align="end"
-                sideOffset={8}
-                className="w-60 rounded-2xl border border-border/80 bg-popover/95 p-1.5 shadow-[0_18px_42px_-8px_rgba(0,0,0,0.72)] backdrop-blur-xl"
-              >
-                <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Navigation
-                </DropdownMenuLabel>
-
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location === item.path;
-                  return (
-                    <DropdownMenuItem
-                      key={item.path}
-                      data-testid={item.testId}
-                      onMouseEnter={() => prefetchRouteChunk(item.path)}
-                      onFocus={() => prefetchRouteChunk(item.path)}
-                      onTouchStart={() => prefetchRouteChunk(item.path)}
-                      onSelect={() => navigateTo(item.path)}
-                      className={`cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 transition-colors ${
-                        isActive
-                          ? "bg-primary/15 text-foreground focus:bg-primary/20"
-                          : "focus:bg-accent/80"
+              <nav className="flex items-center justify-end gap-2 shrink-0">
+                <ReplyNotificationsMenu onNavigate={navigateTo} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-testid="nav-menu-trigger"
+                      aria-label="Open navigation menu"
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        activeSubItem
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground hover:bg-secondary"
                       }`}
                     >
-                      <span
-                        className={`nav-item-icon-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                          isActive
-                            ? "border-primary/45 bg-primary/20 text-primary"
-                            : "border-border/70 bg-background/70 text-primary"
+                      <ActiveTriggerIcon className="h-4 w-4 shrink-0" />
+                      <span>{activeSubItem ? activeSubItem.label : "Menu"}</span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={8}
+                    className="w-60 rounded-xl border border-border bg-popover p-1.5"
+                  >
+                    <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
+                      Navigation
+                    </DropdownMenuLabel>
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = location === item.path;
+                      return (
+                        <DropdownMenuItem
+                          key={item.path}
+                          data-testid={item.testId}
+                          onMouseEnter={() => prefetchRouteChunk(item.path)}
+                          onFocus={() => prefetchRouteChunk(item.path)}
+                          onTouchStart={() => prefetchRouteChunk(item.path)}
+                          onSelect={() => navigateTo(item.path)}
+                          className={`cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 transition-colors ${
+                            isActive ? "bg-secondary text-foreground font-semibold" : "focus:bg-secondary"
+                          }`}
+                        >
+                          <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
+                          <span className="min-w-0 flex-1 text-xs font-medium text-foreground truncate">
+                            {item.label}
+                          </span>
+                          {item.path === "/suggestions" && <SuggestionsUnreadBadge />}
+                          {isActive && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    <DropdownMenuSeparator className="my-1.5 bg-border" />
+                    <DropdownMenuItem
+                      data-testid={settingsNavItem.testId}
+                      onMouseEnter={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onFocus={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onTouchStart={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onSelect={() => navigateTo(settingsNavItem.path)}
+                      className={`cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 transition-colors ${
+                        location === settingsNavItem.path ? "bg-secondary text-foreground font-semibold" : "focus:bg-secondary"
+                      }`}
+                    >
+                      <SettingsIcon className={`h-4 w-4 shrink-0 ${location === settingsNavItem.path ? "text-primary" : "text-muted-foreground"}`} />
+                      <span className="min-w-0 flex-1 text-xs font-medium text-foreground truncate">
+                        {settingsNavItem.label}
+                      </span>
+                      {location === settingsNavItem.path && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                    </DropdownMenuItem>
+                    {webMode && (
+                      <>
+                        <DropdownMenuSeparator className="my-1.5 bg-border" />
+                        <DropdownMenuItem
+                          data-testid="nav-download-full-app"
+                          onSelect={() => openAppDownload()}
+                          className="cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 focus:bg-secondary"
+                        >
+                          <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+                          <span className="min-w-0 flex-1 text-xs font-semibold text-foreground truncate">
+                            Full App (No Ads)
+                          </span>
+                          <Download className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </nav>
+            </div>
+          </header>
+        ) : (
+        <div
+          className={`${pcMode ? "lg:hidden " : ""}relative w-full min-h-[12rem] sm:min-h-[14rem]`}
+          style={{ overflow: "visible" }}
+        >
+          <div className="hero-banner-frame absolute inset-0 overflow-hidden">
+            <img
+              src={bannerSrc}
+              alt="banner"
+              data-testid="app-hero-banner"
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              className="w-full h-full object-cover object-center"
+            />
+            <div aria-hidden="true" className="hero-banner-depth absolute inset-0" />
+            <div aria-hidden="true" className="hero-banner-scrim absolute inset-0" />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-24"
+              style={{
+                background:
+                  "linear-gradient(to top, hsl(var(--background)) 0%, hsl(var(--background) / 0.8) 42%, transparent 100%)",
+              }}
+            />
+            <FestiveTrim active={seasonalTheme.festiveActive} />
+          </div>
+
+          <header
+            data-testid="app-top-header"
+            className="relative z-10 px-4 pb-2 transition-[padding] duration-200"
+            style={{ paddingTop: "max(14px, var(--top-bar-offset, 14px))" }}
+          >
+            <div className="flex w-full items-center justify-between gap-2.5">
+              <div className="relative min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigateTo("/")}
+                  className="flex min-w-0 items-center gap-2.5 sm:gap-3 group bg-transparent border-none p-0 text-left cursor-pointer"
+                >
+                  <GhostOrbit logoSrc={logoSrc} companionId={activeCompanionId} />
+                  <span
+                    data-testid="app-brand-title"
+                    className="hero-text-shadow text-white font-bold text-base sm:text-lg tracking-tight leading-none truncate transition-colors duration-200 group-hover:text-primary"
+                  >
+                    {brandTitle}
+                  </span>
+                </button>
+                <LobbyHintPill location={location} onNavigate={navigateTo} />
+              </div>
+
+              <nav className="flex items-center justify-end gap-2 shrink-0">
+                <ReplyNotificationsMenu overBanner onNavigate={navigateTo} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-testid="nav-menu-trigger"
+                      aria-label="Open navigation menu"
+                      className={`group inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 backdrop-blur-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+                        activeSubItem
+                          ? "border-primary/55 bg-black/60 text-white hover:bg-black/75"
+                          : "border-white/25 bg-black/50 text-white/95 hover:border-primary/50 hover:bg-black/65"
+                      }`}
+                    >
+                      <ActiveTriggerIcon className="h-4 w-4 shrink-0 text-primary" />
+                      <span>{activeSubItem ? activeSubItem.label : "Menu"}</span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/80 transition-transform duration-150 group-data-[state=open]:rotate-180" />
+                    </button>
+                  </DropdownMenuTrigger>
+
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={8}
+                    className="w-60 rounded-xl border border-border/80 bg-popover p-1.5 shadow-lg"
+                  >
+                    <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                      Navigation
+                    </DropdownMenuLabel>
+
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = location === item.path;
+                      return (
+                        <DropdownMenuItem
+                          key={item.path}
+                          data-testid={item.testId}
+                          onMouseEnter={() => prefetchRouteChunk(item.path)}
+                          onFocus={() => prefetchRouteChunk(item.path)}
+                          onTouchStart={() => prefetchRouteChunk(item.path)}
+                          onSelect={() => navigateTo(item.path)}
+                          className={`cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 transition-colors ${
+                            isActive
+                              ? "bg-primary/12 text-foreground focus:bg-primary/16"
+                              : "focus:bg-secondary/80"
+                          }`}
+                        >
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? "text-primary" : "text-muted-foreground"
+                            }`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold leading-tight text-foreground">
+                              {item.label}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+                              {item.description}
+                            </span>
+                          </span>
+                          {item.path === "/suggestions" && <SuggestionsUnreadBadge />}
+                          {isActive && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+
+                    <DropdownMenuSeparator className="my-1.5 bg-border/60" />
+
+                    <DropdownMenuItem
+                      data-testid={settingsNavItem.testId}
+                      onMouseEnter={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onFocus={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onTouchStart={() => prefetchRouteChunk(settingsNavItem.path)}
+                      onSelect={() => navigateTo(settingsNavItem.path)}
+                      className={`cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 transition-colors ${
+                        location === settingsNavItem.path
+                          ? "bg-primary/12 text-foreground focus:bg-primary/16"
+                          : "focus:bg-secondary/80"
+                      }`}
+                    >
+                      <SettingsIcon
+                        className={`h-4 w-4 shrink-0 ${
+                          location === settingsNavItem.path
+                            ? "text-primary"
+                            : "text-muted-foreground"
                         }`}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </span>
+                      />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-bold leading-tight text-foreground">
-                          {item.label}
+                        <span className="block text-xs font-semibold leading-tight text-foreground">
+                          {settingsNavItem.label}
                         </span>
-                        <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
-                          {item.description}
+                        <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+                          {settingsNavItem.description}
                         </span>
                       </span>
-                      {item.path === "/suggestions" && <SuggestionsUnreadBadge />}
-                      {isActive && (
+                      {location === settingsNavItem.path && (
                         <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                       )}
                     </DropdownMenuItem>
-                  );
-                })}
 
-                <DropdownMenuSeparator className="my-1.5 bg-border/70" />
+                    {seasonalTheme.festiveActive && (
+                      <>
+                        <DropdownMenuSeparator className="my-1.5 bg-border/60" />
+                        <DropdownMenuItem
+                          data-testid="nav-falling-snow-toggle"
+                          onSelect={(event) => {
+                            event.preventDefault();
+                            saveSnowHiddenByUser(!seasonalTheme.snowHiddenByUser);
+                          }}
+                          className="cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 min-h-[40px] focus:bg-secondary/80"
+                        >
+                          <Snowflake
+                            className={`h-4 w-4 shrink-0 ${
+                              seasonalTheme.snowActive
+                                ? "text-sky-400"
+                                : "text-muted-foreground"
+                            }`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold leading-tight text-foreground">
+                              Falling Snow
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                            {seasonalTheme.snowActive ? "On" : "Off"}
+                          </span>
+                        </DropdownMenuItem>
+                      </>
+                    )}
 
-                <DropdownMenuItem
-                  data-testid={settingsNavItem.testId}
-                  onMouseEnter={() => prefetchRouteChunk(settingsNavItem.path)}
-                  onFocus={() => prefetchRouteChunk(settingsNavItem.path)}
-                  onTouchStart={() => prefetchRouteChunk(settingsNavItem.path)}
-                  onSelect={() => navigateTo(settingsNavItem.path)}
-                  className={`cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 transition-colors ${
-                    location === settingsNavItem.path
-                      ? "bg-primary/15 text-foreground focus:bg-primary/20"
-                      : "focus:bg-accent/80"
-                  }`}
-                >
-                  <span
-                    className={`nav-item-icon-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                      location === settingsNavItem.path
-                        ? "border-primary/45 bg-primary/20 text-primary"
-                        : "border-border/70 bg-background/70 text-primary"
-                    }`}
-                  >
-                    <SettingsIcon className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-bold leading-tight text-foreground">
-                      {settingsNavItem.label}
-                    </span>
-                    <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
-                      {settingsNavItem.description}
-                    </span>
-                  </span>
-                  {location === settingsNavItem.path && (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                  )}
-                </DropdownMenuItem>
+                    {webMode && (
+                      <>
+                        <DropdownMenuSeparator className="my-1.5 bg-border/60" />
+                        <DropdownMenuItem
+                          data-testid="nav-download-full-app"
+                          onSelect={() => openAppDownload()}
+                          className="cursor-pointer rounded-lg px-2.5 py-2 gap-2.5 focus:bg-primary/14"
+                        >
+                          <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold leading-tight text-foreground">
+                              Full App (No Ads)
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+                              {webAppTarget.versionName
+                                ? `APK v${webAppTarget.versionName}`
+                                : "Unlock TaoTools & ad-free downloads"}
+                            </span>
+                          </span>
+                          <Download className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </nav>
+            </div>
+          </header>
 
-                {seasonalTheme.festiveActive && (
-                  <>
-                    <DropdownMenuSeparator className="my-1.5 bg-border/70" />
-                    <DropdownMenuItem
-                      data-testid="nav-falling-snow-toggle"
-                      onSelect={(event) => {
-                        event.preventDefault();
-                        saveSnowHiddenByUser(!seasonalTheme.snowHiddenByUser);
-                      }}
-                      className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 min-h-[44px] focus:bg-accent/80"
-                    >
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                          seasonalTheme.snowActive
-                            ? "border-sky-400/45 bg-sky-500/15 text-sky-300"
-                            : "border-border/70 bg-background/70 text-muted-foreground"
-                        }`}
-                      >
-                        <Snowflake className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-bold leading-tight text-foreground">
-                          Falling Snow
-                        </span>
-                        <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
-                          {seasonalTheme.snowActive
-                            ? "Tap to hide snow"
-                            : "Hidden · festive look stays"}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
-                        {seasonalTheme.snowActive ? "On" : "Off"}
-                      </span>
-                    </DropdownMenuItem>
-                  </>
-                )}
-
-                {webMode && (
-                  <>
-                    <DropdownMenuSeparator className="my-1.5 bg-border/70" />
-                    <DropdownMenuItem
-                      data-testid="nav-download-full-app"
-                      onSelect={() => openAppDownload()}
-                      className="cursor-pointer rounded-xl px-2.5 py-2 gap-2.5 bg-primary/12 text-foreground focus:bg-primary/20"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/45 bg-primary/20 text-primary">
-                        <Smartphone className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-bold leading-tight text-foreground">
-                          Full App (No Ads)
-                        </span>
-                        <span className="mt-0.5 block truncate text-[10px] leading-tight text-muted-foreground">
-                          {webAppTarget.versionName
-                            ? `Unlock TaoTools · APK v${webAppTarget.versionName}`
-                            : "Unlock TaoTools & ad-free downloads"}
-                        </span>
-                      </span>
-                      <Download className="h-3.5 w-3.5 shrink-0 text-primary" />
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </nav>
-        </header>
-
-        <CompanionMascot pose="peek" variant="hero" slot="hero" />
-      </div>
+          <CompanionMascot pose="peek" variant="hero" slot="hero" />
+        </div>
+        )}
 
       {/* ── Desktop Framed Companion Header (Taotik PC only, lg+) ─────── */}
       {pcMode && (
+      isSimple ? (
+        <div
+          data-testid="desktop-framed-header"
+          className="hidden lg:flex w-full max-w-6xl mx-auto px-6 pt-5 pb-3 items-center justify-between gap-4 border-b border-border"
+        >
+          <div className="min-w-0">
+            <p className="text-xl font-bold tracking-tight text-foreground truncate">
+              {desktopSectionTitle}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground truncate">
+              {desktopSectionSubtitle}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <ReplyNotificationsMenu onNavigate={navigateTo} />
+          </div>
+        </div>
+      ) : (
       <div
         data-testid="desktop-framed-header"
         className="hidden lg:block w-full max-w-6xl mx-auto px-6 pt-5 pb-1"
@@ -1026,46 +1158,7 @@ export function Layout({ children }: { children: ReactNode }) {
           />
         </div>
       </div>
-      )}
-
-      {/* Slim utility row below the hero banner (always shown on Android & Web; hidden on lg+ in PC mode) */}
-      {(!webMode || (profileUrl && publicSettings?.tiktokAvatarUrl)) && (
-        <div
-          className={`${
-            pcMode ? "lg:hidden " : ""
-          }w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2.5`}
-        >
-          {profileUrl && publicSettings?.tiktokAvatarUrl ? (
-            <a
-              href={profileRedirectUrl}
-              onClick={handleProfileClick}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="link-admin-profile"
-              className="inline-flex items-center gap-3 bg-card border border-border hover:border-primary/50 px-3.5 py-2 rounded-2xl transition-all duration-200 group shadow-sm hover:shadow-lg hover:shadow-primary/10 hover:-translate-y-0.5 active:translate-y-0"
-              style={{ animation: "slide-up-fade-in 0.45s 0.1s ease backwards" }}
-            >
-              <img
-                src={publicSettings.tiktokAvatarUrl}
-                alt="admin"
-                loading="lazy"
-                decoding="async"
-                className="w-8 h-8 rounded-full border border-primary/40 object-cover shrink-0 transition-transform duration-200 group-hover:scale-105"
-              />
-              <div>
-                <p className="text-[11px] text-muted-foreground leading-none mb-0.5">TikTok</p>
-                <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors duration-200 leading-none">
-                  {publicSettings?.adminName || "Follow Us"}
-                </p>
-              </div>
-              <ExternalLink className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors duration-200 ml-auto" />
-            </a>
-          ) : (
-            <span aria-hidden="true" />
-          )}
-
-          {!webMode && <OptCloudMenu />}
-        </div>
+      )
       )}
 
       {/* ── Scheduled Maintenance / Event Countdown Banner (auto-expires) ── */}
@@ -1075,58 +1168,83 @@ export function Layout({ children }: { children: ReactNode }) {
       <main
         className={
           pcMode
-            ? "flex-1 w-full max-w-2xl lg:max-w-6xl mx-auto px-4 sm:px-5 lg:px-6 pt-3 lg:pt-4 pb-24 lg:pb-12 space-y-5"
-            : "flex-1 w-full max-w-2xl mx-auto px-4 sm:px-5 pt-3 pb-24 space-y-5"
+            ? "flex-1 w-full max-w-[640px] lg:max-w-6xl mx-auto px-4 lg:px-6 pt-3 pb-14 lg:pb-12 space-y-4"
+            : "flex-1 w-full max-w-[640px] mx-auto px-4 pt-3 pb-14 space-y-4"
         }
       >
+        {!webMode && !isSimple && (
+          <div className={`${pcMode ? "lg:hidden " : ""}flex justify-end`}>
+            <OptCloudMenu />
+          </div>
+        )}
         <WebAppDownloadBanner currentPath={location} />
         {!webMode && <DatabaseInactiveBanner currentPath={location} onNavigate={navigateTo} />}
         {children}
       </main>
 
-      {/* ── First-Time 3-Step Welcome Onboarding ──────── */}
+      {/* ── First-Time Welcome Onboarding ──────── */}
       <FirstTimeOnboarding />
+      <FirstLaunchPermissionsPrompt />
 
-      {/* Floating coffee button (hidden on lg+ in PC mode where it lives in the sidebar footer) */}
-      <Dialog>
-        <DialogTrigger asChild>
-          <button
-            type="button"
-            className={`coffee-fab ${
-              pcMode ? "lg:hidden " : ""
-            }animate-bounce-pop fixed left-4 z-40 inline-flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border/80 bg-card/90 px-4 py-2.5 text-xs font-semibold text-muted-foreground shadow-md backdrop-blur-md hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors`}
-            style={{ bottom: "max(1rem, env(safe-area-inset-bottom))", animationDelay: "220ms" }}
-          >
-            <Coffee className="fab-icon-motion h-4 w-4 shrink-0 text-primary" />
-            <span className="truncate">Buy me a coffee</span>
-          </button>
-        </DialogTrigger>
-        <CoffeeSupportDialogContent onCopy={handleCopyGcashNumber} />
-      </Dialog>
-
-      {/* ── Footer (always shown on Android & Web; hidden on lg+ in PC mode) ── */}
-      <footer className={`${pcMode ? "lg:hidden " : ""}relative py-6 border-t border-border space-y-5`}>
-        <CompanionFooterPair />
-        <div className="max-w-2xl mx-auto px-4 text-center">
+      {/* ── Footer ────────────────────────────────────── */}
+      <footer className={`${pcMode ? "lg:hidden " : ""}relative py-6 border-t border-border/70 ${isSimple ? "" : "space-y-3"}`}>
+        {!isSimple && <CompanionFooterPair />}
+        <div className="mx-auto flex max-w-[640px] flex-col items-center justify-center gap-2 px-4 text-center">
           <Dialog>
             <DialogTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
-                <Coffee className="h-4 w-4 text-primary" />
+                <Coffee className="h-3.5 w-3.5 text-primary" />
                 <span>Buy me a coffee :)</span>
               </button>
             </DialogTrigger>
             <CoffeeSupportDialogContent onCopy={handleCopyGcashNumber} />
           </Dialog>
-        </div>
-        <div className="max-w-2xl mx-auto px-4 text-center">
-          <p className="text-xs text-muted-foreground">
+          {!isSimple && profileUrl && publicSettings?.tiktokAvatarUrl && (
+            <a
+              href={profileRedirectUrl}
+              onClick={handleProfileClick}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="link-admin-profile"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <img
+                src={publicSettings.tiktokAvatarUrl}
+                alt="admin"
+                loading="lazy"
+                decoding="async"
+                className="h-4 w-4 rounded-full object-cover"
+              />
+              <span>{publicSettings?.adminName || "TikTok"}</span>
+              <ExternalLink className="h-3 w-3 opacity-70" />
+            </a>
+          )}
+          <p className="text-xs text-muted-foreground/80">
             {publicSettings?.footerText || "Powered by Makisensei"}
           </p>
         </div>
       </footer>
+
+      {/* ── Floating Buy me a coffee button (old UI) ──── */}
+      {!isSimple && (
+        <div className={`${pcMode ? "lg:hidden " : ""}fixed bottom-4 left-4 z-40`}>
+          <Dialog>
+            <DialogTrigger asChild>
+              <button
+                type="button"
+                className="coffee-fab inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/90 px-3.5 py-2 text-xs font-semibold text-foreground shadow-lg backdrop-blur-md transition-colors hover:border-primary/45 hover:bg-card cursor-pointer"
+              >
+                <Coffee className="fab-icon-motion h-3.5 w-3.5 text-primary" />
+                <span>Buy me a coffee</span>
+              </button>
+            </DialogTrigger>
+            <CoffeeSupportDialogContent onCopy={handleCopyGcashNumber} />
+          </Dialog>
+        </div>
+      )}
       </div>
     </div>
   );

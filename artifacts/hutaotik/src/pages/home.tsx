@@ -170,6 +170,7 @@ import {
   resolveSaveFolderWithSubfolder,
   type SubfolderRule,
 } from "@/lib/subfolder-prefs";
+import { useSimpleMode } from "@/lib/simple-mode";
 
 const tiktokInfoCache = createTimedCache<Awaited<ReturnType<typeof fetchTiktokVideo>>>(300_000, 60);
 
@@ -242,6 +243,8 @@ export default function Home() {
     savePersistedBatchQueue(batchQueueItems);
   }, [batchQueueItems]);
 
+  const simpleMode = useSimpleMode();
+  const isSimple = simpleMode.enabled;
   const webMode = isWebEdition();
   const pcMode = isDesktopPcEdition();
   const canOpenNativePcFolder = canOpenPcDownloadsFolder();
@@ -1225,47 +1228,68 @@ export default function Home() {
   const downloadLocationInnerCard = !webMode ? (
     <div
       data-testid="home-download-location-card"
-      className="relative bg-card rounded-2xl border border-border/80 p-4 shadow-sm space-y-3"
+      className="relative bg-card rounded-2xl border border-border p-4 sm:p-5 space-y-3 shadow-sm"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className={pcMode ? "flex flex-col gap-3" : "flex items-center justify-between gap-3"}>
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-9 h-9 rounded-xl bg-secondary/80 flex items-center justify-center shrink-0 border border-border/80">
+          <div className="w-9 h-9 rounded-xl bg-secondary/70 flex items-center justify-center shrink-0">
             <FolderCheck className="w-4 h-4 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground font-medium">
-              Download Location · <span className="text-foreground/85 font-semibold">Active</span>
+              Save location · <span className="text-foreground/80">Active</span>
             </p>
             <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 mt-0.5 min-w-0">
-              <span className="truncate">{storageRootLabel}/{folderName || "HutaoTik Downloads"}</span>
+              <span className="truncate">{storageRootLabel}/{folderName || "Taotik Downloads"}</span>
             </p>
           </div>
         </div>
-        <CompanionMascot
-          pose="thinking"
-          variant="inline"
-          slot="home-folder"
-          className="shrink-0"
-        />
+        <div className={pcMode ? "flex items-center gap-2 flex-wrap" : "flex items-center gap-2 shrink-0"}>
+          {!isSimple && (
+            <CompanionMascot
+              pose="thinking"
+              variant="inline"
+              slot="home-folder"
+              className="shrink-0"
+            />
+          )}
+          <div className={pcMode ? "hidden sm:flex items-center gap-2 flex-wrap flex-1" : "hidden sm:flex items-center gap-2 shrink-0"}>
+            <Button
+              type="button"
+              onClick={handleOpenFolderPicker}
+              variant="outline"
+              size="sm"
+              className="h-9 px-3.5 rounded-lg border-border/70 bg-background/50 text-foreground hover:bg-secondary/80 font-medium text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <FolderPlus className="w-3.5 h-3.5 shrink-0 text-primary" />
+              <span>Change Folder</span>
+            </Button>
+            {canOpenNativePcFolder && (
+              <Button
+                type="button"
+                data-testid="home-open-pc-folder-btn"
+                onClick={() => openPcDownloadsFolder()}
+                variant="outline"
+                size="sm"
+                className="h-9 px-3 rounded-lg border-border/70 bg-background/50 text-foreground hover:bg-secondary/80 font-medium text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-primary" />
+                <span>Open</span>
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
 
-      <p className="text-xs text-muted-foreground leading-relaxed">
-        {pcMode
-          ? "Downloaded videos, audio, and photos are saved straight to this folder on your PC."
-          : "Downloaded videos, audio, and photos are saved directly inside this folder on your device."}
-      </p>
-
-      <div className={canOpenNativePcFolder ? "grid grid-cols-2 gap-2" : undefined}>
+      <div className={canOpenNativePcFolder ? "grid grid-cols-2 gap-2 sm:hidden" : "sm:hidden"}>
         <Button
           type="button"
           onClick={handleOpenFolderPicker}
           variant="outline"
-          className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-xl border-border/80 bg-secondary/45 text-foreground hover:bg-secondary hover:border-primary/45 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full max-w-full overflow-hidden h-10 px-3.5 rounded-lg border-border/70 bg-background/50 text-foreground hover:bg-secondary/80 font-medium text-xs flex items-center justify-center gap-2 cursor-pointer"
         >
           <FolderPlus className="w-4 h-4 shrink-0 text-primary" />
-          <span className="min-w-0 truncate">
-            {canOpenNativePcFolder ? "Change Folder" : "Change Download Folder"}
-          </span>
+          <span className="min-w-0 truncate">Change Folder</span>
         </Button>
         {canOpenNativePcFolder && (
           <Button
@@ -1273,9 +1297,9 @@ export default function Home() {
             data-testid="home-open-pc-folder-btn"
             onClick={() => openPcDownloadsFolder()}
             variant="outline"
-            className="w-full max-w-full overflow-hidden h-10 px-3 rounded-xl border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full max-w-full overflow-hidden h-10 px-3 rounded-lg border-border/70 bg-background/50 text-foreground hover:bg-secondary/80 font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <FolderOpen className="w-4 h-4 shrink-0" />
+            <FolderOpen className="w-4 h-4 shrink-0 text-primary" />
             <span className="min-w-0 truncate">Open Folder</span>
           </Button>
         )}
@@ -1343,33 +1367,34 @@ export default function Home() {
 
   const lobbyGooeyReveal =
     downloadLocationInnerCard || announcementsSection ? (
-      <GooeyPlusReveal
-        ariaLabel={
-          downloadLocationInnerCard && announcementsSection
-            ? "Download Location and Announcements"
-            : downloadLocationInnerCard
-              ? "Download Location"
-              : "Announcements"
-        }
-        testId="gooey-download-location"
-      >
-        <div className="space-y-3">
+      isSimple ? (
+        <div className="space-y-3" data-testid="simple-download-location">
           {downloadLocationInnerCard}
           {announcementsSection}
         </div>
-      </GooeyPlusReveal>
+      ) : (
+        <GooeyPlusReveal
+          ariaLabel="Toggle download location and announcements"
+          testId="home-location-reveal"
+        >
+          <div className="space-y-3" data-testid="home-location-section">
+            {downloadLocationInnerCard}
+            {announcementsSection}
+          </div>
+        </GooeyPlusReveal>
+      )
     ) : null;
 
   return (
     <div className={pcMode ? "grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 lg:items-start" : "space-y-5"}>
-      <div className={pcMode ? "lg:col-span-8 space-y-5 min-w-0" : "space-y-5"}>
+      <div className={pcMode ? "lg:col-span-8 space-y-5 min-w-0" : "space-y-4 sm:space-y-5"}>
 
       {/* ── LIVE LOBBY POLL BUTTON (auto-appears when an active poll is detected) ── */}
-      <LobbyPollWidget />
+      {!isSimple && <LobbyPollWidget />}
 
       {/* ── PASTE LINK / SECTION SELECTOR card ─────────────────────────── */}
-      <div className="animate-card-bounce-in bg-card rounded-2xl border border-border/80 p-5 space-y-3.5 shadow-sm">
-        <p key={platform} className="animate-pill-pop text-xs font-semibold text-muted-foreground px-0.5 flex items-center gap-2">
+      <div className={isSimple ? "bg-card rounded-xl border border-border p-5 space-y-4" : "bg-card rounded-2xl border border-border p-4 sm:p-5 space-y-3.5 shadow-sm"}>
+        <p key={platform} className="text-sm font-semibold text-foreground flex items-center gap-2">
           {platform === "facebook" ? (
             <SiFacebook className="w-3.5 h-3.5 text-blue-500" />
           ) : platform === "youtube" ? (
@@ -1478,7 +1503,7 @@ export default function Home() {
 
         {/* Platform dropdown (always shown on Android & Web; < lg only on HutaoTik PC) */}
         <div className={pcMode ? "lg:hidden" : undefined}>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -1708,9 +1733,9 @@ export default function Home() {
           </div>
         )}
 
-        <div className="flex gap-2 pt-1">
-          <div className="relative flex-1">
-            <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+        <div className="flex gap-2.5 pt-1">
+          <div className="relative flex-1 min-w-0">
+            <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input
               ref={urlInputRef}
               data-testid="input-url"
@@ -1747,16 +1772,16 @@ export default function Home() {
                                 ? "Paste a public Threads post link…"
                                 : platform === "terabox"
                                   ? "Paste a TeraBox share link (video, APK, ZIP, file)…"
-                                  : "Paste any TikTok video or photo link here…"
+                                  : "Paste any TikTok video or photo link..."
               }
-              className="pl-9 pr-9 h-11 bg-secondary/45 border-border/80 rounded-xl text-sm placeholder:text-muted-foreground/75 focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary/70 transition-all"
+              className="pl-10 pr-9 h-11 bg-background/70 border-border rounded-full text-sm placeholder:text-muted-foreground/75 focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary/60 transition-colors"
             />
             {url.length > 0 && (
               <button
                 type="button"
                 onClick={handleResetLink}
                 aria-label="Clear pasted link"
-                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-background/80 hover:text-foreground transition-colors cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1768,12 +1793,14 @@ export default function Home() {
             type="button"
             onClick={() => handleFetch(url)}
             disabled={platform === "tiktok" && (isLoading || cooldown > 0)}
-            className="h-11 px-4 rounded-xl bg-primary hover:bg-primary/90 shrink-0 font-bold text-sm shadow-sm shadow-primary/30 flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
+            className={`h-11 px-5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 shrink-0 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-all ${
+              isSimple ? "" : "shadow-[0_4px_18px_hsl(var(--primary)/0.38)]"
+            }`}
           >
             {platform === "tiktok" && isLoading ? (
               <Loader2 className="w-4 h-4 animate-spin text-primary-foreground" />
             ) : platform === "tiktok" && cooldown > 0 ? (
-              <span className="text-[11px] font-bold text-primary-foreground">{cooldown}s</span>
+              <span className="text-xs font-bold text-primary-foreground tabular-nums">{cooldown}s</span>
             ) : (
               <>
                 <CloudDownload className="w-4 h-4 text-primary-foreground" />
@@ -1792,10 +1819,10 @@ export default function Home() {
             variant={batchQueueOpen ? "default" : "outline"}
             size="sm"
             onClick={() => setBatchQueueOpen((prev) => !prev)}
-            className={`min-h-[40px] sm:h-9 rounded-xl px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            className={`min-h-[38px] sm:h-9 rounded-full px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
               batchQueueOpen
                 ? "bg-primary text-primary-foreground shadow-sm"
-                : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                : "border-border bg-background/60 text-foreground/85 hover:border-primary/50 hover:text-foreground"
             }`}
           >
             <ListPlus className="w-3.5 h-3.5" />
@@ -1813,7 +1840,7 @@ export default function Home() {
             size="sm"
             onClick={handleResetLink}
             disabled={!url && !submittedUrl && !error && !(platform === "tiktok" && video)}
-            className="min-h-[40px] sm:h-9 rounded-xl border-border/70 bg-background/60 px-3 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[38px] sm:h-9 rounded-full border-border bg-background/60 px-3.5 text-xs font-semibold text-muted-foreground hover:border-primary/50 hover:text-foreground disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Link</span>
@@ -2467,7 +2494,7 @@ export default function Home() {
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/14 text-[11px] font-bold text-primary tabular-nums">
                   1
                 </span>
-                <span>Paste any link — HutaoTik auto-detects the platform and switches tabs for you.</span>
+                <span>Paste any link — Taotik auto-detects the platform and switches tabs for you.</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/14 text-[11px] font-bold text-primary tabular-nums">

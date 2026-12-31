@@ -916,20 +916,33 @@ async function tryDirectInstagramExtract(url) {
 }
 
 async function fetchSocialInfo(platform, url, ytDlpPath, onProgress) {
-  const normPlatform = String(platform || "").toLowerCase() === "instagram" ? "instagram" : "pinterest";
-  const label = normPlatform === "instagram" ? "Instagram" : "Pinterest";
+  const rawPlatform = String(platform || "").toLowerCase();
+  const normPlatform =
+    rawPlatform === "instagram" || rawPlatform === "pinterest" || rawPlatform === "reddit" || rawPlatform === "threads"
+      ? rawPlatform
+      : "pinterest";
+  const label =
+    normPlatform === "instagram"
+      ? "Instagram"
+      : normPlatform === "reddit"
+        ? "Reddit"
+        : normPlatform === "threads"
+          ? "Threads"
+          : "Pinterest";
   onProgress?.({ percent: 20, status: `Resolving ${label} link…` });
 
-  try {
-    const direct =
-      normPlatform === "instagram"
-        ? await tryDirectInstagramExtract(url)
-        : await tryDirectPinterestExtract(url);
-    if (direct && direct.directUrl) {
-      return direct;
+  if (normPlatform === "instagram" || normPlatform === "pinterest") {
+    try {
+      const direct =
+        normPlatform === "instagram"
+          ? await tryDirectInstagramExtract(url)
+          : await tryDirectPinterestExtract(url);
+      if (direct && direct.directUrl) {
+        return direct;
+      }
+    } catch {
+      /* fallback to yt-dlp */
     }
-  } catch {
-    /* fallback to yt-dlp */
   }
 
   onProgress?.({ percent: 60, status: `Extracting ${label} media streams…` });
@@ -966,9 +979,15 @@ async function downloadSocialMedia(
   ffmpegPath,
   onProgress,
 ) {
-  const normPlatform = String(platform || "").toLowerCase() === "instagram" ? "instagram" : "pinterest";
+  const rawPlatform = String(platform || "").toLowerCase();
   const referer =
-    normPlatform === "instagram" ? "https://www.instagram.com/" : "https://www.pinterest.com/";
+    rawPlatform === "instagram"
+      ? "https://www.instagram.com/"
+      : rawPlatform === "reddit"
+        ? "https://www.reddit.com/"
+        : rawPlatform === "threads"
+          ? "https://www.threads.net/"
+          : "https://www.pinterest.com/";
   const isImage = mediaType === "image";
 
   if (directUrl && /^https?:\/\//i.test(directUrl)) {

@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  applyFormatToBatchItems,
   detectBatchPlatform,
   extractBatchLinks,
+  formatBatchPendingSummary,
   formatFriendlyBatchError,
   formatShortUrl,
+  getDefaultBatchFormat,
+  isBatchFormatLocked,
   normalizePersistedBatchQueue,
   retryFailedBatchItems,
   type BatchQueueItem,
@@ -146,6 +150,36 @@ describe("batch-queue link extraction & platform detection", () => {
       "Could not reach the download service",
     );
     expect(formatFriendlyBatchError("Private video")).toBe("Private video");
+  });
+
+  it("handles MP4/MP3 format defaults, locking, bulk apply, and pending summary labels", () => {
+    expect(getDefaultBatchFormat("tiktok", "mp3")).toBe("mp3");
+    expect(getDefaultBatchFormat("spotify", "mp4")).toBe("mp3");
+    expect(getDefaultBatchFormat("terabox", "mp3")).toBe("mp4");
+    expect(isBatchFormatLocked("spotify")).toBe(true);
+    expect(isBatchFormatLocked("terabox")).toBe(true);
+    expect(isBatchFormatLocked("youtube")).toBe(false);
+
+    const items: BatchQueueItem[] = [
+      { id: "1", url: "https://youtu.be/aaa", platform: "youtube", platformLabel: "YouTube", status: "queued", format: "mp4" },
+      { id: "2", url: "https://open.spotify.com/track/bbb", platform: "spotify", platformLabel: "Spotify", status: "queued", format: "mp3" },
+      { id: "3", url: "https://youtu.be/ccc", platform: "youtube", platformLabel: "YouTube", status: "done", format: "mp4" },
+    ];
+
+    expect(formatBatchPendingSummary(items)).toBe("Download All (1 MP4 · 1 MP3)");
+
+    const allMp3 = applyFormatToBatchItems(items, "mp3");
+    expect(allMp3[0]?.format).toBe("mp3");
+    expect(allMp3[1]?.format).toBe("mp3");
+    expect(allMp3[2]?.format).toBe("mp4");
+    expect(formatBatchPendingSummary(allMp3)).toBe("Download 2 as MP3");
+
+    const normalized = normalizePersistedBatchQueue([
+      { id: "m1", url: "https://youtu.be/zzz", platform: "youtube", platformLabel: "YouTube", status: "queued", format: "mp3" },
+      { id: "s1", url: "https://open.spotify.com/track/yyy", platform: "spotify", platformLabel: "Spotify", status: "queued", format: "mp4" },
+    ]);
+    expect(normalized[0]?.format).toBe("mp3");
+    expect(normalized[1]?.format).toBe("mp3");
   });
 });
 

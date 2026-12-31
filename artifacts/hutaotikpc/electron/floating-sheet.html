@@ -17,6 +17,11 @@
         --text: #fafafa;
         --muted: #a1a1aa;
         --accent-fg: #18181b;
+        --btn-bg: rgba(255, 255, 255, 0.09);
+        --btn-hover: rgba(255, 255, 255, 0.14);
+        --track-bg: rgba(255, 255, 255, 0.1);
+        --thumb-bg: rgba(0, 0, 0, 0.35);
+        --error-color: #fca5a5;
       }
       * {
         box-sizing: border-box;
@@ -88,14 +93,14 @@
         height: 30px;
         border-radius: 999px;
         border: 0;
-        background: rgba(255, 255, 255, 0.08);
+        background: var(--btn-bg);
         color: var(--muted);
         font-size: 13px;
         cursor: pointer;
         flex-shrink: 0;
       }
       .close-btn:hover {
-        background: rgba(255, 255, 255, 0.14);
+        background: var(--btn-hover);
         color: var(--text);
       }
       .url-row {
@@ -125,7 +130,7 @@
         font-size: 11.5px;
         font-weight: 700;
         cursor: pointer;
-        background: rgba(255, 255, 255, 0.09);
+        background: var(--btn-bg);
         color: var(--text);
       }
       .pill-btn.primary {
@@ -145,7 +150,7 @@
         height: 64px;
         border-radius: 10px;
         overflow: hidden;
-        background: rgba(0, 0, 0, 0.35);
+        background: var(--thumb-bg);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -161,7 +166,7 @@
         width: 18px;
         height: 18px;
         border-radius: 999px;
-        border: 2px solid rgba(255, 255, 255, 0.16);
+        border: 2px solid var(--track-bg);
         border-top-color: var(--accent);
         animation: spin 0.75s linear infinite;
         display: none;
@@ -251,7 +256,7 @@
       .progress-bar {
         height: 6px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.1);
+        background: var(--track-bg);
         overflow: hidden;
       }
       .progress-fill {
@@ -268,7 +273,7 @@
       #error-box {
         display: none;
         font-size: 11.5px;
-        color: #fca5a5;
+        color: var(--error-color);
       }
       .actions {
         display: flex;
@@ -285,7 +290,7 @@
       }
       .btn.secondary {
         flex: 1;
-        background: rgba(255, 255, 255, 0.09);
+        background: var(--btn-bg);
         color: var(--text);
       }
       .btn.primary {
@@ -318,7 +323,7 @@
           class="url-input"
           id="url-input"
           type="text"
-          placeholder="Paste X, TikTok, IG, or YouTube link…"
+          placeholder="Paste X, TikTok, IG, Facebook, or YouTube link…"
         />
         <button class="pill-btn" id="paste-btn" type="button">Paste</button>
         <button class="pill-btn primary" id="go-btn" type="button">Go</button>
@@ -387,14 +392,36 @@
       let downloading = false;
       let savedComplete = false;
 
+      function isLightHex(hex) {
+        const m = String(hex || "").trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) return false;
+        const n = parseInt(m[1], 16);
+        const r = ((n >> 16) & 255) / 255;
+        const g = ((n >> 8) & 255) / 255;
+        const b = (n & 255) / 255;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+      }
+
       function applyTheme(payload) {
         if (!payload) return;
         const accent = payload.accent || "#f97316";
         const bg = payload.background || "#0f0f13";
         const gradEnd = payload.gradientEnabled && payload.gradientEnd ? payload.gradientEnd : bg;
+        const lightBg = isLightHex(bg);
+        const lightAccent = isLightHex(accent);
         rootStyle.setProperty("--accent", accent);
+        rootStyle.setProperty("--accent-fg", lightAccent ? "#18181b" : "#fafafa");
         rootStyle.setProperty("--bg", bg);
         rootStyle.setProperty("--grad-end", gradEnd);
+        rootStyle.setProperty("--text", lightBg ? "#0a0a0a" : "#fafafa");
+        rootStyle.setProperty("--muted", lightBg ? "#52525b" : "#a1a1aa");
+        rootStyle.setProperty("--surface", lightBg ? "rgba(0, 0, 0, 0.05)" : "rgba(255, 255, 255, 0.06)");
+        rootStyle.setProperty("--border", lightBg ? "rgba(0, 0, 0, 0.12)" : "rgba(255, 255, 255, 0.1)");
+        rootStyle.setProperty("--btn-bg", lightBg ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.09)");
+        rootStyle.setProperty("--btn-hover", lightBg ? "rgba(0, 0, 0, 0.13)" : "rgba(255, 255, 255, 0.14)");
+        rootStyle.setProperty("--track-bg", lightBg ? "rgba(0, 0, 0, 0.12)" : "rgba(255, 255, 255, 0.12)");
+        rootStyle.setProperty("--thumb-bg", lightBg ? "rgba(0, 0, 0, 0.06)" : "rgba(0, 0, 0, 0.35)");
+        rootStyle.setProperty("--error-color", lightBg ? "#dc2626" : "#fca5a5");
         if (payload.characterName) {
           themeBadge.textContent = payload.characterName;
           themeBadge.style.display = "inline-block";
@@ -454,9 +481,10 @@
           spinner.style.display = "none";
           thumbImg.style.display = "none";
           platformLabel.textContent = "Floating Downloader";
+          platformDot.style.background = "var(--accent)";
           modeTag.textContent = "No video link detected yet";
           mediaTitle.textContent = "Copy a link or paste below";
-          mediaSub.textContent = "Supports X (Twitter), TikTok, IG, YouTube & more";
+          mediaSub.textContent = "Supports X (Twitter), TikTok, IG, FB, YouTube & more";
           currentOptions = [];
           renderOptions();
           return;
@@ -468,18 +496,25 @@
         spinner.style.display = "block";
         thumbImg.style.display = "none";
         urlRow.style.display = "none";
+        platformDot.style.background = "var(--accent)";
         mediaTitle.textContent = "Fetching video details…";
         mediaSub.textContent = clean;
         modeTag.textContent = "Reading available qualities…";
         currentOptions = [];
         renderOptions();
 
-        const res = await window.HutaoFloating.fetchInfo(clean);
+        let res;
+        try {
+          res = await window.HutaoFloating.fetchInfo(clean);
+        } catch (err) {
+          res = { ok: false, error: err instanceof Error ? err.message : "Could not read download info for this link." };
+        }
         spinner.style.display = "none";
         if (!res || !res.ok) {
           urlRow.style.display = "flex";
           errorBox.style.display = "block";
           errorBox.textContent = (res && res.error) || "Could not read download info for this link.";
+          platformDot.style.background = "var(--accent)";
           mediaTitle.textContent = "Unable to detect video";
           mediaSub.textContent = "Check the link or try opening in Taotik";
           modeTag.textContent = "Retry or paste another link";
@@ -515,8 +550,9 @@
           spinner.style.display = "none";
           thumbImg.style.display = "none";
           platformLabel.textContent = "Floating Downloader";
+          platformDot.style.background = "var(--accent)";
           modeTag.textContent = "No video link detected on screen";
-          mediaTitle.textContent = "Paste an X, TikTok, IG, or YT link";
+          mediaTitle.textContent = "Paste an X, TikTok, IG, FB, or YT link";
           mediaSub.textContent = "Tip: focus a browser tab with a video, or copy its link";
           currentOptions = [];
           renderOptions();
@@ -524,6 +560,7 @@
       });
 
       window.HutaoFloating?.onDownloadProgress((p) => {
+        if (!p) return;
         progressWrap.style.display = "flex";
         const pct = Math.max(0, Math.min(100, Math.round(Number(p.percent) || 0)));
         progressFill.style.width = pct + "%";
@@ -570,12 +607,17 @@
         progressFill.style.width = "10%";
         progressText.textContent = "Starting download…";
 
-        const res = await window.HutaoFloating.startDownload({
-          url: currentUrl,
-          platform: currentPlatform,
-          option: chosen,
-          meta: currentMeta,
-        });
+        let res;
+        try {
+          res = await window.HutaoFloating.startDownload({
+            url: currentUrl,
+            platform: currentPlatform,
+            option: chosen,
+            meta: currentMeta,
+          });
+        } catch (err) {
+          res = { ok: false, error: err instanceof Error ? err.message : "Download failed." };
+        }
 
         downloading = false;
         if (res && res.ok) {

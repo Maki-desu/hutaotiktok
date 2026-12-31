@@ -7,12 +7,14 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -59,6 +61,7 @@ public class HutaoAccessibilityService extends AccessibilityService {
         "app.rvx.android.youtube",
         "com.facebook.katana",
         "com.facebook.lite",
+        "com.facebook.wakizashi",
         "com.pinterest",
         "com.pinterest.twa",
         "com.reddit.frontpage",
@@ -108,12 +111,8 @@ public class HutaoAccessibilityService extends AccessibilityService {
         if (event == null) return;
         int type = event.getEventType();
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            return;
-        }
-        CharSequence rawPkg = event.getPackageName();
-        String pkg = rawPkg != null ? rawPkg.toString() : "";
-        if (pkg.isEmpty() || "com.android.systemui".equals(pkg)) {
+            && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             return;
         }
 
@@ -121,10 +120,27 @@ public class HutaoAccessibilityService extends AccessibilityService {
             return;
         }
 
-        // Hide the floating bubble while Taotik itself is in the foreground
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            evaluateCurrentForegroundWindow(false);
+            return;
+        }
+
+        CharSequence rawPkg = event.getPackageName();
+        String pkg = rawPkg != null ? rawPkg.toString() : "";
+        if (pkg.isEmpty() || "com.android.systemui".equals(pkg)) {
+            return;
+        }
+
+        // Our own floating bubble overlay emits events with getPackageName(); check the actual focused app window instead of hiding blindly
         if (getPackageName().equals(pkg)) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                updateForegroundSupportState(pkg, false, false);
+                CharSequence cls = event.getClassName();
+                String className = cls != null ? cls.toString() : "";
+                if (className.contains("MainActivity") || className.contains("ShareFastLaneActivity")) {
+                    updateForegroundSupportState(pkg, false, false);
+                } else {
+                    evaluateCurrentForegroundWindow(false);
+                }
             }
             return;
         }
@@ -182,15 +198,71 @@ public class HutaoAccessibilityService extends AccessibilityService {
             return;
         }
 
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !pkg.equals(lastForegroundPackage)) {
-            updateForegroundSupportState(pkg, false, false);
+        // Ignore background content updates from non-active apps (e.g. keyboards, live widgets, IME)
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            evaluateCurrentForegroundWindow(false);
+        }
+    }
+
+    private AccessibilityNodeInfo resolveTopApplicationRoot() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null && !windows.isEmpty()) {
+                AccessibilityNodeInfo bestRoot = null;
+                int bestLayer = Integer.MIN_VALUE;
+                for (AccessibilityWindowInfo win : windows) {
+                    if (win == null || win.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        continue;
+                    }
+                    int layer = win.getLayer();
+                    AccessibilityNodeInfo candidate = null;
+                    try {
+                        candidate = win.getRoot();
+                    } catch (Throwable ignored) {
+                    }
+                    if (candidate == null) continue;
+                    CharSequence rawPkg = candidate.getPackageName();
+                    String pkg = rawPkg != null ? rawPkg.toString() : "";
+                    if (pkg.isEmpty() || "com.android.systemui".equals(pkg)) {
+                        try {
+                            candidate.recycle();
+                        } catch (Throwable ignored) {
+                        }
+                        continue;
+                    }
+                    if (layer >= bestLayer) {
+                        if (bestRoot != null) {
+                            try {
+                                bestRoot.recycle();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        bestRoot = candidate;
+                        bestLayer = layer;
+                    } else {
+                        try {
+                            candidate.recycle();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                if (bestRoot != null) {
+                    return bestRoot;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            return getRootInActiveWindow();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
     private void evaluateCurrentForegroundWindow(boolean forceNotify) {
         AccessibilityNodeInfo root = null;
         try {
-            root = getRootInActiveWindow();
+            root = resolveTopApplicationRoot();
             if (root == null) return;
             CharSequence rawPkg = root.getPackageName();
             String pkg = rawPkg != null ? rawPkg.toString() : "";
@@ -205,12 +277,16 @@ public class HutaoAccessibilityService extends AccessibilityService {
                 return;
             }
             if (BROWSER_PACKAGES.contains(pkg)) {
-                String fromTree = scanActiveWindowForUrl();
-                if (fromTree != null) {
-                    recordLastDetectedUrl(fromTree);
-                    updateForegroundSupportState(pkg, true, forceNotify);
-                } else {
-                    updateForegroundSupportState(pkg, false, forceNotify);
+                long now = System.currentTimeMillis();
+                if (forceNotify || !pkg.equals(lastForegroundPackage) || (now - lastBrowserScanAtMs) >= BROWSER_SCAN_THROTTLE_MS) {
+                    lastBrowserScanAtMs = now;
+                    String fromTree = scanActiveWindowForUrl();
+                    if (fromTree != null) {
+                        recordLastDetectedUrl(fromTree);
+                        updateForegroundSupportState(pkg, true, forceNotify);
+                    } else {
+                        updateForegroundSupportState(pkg, false, forceNotify);
+                    }
                 }
                 return;
             }
@@ -235,13 +311,22 @@ public class HutaoAccessibilityService extends AccessibilityService {
         }
     }
 
-    public static boolean isForegroundAppSupported(Context context) {
-        if (context == null) return true;
-        if (!NativeMediaEngine.isFloatingOnlySupportedAppsEnabled(context)) return true;
-        if (!isServiceEnabled(context)) return true;
+    public static boolean isConnected() {
+        return instanceRef.get() != null;
+    }
+
+    public static void reevaluateForegroundApp(Context context) {
         HutaoAccessibilityService service = instanceRef.get();
-        if (service == null) {
-            return true;
+        if (service != null) {
+            service.evaluateCurrentForegroundWindow(false);
+        }
+    }
+
+    public static boolean isForegroundAppSupported(Context context) {
+        if (context == null) return false;
+        if (!NativeMediaEngine.isFloatingOnlySupportedAppsEnabled(context)) return true;
+        if (!isServiceEnabled(context) || !isConnected()) {
+            return false;
         }
         return lastSupportedState;
     }
@@ -256,6 +341,9 @@ public class HutaoAccessibilityService extends AccessibilityService {
         HutaoAccessibilityService current = instanceRef.get();
         if (current == this) {
             instanceRef = new WeakReference<>(null);
+            lastForegroundPackage = "";
+            lastSupportedState = false;
+            FloatingWindowService.onForegroundAppSupportChanged(this, false);
         }
         super.onDestroy();
     }
@@ -444,7 +532,11 @@ public class HutaoAccessibilityService extends AccessibilityService {
             || lower.startsWith("youtube.com/")
             || lower.startsWith("www.facebook.com/")
             || lower.startsWith("m.facebook.com/")
+            || lower.startsWith("web.facebook.com/")
+            || lower.startsWith("facebook.com/")
+            || lower.startsWith("fb.com/")
             || lower.startsWith("fb.watch/")
+            || lower.startsWith("fb.gg/")
             || lower.startsWith("www.reddit.com/")
             || lower.startsWith("reddit.com/")
             || lower.startsWith("www.threads.net/")

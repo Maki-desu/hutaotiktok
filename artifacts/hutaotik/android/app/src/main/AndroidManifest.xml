@@ -1441,7 +1441,7 @@
             android:name=".HutaoAccessibilityService"
             android:enabled="true"
             android:exported="true"
-            android:label="HutaoTik Link Detector"
+            android:label="Taotik Link Detector"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

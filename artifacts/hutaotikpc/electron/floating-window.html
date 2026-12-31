@@ -92,12 +92,28 @@
       const img = document.getElementById("bubble-img");
       const fallback = document.getElementById("bubble-fallback");
 
+      function isLightHex(hex) {
+        const m = String(hex || "").trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) return false;
+        const n = parseInt(m[1], 16);
+        const r = ((n >> 16) & 255) / 255;
+        const g = ((n >> 8) & 255) / 255;
+        const b = (n & 255) / 255;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+      }
+
       function applyTheme(payload) {
         if (!payload) return;
         const accent = payload.accent || "#f97316";
         const bg = payload.background || "#0a0a0a";
+        const lightBg = isLightHex(bg);
         bubble.style.borderColor = accent;
         bubble.style.background = bg;
+        const inner = document.getElementById("bubble-inner");
+        if (inner) {
+          inner.style.background = lightBg ? "#f4f4f5" : "#18181b";
+        }
+        fallback.style.color = lightBg ? "#0a0a0a" : "#fafafa";
         const label = payload.characterName
           ? `${payload.characterName} — click to detect & download video`
           : "Taotik — click to detect & download video";

@@ -1,5 +1,7 @@
 package com.hutaotik.app;
 
+import android.app.ActivityOptions;
+import android.app.AppOpsManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,10 +20,13 @@ import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.animation.ValueAnimator;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Process;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -43,6 +48,8 @@ import androidx.core.graphics.ColorUtils;
 
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Always-on-top draggable Floating Window icon for Android.
@@ -66,6 +73,10 @@ public class FloatingWindowService extends Service {
     private static final String PREF_POS_Y = "floating_bubble_pos_y";
     private static final String PREF_POS_SIDE = "floating_bubble_side"; // 0 = left, 1 = right
     private static final long AUTO_HIDE_DELAY_MS = 2400L;
+    private static final long FOREGROUND_CHECK_INTERVAL_MS = 1000L;
+    private static final int NOTIFICATION_SHEET_FALLBACK_ID = 44020;
+
+    private static final ExecutorService DETECT_EXECUTOR = Executors.newSingleThreadExecutor();
 
     private static volatile WeakReference<FloatingWindowService> runningRef =
         new WeakReference<>(null);
@@ -75,6 +86,18 @@ public class FloatingWindowService extends Service {
     private final Runnable autoHideRunnable = () -> {
         if (NativeMediaEngine.isFloatingAutoHideEnabled(FloatingWindowService.this)) {
             setTucked(true, true);
+        }
+    };
+    private final Runnable foregroundCheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isRunning || !bubbleAttached) return;
+            if (NativeMediaEngine.isFloatingOnlySupportedAppsEnabled(FloatingWindowService.this)) {
+                HutaoAccessibilityService.reevaluateForegroundApp(FloatingWindowService.this);
+                allowedByForegroundApp = HutaoAccessibilityService.isForegroundAppSupported(FloatingWindowService.this);
+                updateVisibilityForForegroundApp();
+            }
+            mainHandler.postDelayed(this, FOREGROUND_CHECK_INTERVAL_MS);
         }
     };
     private ValueAnimator edgeAnimator;
@@ -101,6 +124,78 @@ public class FloatingWindowService extends Service {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         try {
             return Settings.canDrawOverlays(context);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isXiaomiDevice() {
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.toLowerCase() : "";
+        String brand = Build.BRAND != null ? Build.BRAND.toLowerCase() : "";
+        return manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco")
+            || brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco");
+    }
+
+    public static boolean canStartBackgroundActivity(Context context) {
+        if (context == null) return false;
+        if (!isXiaomiDevice()) {
+            return true;
+        }
+        try {
+            AppOpsManager ops = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+            if (ops == null) return true;
+            java.lang.reflect.Method method = ops.getClass().getMethod(
+                "checkOpNoThrow",
+                int.class,
+                int.class,
+                String.class
+            );
+            // MIUI OP_BACKGROUND_START_ACTIVITY = 10021
+            Object result = method.invoke(ops, 10021, Process.myUid(), context.getPackageName());
+            if (result instanceof Integer) {
+                return ((Integer) result) == AppOpsManager.MODE_ALLOWED;
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
+    public static boolean openPopupWindowSettings(Context context) {
+        if (context == null) return false;
+        if (isXiaomiDevice()) {
+            try {
+                Intent miuiIntent = new Intent("miui.intent.action.APP_PERM_EDITOR");
+                miuiIntent.setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
+                );
+                miuiIntent.putExtra("extra_pkgname", context.getPackageName());
+                miuiIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(miuiIntent);
+                return true;
+            } catch (Throwable ignored) {
+            }
+            try {
+                Intent miuiLegacy = new Intent("miui.intent.action.APP_PERM_EDITOR");
+                miuiLegacy.setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.AppPermissionsEditorActivity"
+                );
+                miuiLegacy.putExtra("extra_pkgname", context.getPackageName());
+                miuiLegacy.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(miuiLegacy);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            Intent fallback = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + context.getPackageName())
+            );
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(fallback);
+            return true;
         } catch (Throwable ignored) {
             return false;
         }
@@ -161,6 +256,17 @@ public class FloatingWindowService extends Service {
 
     public static void detectAndOpenSheet(Context context, String explicitFallbackUrl) {
         if (context == null) return;
+        final Context appContext = context.getApplicationContext();
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            DETECT_EXECUTOR.execute(() -> detectAndOpenSheetInternal(appContext, explicitFallbackUrl));
+            return;
+        }
+        detectAndOpenSheetInternal(appContext, explicitFallbackUrl);
+    }
+
+    private static void detectAndOpenSheetInternal(Context context, String explicitFallbackUrl) {
+        if (context == null) return;
         String detectedUrl = null;
 
         if (NativeMediaEngine.isFloatingAutoDetectEnabled(context)) {
@@ -177,23 +283,92 @@ public class FloatingWindowService extends Service {
             }
         }
 
+        final String finalDetectedUrl = detectedUrl;
         Intent intent = new Intent(context, ShareFastLaneActivity.class);
         intent.setAction(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(ShareFastLaneActivity.EXTRA_FROM_FLOATING_BUBBLE, true);
-        if (detectedUrl != null) {
-            intent.putExtra(Intent.EXTRA_TEXT, detectedUrl);
+        if (finalDetectedUrl != null) {
+            intent.putExtra(Intent.EXTRA_TEXT, finalDetectedUrl);
         }
+
+        new Handler(Looper.getMainLooper()).post(() -> {
+            boolean launched = false;
+
+            // Direct startActivity from an app holding SYSTEM_ALERT_WINDOW gets Android's BAL exemption reliably on API 29-35
+            if (canDrawOverlays(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    context.startActivity(intent);
+                    launched = true;
+                } catch (Throwable t) {
+                    Log.w(TAG, "Direct startActivity failed, trying PendingIntent", t);
+                }
+            }
+
+            if (!launched && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    PendingIntent pi = PendingIntent.getActivity(
+                        context,
+                        44021,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    );
+                    ActivityOptions options = ActivityOptions.makeBasic();
+                    options.setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    );
+                    pi.send(context, 0, null, null, null, null, options.toBundle());
+                    launched = true;
+                } catch (Throwable t) {
+                    Log.w(TAG, "PendingIntent launch fallback failed", t);
+                }
+            }
+
+            if (!launched) {
+                try {
+                    context.startActivity(intent);
+                    launched = true;
+                } catch (Throwable t) {
+                    Log.e(TAG, "Could not open ShareFastLaneActivity from floating bubble", t);
+                }
+            }
+
+            if (!launched || (isXiaomiDevice() && !canStartBackgroundActivity(context))) {
+                postFallbackOpenSheetNotification(context, intent, finalDetectedUrl != null);
+                if (!launched) {
+                    Toast.makeText(
+                        context.getApplicationContext(),
+                        isXiaomiDevice()
+                            ? "Allow 'Display pop-up windows while running in the background' in Taotik permissions."
+                            : "Tap the Taotik notification to open the download sheet.",
+                        Toast.LENGTH_LONG
+                    ).show();
+                }
+            }
+        });
+    }
+
+    private static void postFallbackOpenSheetNotification(Context context, Intent sheetIntent, boolean hasLink) {
         try {
-            context.startActivity(intent);
-        } catch (Throwable t) {
-            Log.e(TAG, "Could not open ShareFastLaneActivity from floating bubble", t);
-            Toast.makeText(
-                context.getApplicationContext(),
-                "Could not open download sheet.",
-                Toast.LENGTH_SHORT
-            ).show();
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            PendingIntent pi = PendingIntent.getActivity(
+                context,
+                NOTIFICATION_SHEET_FALLBACK_ID,
+                sheetIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            Notification n = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(hasLink ? "Video detected — tap to download" : "Tap to open Taotik downloader")
+                .setContentText("Allow background pop-up windows in Taotik permissions for instant launch.")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build();
+            nm.notify(NOTIFICATION_SHEET_FALLBACK_ID, n);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -246,6 +421,7 @@ public class FloatingWindowService extends Service {
         applyActiveCharacterIconAndTheme();
         allowedByForegroundApp = HutaoAccessibilityService.isForegroundAppSupported(this);
         updateVisibilityForForegroundApp();
+        startForegroundCheckLoop();
         if (NativeMediaEngine.isFloatingAutoHideEnabled(this)) {
             if (bubbleRoot != null && bubbleRoot.getVisibility() == View.VISIBLE) {
                 scheduleAutoHide();
@@ -257,8 +433,14 @@ public class FloatingWindowService extends Service {
         return START_STICKY;
     }
 
+    private void startForegroundCheckLoop() {
+        mainHandler.removeCallbacks(foregroundCheckRunnable);
+        mainHandler.postDelayed(foregroundCheckRunnable, FOREGROUND_CHECK_INTERVAL_MS);
+    }
+
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(foregroundCheckRunnable);
         cancelAutoHide();
         cancelEdgeAnimator();
         detachBubble();
@@ -336,10 +518,16 @@ public class FloatingWindowService extends Service {
             ? theme.characterName + " floating icon active"
             : "Taotik floating icon active";
 
+        boolean restrictNeedsAccess = NativeMediaEngine.isFloatingOnlySupportedAppsEnabled(this)
+            && !(HutaoAccessibilityService.isServiceEnabled(this) && HutaoAccessibilityService.isConnected());
+        String contentText = restrictNeedsAccess
+            ? "Enable Screen Detection in Settings to auto-hide outside supported apps."
+            : "Tap the floating icon to detect & download videos.";
+
         return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(label)
-            .setContentText("Tap the floating icon to detect & download videos.")
+            .setContentText(contentText)
             .setContentIntent(contentPi)
             .setOngoing(true)
             .setSilent(true)
@@ -425,15 +613,20 @@ public class FloatingWindowService extends Service {
     private void updateVisibilityForForegroundApp() {
         if (!bubbleAttached || bubbleRoot == null) return;
         boolean restrictToSupported = NativeMediaEngine.isFloatingOnlySupportedAppsEnabled(this);
-        boolean accessibilityGranted = HutaoAccessibilityService.isServiceEnabled(this);
-        boolean shouldShow = !restrictToSupported || !accessibilityGranted || allowedByForegroundApp;
+        boolean accessibilityReady = HutaoAccessibilityService.isServiceEnabled(this)
+            && HutaoAccessibilityService.isConnected();
+        // Keep the bubble visible until Screen Detection (Accessibility) is actually enabled & connected,
+        // so enabling Floating Window never silently hides the icon with no explanation.
+        boolean shouldShow = !restrictToSupported || !accessibilityReady || allowedByForegroundApp;
 
         if (shouldShow) {
             boolean wasHidden = bubbleRoot.getVisibility() != View.VISIBLE;
             bubbleRoot.setVisibility(View.VISIBLE);
-            if (wasHidden && NativeMediaEngine.isFloatingAutoHideEnabled(this)) {
+            if (wasHidden) {
                 setTucked(false, false);
-                scheduleAutoHide();
+                if (NativeMediaEngine.isFloatingAutoHideEnabled(this)) {
+                    scheduleAutoHide();
+                }
             }
         } else {
             cancelAutoHide();
@@ -446,7 +639,8 @@ public class FloatingWindowService extends Service {
         if (!tucked) {
             return side == 0 ? dp(8) : Math.max(0, dm.widthPixels - bubbleSizePx - dp(8));
         }
-        int tuckOffset = Math.round(bubbleSizePx * 0.66f);
+        // Leave ~32dp peeking out so tapping the tucked icon doesn't fight Android's edge Back gesture
+        int tuckOffset = Math.round(bubbleSizePx * 0.42f);
         return side == 0 ? -tuckOffset : dm.widthPixels - bubbleSizePx + tuckOffset;
     }
 
@@ -595,7 +789,7 @@ public class FloatingWindowService extends Service {
                     case MotionEvent.ACTION_MOVE: {
                         float dx = event.getRawX() - downRawX;
                         float dy = event.getRawY() - downRawY;
-                        if (!dragging && Math.hypot(dx, dy) > touchSlop) {
+                        if (!dragging && Math.hypot(dx, dy) > Math.max(touchSlop, dp(10))) {
                             dragging = true;
                             isTucked = false;
                             ensureDismissZoneAttached();
@@ -656,13 +850,12 @@ public class FloatingWindowService extends Service {
                                 scheduleAutoHide();
                             }
                         } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                            // Always untuck and launch the download sheet immediately on tap so a single click over Facebook/TikTok/X works reliably
                             if (isTucked) {
                                 setTucked(false, true);
-                                scheduleAutoHide();
-                            } else {
-                                detectAndOpenSheet(FloatingWindowService.this, null);
-                                scheduleAutoHide();
                             }
+                            detectAndOpenSheet(FloatingWindowService.this, null);
+                            scheduleAutoHide();
                         }
                         return true;
                     }

@@ -18,6 +18,7 @@ import java.util.Locale;
 
 public final class MediaFolderSaver {
     public static final String FOLDER_URI_PREF = "facebook_download_folder_uri";
+    public static final String SUBFOLDER_URI_MAP_PREF = "taotik_subfolder_uri_map";
 
     private MediaFolderSaver() {}
 
@@ -125,15 +126,27 @@ public final class MediaFolderSaver {
             ? mimeType.trim()
             : inferMimeType(safeFilename);
 
-        String folderUri = appContext.getSharedPreferences("hutaotik", Context.MODE_PRIVATE)
-            .getString(FOLDER_URI_PREF, null);
+        // If this download targets a subfolder mapped to an existing user-picked SAF folder, save directly there.
+        String folderUri = null;
+        boolean usingExactSubfolderUri = false;
+        if (folderSegments.length > 1) {
+            String mappedSubUri = resolveSubfolderTreeUri(appContext, safeFolderPath, folderSegments);
+            if (mappedSubUri != null && !mappedSubUri.trim().isEmpty()) {
+                folderUri = mappedSubUri.trim();
+                usingExactSubfolderUri = true;
+            }
+        }
+        if (folderUri == null) {
+            folderUri = appContext.getSharedPreferences("hutaotik", Context.MODE_PRIVATE)
+                .getString(FOLDER_URI_PREF, null);
+        }
 
         if (folderUri != null) {
             DocumentFile directory = DocumentFile.fromTreeUri(appContext, Uri.parse(folderUri));
             if (directory != null && directory.exists() && directory.canWrite()) {
-                // If nested subfolders were requested (e.g. BaseFolder/PlaylistName), create them under the picked SAF tree.
                 DocumentFile targetDir = directory;
-                if (folderSegments.length > 1) {
+                // Only create nested subdirectories when saving under the base folder URI (not an exact existing subfolder URI).
+                if (!usingExactSubfolderUri && folderSegments.length > 1) {
                     for (int i = 1; i < folderSegments.length; i++) {
                         String subName = folderSegments[i];
                         DocumentFile existingSub = targetDir.findFile(subName);
@@ -166,10 +179,12 @@ public final class MediaFolderSaver {
                         throw e;
                     }
                 }
-            } else {
+            } else if (!usingExactSubfolderUri) {
                 appContext.getSharedPreferences("hutaotik", Context.MODE_PRIVATE).edit()
                     .remove(FOLDER_URI_PREF)
                     .apply();
+            } else {
+                removeStaleSubfolderTreeUri(appContext, safeFolderPath, folderSegments);
             }
         }
 
@@ -310,6 +325,55 @@ public final class MediaFolderSaver {
             while ((count = input.read(buffer)) != -1) {
                 destination.write(buffer, 0, count);
             }
+        }
+    }
+
+    private static String resolveSubfolderTreeUri(Context appContext, String safeFolderPath, String[] folderSegments) {
+        try {
+            String raw = appContext.getSharedPreferences("hutaotik", Context.MODE_PRIVATE)
+                .getString(SUBFOLDER_URI_MAP_PREF, null);
+            if (raw == null || raw.trim().isEmpty()) return null;
+            org.json.JSONObject map = new org.json.JSONObject(raw);
+            if (map.has(safeFolderPath)) {
+                return map.optString(safeFolderPath, null);
+            }
+            String lastSegment = folderSegments[folderSegments.length - 1];
+            if (map.has(lastSegment)) {
+                return map.optString(lastSegment, null);
+            }
+            String lowerLast = lastSegment.toLowerCase(Locale.ROOT);
+            java.util.Iterator<String> keys = map.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if (key.equalsIgnoreCase(safeFolderPath) || key.toLowerCase(Locale.ROOT).equals(lowerLast)) {
+                    return map.optString(key, null);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void removeStaleSubfolderTreeUri(Context appContext, String safeFolderPath, String[] folderSegments) {
+        try {
+            android.content.SharedPreferences prefs = appContext.getSharedPreferences("hutaotik", Context.MODE_PRIVATE);
+            String raw = prefs.getString(SUBFOLDER_URI_MAP_PREF, null);
+            if (raw == null || raw.trim().isEmpty()) return;
+            org.json.JSONObject map = new org.json.JSONObject(raw);
+            String lastSegment = folderSegments[folderSegments.length - 1];
+            boolean changed = false;
+            if (map.has(safeFolderPath)) {
+                map.remove(safeFolderPath);
+                changed = true;
+            }
+            if (map.has(lastSegment)) {
+                map.remove(lastSegment);
+                changed = true;
+            }
+            if (changed) {
+                prefs.edit().putString(SUBFOLDER_URI_MAP_PREF, map.toString()).apply();
+            }
+        } catch (Throwable ignored) {
         }
     }
 }

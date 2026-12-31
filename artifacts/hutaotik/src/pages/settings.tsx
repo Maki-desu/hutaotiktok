@@ -200,6 +200,7 @@ import {
   launchFloatingBubbleTest,
   loadFloatingWindowPrefs,
   openFloatingAccessibilitySettings,
+  requestFloatingBackgroundPopupPermission,
   requestFloatingOverlayPermission,
   resolveFloatingWindowIconMeta,
   saveFloatingWindowPrefs,
@@ -208,6 +209,15 @@ import {
   type FloatingWindowPermissions,
   type FloatingWindowPrefs,
 } from "@/lib/floating-window";
+import { AppPermissionsChecklist } from "@/components/app-permissions-checklist";
+import { subscribeAppPermissionsChanged } from "@/lib/app-permissions";
+import {
+  getSimpleModeAccentLabel,
+  saveSimpleModeState,
+  SIMPLE_MODE_ACCENT_PRESETS,
+  useSimpleMode,
+  type SimpleModePolarity,
+} from "@/lib/simple-mode";
 
 const COLOR_PRESETS: {
   id: string;
@@ -345,6 +355,8 @@ const SETTINGS_CATEGORIES: {
 ];
 
 export default function Settings() {
+  const simpleMode = useSimpleMode();
+  const isSimple = simpleMode.enabled;
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>("appearance");
   const seasonalTheme = useSeasonalTheme({ poll: false });
   const [customization, setCustomization] = useState<ThemeCustomization | null>(
@@ -458,8 +470,7 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
-    const onFocus = () => refreshFloatingState();
-    window.addEventListener("focus", onFocus);
+    const unsubPerms = subscribeAppPermissionsChanged(refreshFloatingState);
     const unsubChar = onCompanionCharacterChanged(() => {
       refreshFloatingState();
       syncFloatingWindowThemeToNative();
@@ -469,7 +480,7 @@ export default function Settings() {
       syncFloatingWindowThemeToNative();
     });
     return () => {
-      window.removeEventListener("focus", onFocus);
+      unsubPerms();
       unsubChar();
       unsubBranding();
     };
@@ -985,26 +996,69 @@ export default function Settings() {
         : "High";
 
   const pcMode = isDesktopPcEdition();
+  const visibleCategories = isSimple
+    ? SETTINGS_CATEGORIES.filter((cat) => cat.id !== "display")
+    : SETTINGS_CATEGORIES;
+  const simpleAccentLabel = getSimpleModeAccentLabel(simpleMode.accent);
+  const simplePolarityLabel =
+    simpleMode.polarity === "light" ? "White & Black" : "Black & White";
+
+  const handleToggleSimpleMode = (checked: boolean) => {
+    saveSimpleModeState({ enabled: checked });
+    if (checked && activeCategory === "display") {
+      setActiveCategory("appearance");
+    }
+    toast({
+      title: checked ? "Simple Mode on" : "Simple Mode off",
+      description: checked
+        ? "Minimal interface enabled. Your saved themes are hidden and safe."
+        : "Full customization and themes restored.",
+    });
+  };
+
+  const handleSetSimplePolarity = (polarity: SimpleModePolarity) => {
+    saveSimpleModeState({ polarity });
+  };
+
+  const handleSetSimpleAccent = (accent: string) => {
+    saveSimpleModeState({ accent });
+  };
 
   return (
     <div className={pcMode ? "mx-auto max-w-2xl lg:max-w-none space-y-4" : "mx-auto max-w-2xl space-y-4"}>
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-2xl font-bold font-syne">
-              <Palette className="h-5 w-5 text-primary" />
-              Settings
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-foreground">
+              {!isSimple && <Palette className="h-5 w-5 text-primary shrink-0" />}
+              <span>Settings</span>
             </h1>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {activeStyleMeta.shortLabel}
-              <span aria-hidden="true" className="mx-1.5 opacity-50">
-                ·
-              </span>
-              {activeThemeName}
-              <span aria-hidden="true" className="mx-1.5 opacity-50">
-                ·
-              </span>
-              {perfSummaryLabel}
+              {isSimple ? (
+                <>
+                  Simple Mode
+                  <span aria-hidden="true" className="mx-1.5 opacity-50">
+                    ·
+                  </span>
+                  {simplePolarityLabel}
+                  <span aria-hidden="true" className="mx-1.5 opacity-50">
+                    ·
+                  </span>
+                  {simpleAccentLabel}
+                </>
+              ) : (
+                <>
+                  {activeStyleMeta.shortLabel}
+                  <span aria-hidden="true" className="mx-1.5 opacity-50">
+                    ·
+                  </span>
+                  {activeThemeName}
+                  <span aria-hidden="true" className="mx-1.5 opacity-50">
+                    ·
+                  </span>
+                  {perfSummaryLabel}
+                </>
+              )}
             </p>
           </div>
           <button
@@ -1013,7 +1067,7 @@ export default function Settings() {
             onClick={() => {
               window.location.hash = "#/taopreferences";
             }}
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-secondary/60"
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:bg-secondary/60"
           >
             <Sliders className="h-3.5 w-3.5 text-primary" />
             <span>Taopreferences</span>
@@ -1021,13 +1075,44 @@ export default function Settings() {
           </button>
         </div>
 
-        {/* Clean 4-category tab bar */}
+        {/* Simple Mode Master Toggle */}
+        <div
+          data-testid="simple-mode-card"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 shadow-sm"
+        >
+          <label
+            htmlFor="simple-mode-switch"
+            className="min-w-0 cursor-pointer space-y-0.5"
+          >
+            <span className="block text-sm font-semibold text-foreground">
+              Simple Mode
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {isSimple
+                ? "Minimal black or white interface. Character themes and effects are hidden."
+                : "Hide character themes, effects, and extra styles for a clean minimalist look."}
+            </span>
+          </label>
+          <Switch
+            id="simple-mode-switch"
+            data-testid="simple-mode-switch"
+            checked={isSimple}
+            onCheckedChange={handleToggleSimpleMode}
+            aria-label="Enable Simple Mode"
+          />
+        </div>
+
+        {/* Category tab bar */}
         <div
           role="tablist"
           aria-label="Settings categories"
-          className="grid grid-cols-[1.28fr_0.94fr_0.78fr_0.92fr] gap-1 rounded-2xl border border-border/80 bg-card/80 p-1 sm:grid-cols-4"
+          className={`grid gap-1 rounded-2xl border border-border bg-card/90 p-1 shadow-sm ${
+            isSimple
+              ? "grid-cols-3"
+              : "grid-cols-[1.28fr_0.94fr_0.78fr_0.92fr] sm:grid-cols-4"
+          }`}
         >
-          {SETTINGS_CATEGORIES.map((cat) => {
+          {visibleCategories.map((cat) => {
             const selected = activeCategory === cat.id;
             return (
               <button
@@ -1037,10 +1122,12 @@ export default function Settings() {
                 aria-selected={selected}
                 data-testid={`settings-tab-${cat.id}`}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`flex items-center justify-center rounded-xl px-1.5 py-2 text-[11px] font-semibold transition-all cursor-pointer sm:px-2 sm:text-xs ${
+                className={`flex min-h-[38px] items-center justify-center rounded-xl border px-2 py-2 text-[11px] font-semibold transition-colors cursor-pointer sm:text-xs ${
                   selected
-                    ? "bg-primary/15 text-primary shadow-sm ring-1 ring-primary/30"
-                    : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                    ? isSimple
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-primary/45 bg-primary/15 text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <span className="whitespace-nowrap">{cat.label}</span>
@@ -1050,6 +1137,162 @@ export default function Settings() {
         </div>
       </header>
 
+      {isSimple ? (
+        <div
+          className={activeCategory === "appearance" ? "space-y-4" : "hidden"}
+          data-testid="simple-mode-appearance-panel"
+        >
+          {/* Polarity: Black & White vs White & Black */}
+          <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Base Theme</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Choose between Black &amp; White or White &amp; Black.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    id: "dark" as SimpleModePolarity,
+                    label: "Black & White",
+                    hint: "Dark canvas, white text",
+                    previewBg: "bg-[#0a0a0a] border-white/20",
+                    previewBar: "bg-white",
+                    previewLine: "bg-white/40",
+                  },
+                  {
+                    id: "light" as SimpleModePolarity,
+                    label: "White & Black",
+                    hint: "White canvas, black text",
+                    previewBg: "bg-white border-black/15",
+                    previewBar: "bg-[#09090b]",
+                    previewLine: "bg-black/30",
+                  },
+                ] as const
+              ).map((opt) => {
+                const selected = simpleMode.polarity === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`simple-polarity-${opt.id}`}
+                    aria-pressed={selected}
+                    onClick={() => handleSetSimplePolarity(opt.id)}
+                    className={`flex flex-col items-start gap-2.5 rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? "border-primary bg-secondary"
+                        : "border-border bg-background hover:border-foreground/30"
+                    }`}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className={`flex h-12 w-full flex-col justify-between rounded-lg border p-2.5 ${opt.previewBg}`}
+                    >
+                      <span className={`h-1.5 w-10 rounded-full ${opt.previewBar}`} />
+                      <span className={`h-1.5 w-16 rounded-full ${opt.previewLine}`} />
+                    </div>
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-foreground">
+                          {opt.label}
+                        </span>
+                        <span className="block truncate text-[11px] text-muted-foreground">
+                          {opt.hint}
+                        </span>
+                      </div>
+                      {selected && (
+                        <Check className="h-4 w-4 shrink-0 text-primary" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Theme Color (accent only) */}
+          <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Theme Color</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Applies to buttons and active controls only.
+                </p>
+              </div>
+              {simpleMode.accent !== "monochrome" && (
+                <button
+                  type="button"
+                  data-testid="simple-accent-reset"
+                  onClick={() => handleSetSimpleAccent("monochrome")}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Mono
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {SIMPLE_MODE_ACCENT_PRESETS.map((preset) => {
+                const selected = simpleMode.accent === preset.value;
+                const swatch =
+                  simpleMode.polarity === "light" ? preset.swatchLight : preset.swatchDark;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`simple-accent-${preset.id}`}
+                    aria-pressed={selected}
+                    onClick={() => handleSetSimpleAccent(preset.value)}
+                    className={`flex min-h-[44px] items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? "border-primary bg-secondary text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 rounded-full border border-foreground/20"
+                      style={{ backgroundColor: swatch }}
+                    />
+                    <span className="truncate text-xs font-medium">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 cursor-pointer">
+              <div className="min-w-0">
+                <span className="block text-xs font-medium text-foreground">
+                  Custom Color
+                </span>
+                <span className="block font-mono text-[11px] uppercase text-muted-foreground">
+                  {simpleMode.accent === "monochrome"
+                    ? simpleMode.polarity === "light"
+                      ? "#09090B"
+                      : "#FAFAFA"
+                    : simpleMode.accent}
+                </span>
+              </div>
+              <input
+                type="color"
+                data-testid="simple-accent-custom-input"
+                aria-label="Custom theme color"
+                value={
+                  simpleMode.accent === "monochrome"
+                    ? simpleMode.polarity === "light"
+                      ? "#09090b"
+                      : "#fafafa"
+                    : simpleMode.accent
+                }
+                onChange={(e) => handleSetSimpleAccent(e.currentTarget.value)}
+                className="h-8 w-10 cursor-pointer rounded border border-border bg-transparent p-0"
+              />
+            </label>
+          </section>
+        </div>
+      ) : (
       <div className={activeCategory === "appearance" ? "space-y-2.5" : "hidden"}>
         {/* 1. Interface Style */}
         <SettingsAccordion
@@ -1697,7 +1940,7 @@ export default function Settings() {
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <span
                 aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-full"
+                className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: colors.accent }}
               />
               {activeThemeName}
@@ -1909,7 +2152,9 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
       </div>
+      )}
 
+      {!isSimple && (
       <div className={activeCategory === "display" ? "space-y-2.5" : "hidden"}>
         {/* 3. Performance & Visual Effects */}
         <SettingsAccordion
@@ -2453,6 +2698,7 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
       </div>
+      )}
 
       <div className={activeCategory === "tools" ? "space-y-2.5" : "hidden"}>
         {/* 8.5. Share-Sheet Fast Lane */}
@@ -2667,7 +2913,9 @@ export default function Settings() {
                   {floatingIconMeta.characterName} Floating Icon
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  Automatically matches your selected Character Theme icon.
+                  {isSimple
+                    ? "Uses a clean minimal icon while Simple Mode is active."
+                    : "Automatically matches your selected Character Theme icon."}
                 </p>
               </div>
               <span
@@ -2712,10 +2960,26 @@ export default function Settings() {
                     const perms = getFloatingWindowPermissions();
                     setFloatingPerms(perms);
                     if (!perms.overlayGranted) {
+                      requestFloatingOverlayPermission();
                       toast({
-                        title: "Overlay permission needed",
+                        title: "Allow Display over other apps",
                         description:
-                          "Allow Display over other apps so the floating icon can appear above X and other apps.",
+                          "Allow Display over other apps so the floating icon can appear over Facebook, X, and other apps.",
+                      });
+                    } else if (perms.isXiaomi && !perms.backgroundPopupGranted) {
+                      toast({
+                        title: "Allow Background pop-up windows",
+                        description:
+                          "Tap Allow next to Background pop-up windows below so tapping the floating icon opens the download sheet.",
+                      });
+                    } else if (
+                      next.onlyInSupportedApps &&
+                      !perms.accessibilityGranted
+                    ) {
+                      toast({
+                        title: "Enable Screen Detection",
+                        description:
+                          "Enable Screen Detection below so the floating icon only appears inside supported apps.",
                       });
                     }
                   } else if (floatingPlatform === "web") {
@@ -2853,13 +3117,41 @@ export default function Settings() {
                   </button>
                 </div>
 
+                {floatingPerms.isXiaomi && (
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground">
+                        Background pop-up windows
+                      </p>
+                      <p className="text-muted-foreground">
+                        Required on Xiaomi/Redmi/POCO so tapping opens the download sheet
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="floating-bg-popup-perm-btn"
+                      onClick={() => {
+                        requestFloatingBackgroundPopupPermission();
+                        setTimeout(refreshFloatingState, 600);
+                      }}
+                      className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                        floatingPerms.backgroundPopupGranted
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-primary text-primary-foreground"
+                      }`}
+                    >
+                      {floatingPerms.backgroundPopupGranted ? "Allowed" : "Allow"}
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <div className="min-w-0">
                     <p className="font-medium text-foreground">
-                      Screen URL Detection
+                      Screen Detection (Accessibility)
                     </p>
                     <p className="text-muted-foreground">
-                      Optional accessibility helper for browsers & apps
+                      Controls Only Show in Supported Apps &amp; detects video links on screen
                     </p>
                   </div>
                   <button
@@ -2875,7 +3167,11 @@ export default function Settings() {
                         : "border border-border bg-card text-foreground hover:border-primary/40"
                     }`}
                   >
-                    {floatingPerms.accessibilityGranted ? "Active" : "Enable"}
+                    {floatingPerms.accessibilityGranted
+                      ? floatingPerms.accessibilityConnected
+                        ? "Active"
+                        : "Enabled"
+                      : "Enable"}
                   </button>
                 </div>
               </div>
@@ -2936,6 +3232,161 @@ export default function Settings() {
       </div>
 
       <div className={activeCategory === "system" ? "space-y-2.5" : "hidden"}>
+        {isSimple && (
+          <SettingsAccordion
+            title={webMode ? "Display Size" : "Display & Top Bar"}
+            icon={<MonitorSmartphone className="h-4 w-4" />}
+            iconMotion="lift"
+            animationDelay="0ms"
+            summary={
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                {appliedDisplayScale}%
+                {!webMode && appliedTopBarOffset !== DEFAULT_TOP_BAR_OFFSET
+                  ? ` · ${appliedTopBarOffset}px`
+                  : ""}
+              </span>
+            }
+          >
+            <div className="space-y-4 pb-4 pt-1">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-foreground">Display Size</span>
+                  <span className="font-mono tabular-nums text-muted-foreground">
+                    {pendingDisplayScale}% · {describeDisplayScale(pendingDisplayScale)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Decrease display size"
+                    disabled={pendingDisplayScale <= MIN_DISPLAY_SCALE}
+                    onClick={() =>
+                      setPendingDisplayScale((current) =>
+                        clampDisplayScale(current - DISPLAY_SCALE_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:border-primary disabled:opacity-40 cursor-pointer"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <Slider
+                    aria-label="Display size slider"
+                    min={MIN_DISPLAY_SCALE}
+                    max={MAX_DISPLAY_SCALE}
+                    step={DISPLAY_SCALE_STEP}
+                    value={[pendingDisplayScale]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (typeof next === "number")
+                        setPendingDisplayScale(clampDisplayScale(next));
+                    }}
+                    className="flex-1 py-2"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase display size"
+                    disabled={pendingDisplayScale >= MAX_DISPLAY_SCALE}
+                    onClick={() =>
+                      setPendingDisplayScale((current) =>
+                        clampDisplayScale(current + DISPLAY_SCALE_STEP),
+                      )
+                    }
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:border-primary disabled:opacity-40 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleApplyDisplayScale}
+                    disabled={pendingDisplayScale === appliedDisplayScale}
+                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {pendingDisplayScale === appliedDisplayScale
+                      ? "Applied"
+                      : `Apply ${pendingDisplayScale}%`}
+                  </button>
+                  {(appliedDisplayScale !== DEFAULT_DISPLAY_SCALE ||
+                    pendingDisplayScale !== DEFAULT_DISPLAY_SCALE) && (
+                    <button
+                      type="button"
+                      onClick={handleResetDisplayScale}
+                      className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-border bg-background px-3 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+              {!webMode && (
+                <div className="space-y-2.5 border-t border-border pt-3.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-foreground">Top Bar Height</span>
+                    <span className="font-mono tabular-nums text-muted-foreground">
+                      {pendingTopBarOffset}px · {describeTopBarOffset(pendingTopBarOffset)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Move top buttons higher"
+                      disabled={pendingTopBarOffset <= MIN_TOP_BAR_OFFSET}
+                      onClick={() =>
+                        setPendingTopBarOffset((current) =>
+                          clampTopBarOffset(current - TOP_BAR_OFFSET_STEP),
+                        )
+                      }
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground disabled:opacity-40 cursor-pointer"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <Slider
+                      aria-label="Top buttons height slider"
+                      min={MIN_TOP_BAR_OFFSET}
+                      max={MAX_TOP_BAR_OFFSET}
+                      step={TOP_BAR_OFFSET_STEP}
+                      value={[pendingTopBarOffset]}
+                      onValueChange={(values) => {
+                        const next = values[0];
+                        if (typeof next === "number")
+                          setPendingTopBarOffset(clampTopBarOffset(next));
+                      }}
+                      className="flex-1 py-2"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Move top buttons lower"
+                      disabled={pendingTopBarOffset >= MAX_TOP_BAR_OFFSET}
+                      onClick={() =>
+                        setPendingTopBarOffset((current) =>
+                          clampTopBarOffset(current + TOP_BAR_OFFSET_STEP),
+                        )
+                      }
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground disabled:opacity-40 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyTopBarOffset}
+                    disabled={pendingTopBarOffset === appliedTopBarOffset}
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {pendingTopBarOffset === appliedTopBarOffset
+                      ? "Applied"
+                      : `Apply ${pendingTopBarOffset}px`}
+                  </button>
+                </div>
+              )}
+            </div>
+          </SettingsAccordion>
+        )}
+
         {/* 9. Storage & Cache */}
         <SettingsAccordion
           title="Storage & Cache"
@@ -3036,11 +3487,17 @@ export default function Settings() {
           </div>
         </SettingsAccordion>
 
+        {floatingPlatform === "android" && (
+          <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
+            <AppPermissionsChecklist />
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card px-4 py-3 shadow-sm">
           <div className="min-w-0">
             <p className="text-xs font-bold text-foreground">First-Time Welcome Guide</p>
             <p className="text-[11px] text-muted-foreground">
-              Replay the 3-step companion, theme &amp; tools tour anytime.
+              Replay the welcome setup guide anytime.
             </p>
           </div>
           <button

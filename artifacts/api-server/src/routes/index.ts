@@ -27,6 +27,7 @@ import spotifyRouter from "./spotify";
 import pollsRouter from "./polls";
 import eventBannerRouter from "./event-banner";
 import seasonalThemeRouter from "./seasonal-theme";
+import mediaRouter from "./media";
 
 const router: IRouter = Router();
 
@@ -58,5 +59,6 @@ router.use(spotifyRouter);
 router.use(pollsRouter);
 router.use(eventBannerRouter);
 router.use(seasonalThemeRouter);
+router.use(mediaRouter);
 
 export default router;

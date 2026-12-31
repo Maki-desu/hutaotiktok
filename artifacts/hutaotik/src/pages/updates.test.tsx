@@ -178,7 +178,7 @@ describe("Updates page & AppUpdateDialogBody SSR", () => {
       </Dialog>,
     );
 
-    expect(defaultHtml).toContain("HutaoTik 2.0.0 is available");
+    expect(defaultHtml).toContain("Taotik 2.0.0 is available");
     expect(defaultHtml).not.toContain("neon-update-badge");
     expect(defaultHtml).not.toContain('data-testid="dialog-update-expiration-notice"');
 
