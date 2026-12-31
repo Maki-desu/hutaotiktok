@@ -201,9 +201,9 @@ function resolvePendingInstall(native: NativeInstalledAppInfo | null): void {
 }
 
 export function getInstalledAppVersion(): { versionCode: number; versionName: string } {
-  const parsedCode = Number.parseInt(import.meta.env.VITE_APP_VERSION_CODE ?? "65", 10);
-  const bakedCode = Number.isSafeInteger(parsedCode) && parsedCode > 0 ? parsedCode : 65;
-  const bakedName = (import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.6").trim() || "1.3.6";
+  const parsedCode = Number.parseInt(import.meta.env.VITE_APP_VERSION_CODE ?? "66", 10);
+  const bakedCode = Number.isSafeInteger(parsedCode) && parsedCode > 0 ? parsedCode : 66;
+  const bakedName = (import.meta.env.VITE_APP_VERSION_NAME ?? "1.3.7").trim() || "1.3.7";
   const native = getNativeInstalledAppInfo();
   resolvePendingInstall(native);
   const versionCode = Math.max(native?.versionCode ?? bakedCode, getRecognizedReleaseCode(native));

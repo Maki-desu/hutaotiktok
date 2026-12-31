@@ -111,7 +111,7 @@ export async function syncUserProfileToServer(profile?: TaotikUserProfile | null
         installId,
         username: active.username,
         versionCode: version.versionCode || 1,
-        versionName: version.versionName || "1.3.6",
+        versionName: version.versionName || "1.3.7",
         platform,
         deviceModel:
           platform === "web"
